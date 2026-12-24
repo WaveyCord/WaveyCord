@@ -1,0 +1,39 @@
+//! WaveyCord's own view of the running program: what is mapped, what its
+//! machine code refers to, and how to redirect it.
+//!
+//! Only Linux on x86-64 is supported. Elsewhere [`image::Image::loaded`] and
+//! the functions of [`hook`] report so.
+pub mod find;
+pub mod hook;
+pub mod image;
+pub mod index;
+pub mod trace;
+
+/// What this platform is told when it asks for something it has no engine for.
+pub const UNSUPPORTED: &str = "not supported on this platform yet";
+
+/// The one item of `found`, which the error calls `what`.
+pub fn one<T: Ord>(mut found: Vec<T>, what: &str) -> Result<T, String> {
+    found.sort_unstable();
+    found.dedup();
+    match found.len() {
+        1 => Ok(found.remove(0)),
+        0 => Err(format!("{what} not found")),
+        count => Err(format!("{what} is ambiguous ({count} candidates)")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::one;
+
+    #[test]
+    fn one_demands_exactly_one_distinct_item() {
+        assert_eq!(one(vec![3, 3], "three"), Ok(3));
+        assert_eq!(one(Vec::<u8>::new(), "x"), Err("x not found".into()));
+        assert_eq!(
+            one(vec![1, 2], "x"),
+            Err("x is ambiguous (2 candidates)".into())
+        );
+    }
+}

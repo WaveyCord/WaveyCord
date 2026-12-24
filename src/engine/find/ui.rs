@@ -1,0 +1,401 @@
+//! The builders of GPUI and Mana elements, found around the "upload logs" row of
+//! Discord's settings, which uses most of them in plain sight.
+use super::style::{self, Style};
+use crate::engine::{
+    index::Index,
+    one,
+    trace::{Value, trace},
+};
+use iced_x86::{FlowControl, Instruction, Mnemonic, OpKind, Register};
+use std::collections::BTreeMap;
+
+/// More than a `Div` takes, which is checked, and more than any other builder's
+/// type does.
+pub const DIV: usize = 0x100;
+pub const SCRATCH: usize = 0x800;
+pub const ANY_ELEMENT: usize = 0x20;
+
+#[derive(Debug)]
+pub struct Ui {
+    /// A `&Location`, which builders take to say who called them.
+    pub caller: usize,
+    pub div_new: usize,
+    pub div_flex: usize,
+    pub div_flex_col: usize,
+    pub div_child_div: usize,
+    pub div_into_any: usize,
+    /// `push(&mut children, element)`, and where a `Div` keeps its children.
+    pub push: usize,
+    pub children: usize,
+    /// `block(out, &title, &description) -> out`.
+    pub text_block: usize,
+    /// `muted(out, &string) -> out`, Mana's text as a row's description has it.
+    pub text_muted: usize,
+    /// `Div::child::<Text>(out, &mut parent, &mut text) -> out`.
+    pub child_text: usize,
+    /// These three only add to a page, which does without what is not found.
+    pub style: Option<Style>,
+    pub listen: Option<Listen>,
+    pub controls: Option<Controls>,
+}
+
+/// How to listen for presses on a `Div`.
+#[derive(Debug)]
+pub struct Listen {
+    /// Where a `Div`'s `Interactivity` has its `Vec` of mouse-down listeners.
+    pub listeners: usize,
+    /// Makes room in that `Vec` for one more.
+    pub grow: usize,
+    /// `is_hovered(&Hitbox, &Window) -> bool`.
+    pub hovered: usize,
+}
+
+/// Discord's button, the settings row that holds one, and its switch.
+#[derive(Debug)]
+pub struct Controls {
+    /// `Button::new(out, id, length, &label) -> out`.
+    pub button_new: usize,
+    /// The button's `Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>`.
+    pub on_click: usize,
+    /// `ActionRow(out, &title, &subtitle, &mut button) -> out`.
+    pub action_row: usize,
+    /// `SwitchIndicator::into_any(out, &mut switch, &Location) -> out`.
+    pub switch_into_any: usize,
+}
+
+pub fn find(index: &Index) -> Result<Ui, String> {
+    const LABEL: &[u8] = b"phoenix-upload-logs";
+    let logs = one(index.users(LABEL), "the upload logs row")?;
+    let label = index
+        .text(LABEL)
+        .into_iter()
+        .flat_map(|at| index.references(at))
+        .find(|&site| index.function(site).is_some_and(|own| own.start == logs))
+        .ok_or("the upload logs row loads no label")?;
+    let calls = index.calls(logs);
+    let (columns, caller) = columns(index, logs, &calls)?;
+    let [div_new, div_flex, div_flex_col] = columns;
+
+    // The row is built after its button, and starts with a column of its own.
+    let after = calls.iter().filter(|(site, _)| *site > label);
+    let rows = after
+        .clone()
+        .map(|&(_, callee)| callee)
+        .filter(|&callee| {
+            let calls = index.calls(callee);
+            calls.first().is_some_and(|call| call.1 == div_new)
+                && calls.iter().take(4).any(|call| call.1 == div_flex)
+        })
+        .collect();
+    let action_row = one(rows, "the settings row's builder")?;
+    let row = called(index, action_row);
+    // It puts the text block in the first column before it starts a second.
+    let second = row
+        .iter()
+        .skip(1)
+        .position(|&call| call == div_new)
+        .map(|at| at + 1)
+        .filter(|&at| at >= 4)
+        .ok_or("the settings row has no second column")?;
+    let (div_child_div, text_block) = (row[second - 1], row[second - 4]);
+    if !row[second..].contains(&div_child_div) {
+        return Err("the settings row puts its columns together differently".into());
+    }
+    for builder in [div_new, div_child_div, text_block] {
+        let extent = written(index, builder, 0, 2);
+        if extent == 0 || extent > DIV {
+            return Err(format!("the {extent:#x} bytes of {builder:#x} do not fit"));
+        }
+    }
+    let (push, children) = push(index, div_child_div)?;
+    // The block adds a title, then a muted description: what it calls twice
+    // first adds text, and what precedes the second time builds the description.
+    let block = called(index, text_block);
+    let (text_muted, child_text) = block
+        .iter()
+        .enumerate()
+        .find_map(|(at, call)| {
+            let again = at + 1 + block[at + 1..].iter().position(|other| other == call)?;
+            Some((block[again - 1], *call))
+        })
+        .ok_or("the text block adds no two texts")?;
+    let kept = |what: &str, error: String| eprintln!("[waveycord] {what} unavailable: {error}");
+    let style = style::find(index, div_flex, div_flex_col)
+        .map_err(|error| kept("Styling", error))
+        .ok();
+    let listen = style.as_ref().and_then(|style| {
+        listen(index, style.path)
+            .map_err(|error| kept("Page clicks", error))
+            .ok()
+    });
+    let setters = after
+        .map(|&(_, callee)| callee)
+        .take_while(|&callee| callee != action_row)
+        .collect::<Vec<_>>();
+    Ok(Ui {
+        caller,
+        div_new,
+        div_flex,
+        div_flex_col,
+        div_child_div,
+        div_into_any: into_any(index, action_row)?,
+        push,
+        children,
+        text_block,
+        text_muted,
+        child_text,
+        style,
+        listen,
+        controls: controls(index, &setters, action_row)
+            .map_err(|error| kept("Buttons and switches", error))
+            .ok(),
+    })
+}
+
+/// Everything the function at `function` calls, in the order of its code.
+fn called(index: &Index, function: usize) -> Vec<usize> {
+    let calls = index.calls(function);
+    calls.into_iter().map(|(_, callee)| callee).collect()
+}
+
+/// `Div::new`, `flex` and `flex_col`, which the row calls one after the other for
+/// each of its columns, and the location it hands the first.
+fn columns(
+    index: &Index,
+    logs: usize,
+    calls: &[(usize, usize)],
+) -> Result<([usize; 3], usize), String> {
+    let code = index.code(logs);
+    let located = |from: usize, to: usize| {
+        code.iter()
+            .filter(|one| (from..to).contains(&(one.ip() as usize)))
+            .filter(|one| one.is_ip_rel_memory_operand())
+            .map(|one| one.ip_rel_memory_address() as usize)
+            .find(|&at| index.location(at).is_some())
+    };
+    let mut seen = BTreeMap::<[usize; 3], (usize, usize)>::new();
+    let mut from = logs;
+    for three in calls.windows(3) {
+        if let Some(location) = located(from, three[0].0) {
+            seen.entry([three[0].1, three[1].1, three[2].1])
+                .or_insert((0, location))
+                .0 += 1;
+        }
+        from = three[0].0;
+    }
+    let found = seen
+        .into_iter()
+        .filter(|(_, (count, _))| *count >= 2)
+        .map(|(columns, (_, location))| (columns, location))
+        .collect();
+    one(found, "the builders of a column")
+}
+
+/// What turns a `Div` into an element: mostly the next thing done with a row.
+fn into_any(index: &Index, action_row: usize) -> Result<usize, String> {
+    let mut next = BTreeMap::<usize, usize>::new();
+    for site in index.callers(action_row) {
+        let calls = index.function(site).map(|own| index.calls(own.start));
+        if let Some((_, callee)) = calls.into_iter().flatten().find(|(after, _)| *after > site) {
+            *next.entry(callee).or_default() += 1;
+        }
+    }
+    let most = next.values().copied().max().unwrap_or_default();
+    let found = next.into_iter().filter(|(_, count)| *count == most);
+    one(
+        found.map(|(callee, _)| callee).collect(),
+        "the builder of an element",
+    )
+}
+
+/// How many bytes `function` writes to its argument `out`, looking into what it
+/// calls `depth` deep.
+fn written(index: &Index, function: usize, out: usize, depth: usize) -> usize {
+    let mut extent = 0;
+    let mut deeper = Vec::new();
+    trace(&index.code(function), |one, held| {
+        let within = |value| match value {
+            Some(Value::Argument(number, at)) if number == out => usize::try_from(at).ok(),
+            _ => None,
+        };
+        if matches!(
+            one.flow_control(),
+            FlowControl::Call | FlowControl::IndirectCall
+        ) {
+            if let Some(at) = within(held.argument(0))
+                && let Some(Value::Number(length)) = held.argument(2)
+            {
+                // A copy of that many bytes.
+                extent = extent.max(at + length as usize);
+            } else if depth > 0
+                && let Some(callee) = index.callee(one)
+            {
+                for number in 0..6 {
+                    if let Some(at) = within(held.argument(number)) {
+                        deeper.push((callee, number, at));
+                    }
+                }
+            }
+        } else if one.op_count() > 0
+            && one.op0_kind() == OpKind::Memory
+            && one.mnemonic() != Mnemonic::Cmp
+            && let Some(at) = within(held.place(one))
+        {
+            extent = extent.max(at + one.memory_size().size());
+        }
+    });
+    for (callee, number, at) in deeper {
+        let inner = written(index, callee, number, depth - 1);
+        if inner > 0 {
+            extent = extent.max(at + inner);
+        }
+    }
+    extent
+}
+
+/// What `Div::child` hands the parent's children first, and where they are.
+fn push(index: &Index, child: usize) -> Result<(usize, usize), String> {
+    let mut found = Vec::new();
+    trace(&index.code(child), |one, held| {
+        if let Some(Value::Argument(1, at @ 1..)) = held.argument(0)
+            && let Some(callee) = index.callee(one)
+            && one.flow_control() != FlowControl::UnconditionalBranch
+            && at as usize + 24 <= DIV
+        {
+            found.push((callee, at as usize));
+        }
+    });
+    one(found, "the function that adds a child")
+}
+
+fn listen(index: &Index, path: [usize; 2]) -> Result<Listen, String> {
+    /// The most code it takes to add a listener.
+    const LONGEST: usize = 0x200;
+    let grow = one(
+        index
+            .search(1..0x30, |code| {
+                let number = |register, value| {
+                    code.iter().any(|one| {
+                        one.mnemonic() == Mnemonic::Mov
+                            && one.op0_register() == register
+                            && one.op1_kind() == OpKind::Immediate32
+                            && one.immediate32() == value
+                    })
+                };
+                // Room for one more, aligned to 8, of 16 bytes.
+                number(Register::EDX, 1) && number(Register::ECX, 8) && number(Register::R8D, 0x10)
+            })
+            .into_iter()
+            .map(|grow| (std::cmp::Reverse(index.callers(grow).len()), grow))
+            .min()
+            .into_iter()
+            .collect(),
+        "the function that grows a list of listeners",
+    )?
+    .1;
+    // `Interactivity`'s own functions take it first. More of them listen for
+    // presses than for anything else.
+    let mut lists = BTreeMap::<usize, usize>::new();
+    for site in index.callers(grow) {
+        if index.function(site).is_none_or(|own| own.len() > LONGEST) {
+            continue;
+        }
+        trace(&index.code(site), |one, held| {
+            if one.ip() as usize == site
+                && let Some(Value::Argument(0, at)) = held.argument(0)
+                && let Ok(at) = usize::try_from(at)
+                && at < path[1]
+            {
+                *lists.entry(at).or_default() += 1;
+            }
+        });
+    }
+    let listeners = lists
+        .iter()
+        .max_by_key(|(_, count)| **count)
+        .map(|(&at, _)| at)
+        .ok_or("no element listens for presses")?;
+    let hovered = index
+        .search(0x60..0x200, compares_hitbox)
+        .into_iter()
+        .max_by_key(|&function| index.callers(function).len())
+        .ok_or("the function that tests a hitbox not found")?;
+    Ok(Listen {
+        listeners,
+        grow,
+        hovered,
+    })
+}
+
+/// Whether `code` starts as the test of a hitbox does: against the one that has
+/// captured the pointer, if the window has one.
+fn compares_hitbox(code: &[Instruction]) -> bool {
+    let [id, captured, rest @ ..] = code else {
+        return false;
+    };
+    id.mnemonic() == Mnemonic::Mov
+        && id.op1_kind() == OpKind::Memory
+        && id.memory_base() == Register::RDI
+        && id.memory_displacement64() == 0
+        && captured.mnemonic() == Mnemonic::Cmp
+        && captured.memory_base() == Register::RSI
+        && captured.op1_kind() != OpKind::Register
+        && rest.iter().take(4).any(|one| {
+            one.mnemonic() == Mnemonic::Cmp
+                && one.memory_base() == Register::RSI
+                && one.memory_displacement64() == captured.memory_displacement64() + 8
+                && one.op1_register() == id.op0_register()
+        })
+}
+
+/// The button is made right after its label is loaded, then set up by `setters`.
+fn controls(index: &Index, setters: &[usize], action_row: usize) -> Result<Controls, String> {
+    const SWITCH: &[u8] = b"mana_gpui::components::switch::SwitchIndicator";
+    /// Where a handler's method table holds its call: past drop, size, align and
+    /// the two other ways to call it.
+    const CALL: usize = 0x28;
+    let (&button_new, setters) = setters.split_first().ok_or("the row has no button")?;
+    // `on_click` stores the boxed handler, then the address of its methods.
+    let stores_handler = |callee: usize| {
+        index.code(callee).windows(2).find_map(|two| {
+            let methods = two[0].is_ip_rel_memory_operand()
+                && two[0].mnemonic() == Mnemonic::Lea
+                && index
+                    .image
+                    .word(two[0].ip_rel_memory_address() as usize + CALL)
+                    .is_some_and(|call| index.image.is_code(call));
+            let stored = two[1].mnemonic() == Mnemonic::Mov
+                && two[1].op0_kind() == OpKind::Memory
+                && two[1].op1_kind() == OpKind::Register
+                && two[1].op1_register() == two[0].op0_register();
+            (methods && stored)
+                .then(|| two[1].memory_displacement64() as usize)
+                .and_then(|at| at.checked_sub(8))
+                .filter(|&at| at > 0 && at < SCRATCH)
+        })
+    };
+    let on_click = setters
+        .iter()
+        .find_map(|&callee| stores_handler(callee))
+        .ok_or("nothing sets the button's handler")?;
+    // A new button has none, so ours replaces nothing.
+    let empty = index.code(button_new).iter().any(|one| {
+        one.op_count() > 0
+            && one.op0_kind() == OpKind::Memory
+            && one.memory_displacement64() as usize == on_click
+    });
+    if !empty {
+        return Err("a new button's handler is elsewhere".into());
+    }
+    let switch_into_any = index
+        .users(SWITCH)
+        .into_iter()
+        .max_by_key(|&function| index.callers(function).len())
+        .ok_or("the switch not found")?;
+    Ok(Controls {
+        button_new,
+        on_click,
+        action_row,
+        switch_into_any,
+    })
+}

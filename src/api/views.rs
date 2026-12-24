@@ -4,11 +4,11 @@
 //! view's method table has two entries that draw it, as one node or as a list,
 //! which every copy of the view goes through whoever made it and however long it
 //! was kept. A patch replaces both entries of one kind of view.
-use crate::ui::{self, SharedString};
-use phoenix_sigs::{
-    index::{Index, Op, Value, flow},
-    locate::header,
+use crate::engine::{
+    find::node::{DRAW, Nodes},
+    hook,
 };
+use crate::ui::{self, SharedString};
 use std::{
     ffi::c_void,
     sync::{
@@ -26,8 +26,6 @@ type EmptyFn = unsafe extern "C" fn() -> Node;
 /// `list(out, node) -> out`, a `Vec` holding `node`.
 type ListFn = unsafe extern "C" fn(*mut [usize; 3], Node) -> *mut [usize; 3];
 
-/// Where a view's method table draws it as one node, then as a list.
-const DRAW: [usize; 2] = [0x48, 0x50];
 const KINDS: usize = 2;
 
 /// A kind of view that can be patched.
@@ -54,37 +52,14 @@ pub enum Draw {
 /// Decides for the view of the message with this id.
 pub type Patch = fn(message: u64) -> Draw;
 
-#[derive(Clone, Copy, Debug)]
-pub struct Layout {
-    vtable: usize,
-    /// Where the view keeps its message's id.
-    message: usize,
-}
-
-#[derive(Debug)]
-pub struct Found {
-    views: [Layout; KINDS],
-    /// Makes a node that shows nothing.
-    empty: usize,
-    /// Makes the list of nodes a view draws from one.
-    list: usize,
-    text: Option<Text>,
-}
-
-/// Discord's functions for text in a node. Each but `style` takes a node and
-/// gives the one to go on with.
-#[derive(Clone, Copy, Debug)]
+/// Discord's functions for text in a node, and where a style keeps whether text
+/// leans.
 struct Text {
-    /// `typography(node, style: u32)`.
     typography: usize,
-    /// `color(node, rgba: u32)`.
     color: usize,
-    /// `push(node, &string)`.
     push: usize,
-    /// `style(&node) -> &mut StyleRefinement`.
     style: usize,
-    /// Where a style keeps whether text leans.
-    font_style: usize,
+    leans: usize,
 }
 
 struct Original {
@@ -107,133 +82,25 @@ pub fn patch(view: View, patch: Patch) {
         .push((view, patch));
 }
 
-pub fn locate(index: &Index<'_>) -> Result<Found, String> {
-    let views = [
-        layout(index, "row_attachments/hooks.rs")?,
-        layout(index, "row_embeds_hooks.rs")?,
-    ];
-    // Both kinds start from, or fall back to, the same empty node.
-    let [attachments, embeds] = views.map(|view| {
-        let draw = index.image.read_usize(view.vtable + DRAW[0]);
-        draw.and_then(|draw| index.func(draw).ok())
-            .map(|draw| {
-                draw.steps()
-                    .iter()
-                    .filter_map(|step| match step.op {
-                        Op::Call(target) | Op::Jump(target) => Some(target),
-                        _ => None,
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default()
-    });
-    let shared = attachments
-        .iter()
-        .filter(|target| embeds.contains(target))
-        .collect::<Vec<_>>();
-    let &[&empty] = shared.as_slice() else {
-        return Err(format!("{} functions make an empty node", shared.len()));
-    };
-    // The attachments' list entry ends in turning its one node into a list.
-    let list = index
-        .image
-        .read_usize(views[0].vtable + DRAW[1])
-        .and_then(|draw| index.func(draw).ok())
-        .and_then(|draw| match draw.steps().last()?.op {
-            Op::Jump(target) => Some(target),
-            _ => None,
-        })
-        .ok_or("attachments make no list of nodes")?;
-    Ok(Found {
-        views,
-        empty,
-        list,
-        text: text(index, empty)
-            .map_err(|error| eprintln!("[waveycord] Views cannot draw text ({error})."))
-            .ok(),
-    })
-}
-
-fn text(index: &Index<'_>, empty: usize) -> Result<Text, String> {
-    let (text_color, font_style) = ui::text_offsets().ok_or("text style missing")?;
-    let header = header::message_header(index)?;
-    let text = header::node_text(index, &header)?;
-    if text.new != empty {
-        return Err("text starts from another node".into());
-    }
-    Ok(Text {
-        typography: header::name_style(index, &header)?.typography,
-        color: text.color,
-        push: text.push,
-        style: header::node_style(index, &text, text_color)?,
-        font_style,
-    })
-}
-
-/// The view that the hook in source `file` boxes with its message's id.
-fn layout(index: &Index<'_>, file: &str) -> Result<Layout, String> {
-    let id = index.isa.arg(0).ok_or("no argument registers")?;
-    let sp = index.isa.sp();
-    index
-        .source(file)
-        .one(file)?
-        .calls()
-        .into_iter()
-        .filter_map(|callee| index.func(callee).ok())
-        .find_map(|boxes| {
-            let steps = boxes.steps();
-            let vtable = steps.iter().find_map(|step| match step.op {
-                Op::Addr { target, .. }
-                    if DRAW.iter().all(|&at| {
-                        index
-                            .image
-                            .read_usize(target + at)
-                            .is_some_and(|draw| index.image.is_code(draw))
-                    }) =>
-                {
-                    Some(target)
-                }
-                _ => None,
-            })?;
-            let size = index.image.read_usize(vtable + 8)?;
-            let mut message = None;
-            flow::follow(index.isa, &steps, id, |step, holds| {
-                if let Op::Store {
-                    value: Value::Reg(value),
-                    base,
-                    offset,
-                    size: 8,
-                } = step.op
-                    && base != sp
-                    && holds(value)
-                    && offset > 0
-                    && let Ok(offset) = usize::try_from(offset)
-                    && offset + 8 <= size
-                {
-                    message = message.or(Some(offset));
-                }
-            });
-            Some(Layout {
-                vtable,
-                message: message?,
-            })
-        })
-        .ok_or_else(|| format!("{file} boxes no view"))
-}
-
 /// Points the method tables at our entries, before Discord's threads start.
-pub fn install(found: Found) {
+pub fn install(found: Nodes) {
     let _ = EMPTY.set(unsafe { std::mem::transmute::<usize, EmptyFn>(found.empty) });
     let _ = LIST.set(unsafe { std::mem::transmute::<usize, ListFn>(found.list) });
-    if let Some(text) = found.text {
-        let _ = TEXT.set(text);
+    if let Some((_, leans)) = ui::text_offsets() {
+        let _ = TEXT.set(Text {
+            typography: found.typography,
+            color: found.color,
+            push: found.text,
+            style: found.style,
+            leans,
+        });
     }
     let entries: [(OneFn, ManyFn); KINDS] = [
         (one_detour::<0>, many_detour::<0>),
         (one_detour::<1>, many_detour::<1>),
     ];
     for ((view, (one, many)), slot) in found.views.into_iter().zip(entries).zip(&ORIGINALS) {
-        let entry = |at: usize| (view.vtable + at) as *mut usize;
+        let entry = |at: usize| (view.methods + at) as *mut usize;
         // SAFETY: the locator found code at both entries of the mapped table.
         unsafe {
             let _ = slot.set(Original {
@@ -241,27 +108,14 @@ pub fn install(found: Found) {
                 many: std::mem::transmute::<usize, ManyFn>(entry(DRAW[1]).read()),
                 message: view.message,
             });
-            if writable(entry(DRAW[0]).cast(), DRAW[1] - DRAW[0] + 8) {
-                entry(DRAW[0]).write(one as usize);
-                entry(DRAW[1]).write(many as usize);
-            } else {
-                eprintln!("[waveycord] A view's method table cannot be written.");
+            let writes = [
+                (entry(DRAW[0]).addr(), one as usize),
+                (entry(DRAW[1]).addr(), many as usize),
+            ];
+            if let Err(error) = hook::words(&writes) {
+                eprintln!("[waveycord] A view's method table cannot be written ({error}).");
             }
         }
-    }
-}
-
-/// Lets constant data be written, which the loader has made read-only.
-unsafe fn writable(at: *mut c_void, length: usize) -> bool {
-    let page = usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).unwrap_or(4096);
-    let start = at.addr() & !(page - 1);
-    let length = at.addr() + length - start;
-    unsafe {
-        libc::mprotect(
-            start as *mut c_void,
-            length,
-            libc::PROT_READ | libc::PROT_WRITE,
-        ) == 0
     }
 }
 
@@ -314,7 +168,7 @@ unsafe fn text_node(line: &'static str) -> Node {
             text.style,
         )(&raw const node);
         if !style.is_null() {
-            style.add(text.font_style).write(ITALIC);
+            style.add(text.leans).write(ITALIC);
         }
         std::mem::transmute::<usize, With<*const SharedString>>(text.push)(
             node,

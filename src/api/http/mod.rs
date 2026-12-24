@@ -3,40 +3,23 @@
 //! Every request of Discord's goes through one transport. [`send`] hands it
 //! requests of ours, which leave as Discord's own do: on its connections, with
 //! the headers it made. [`intercept`] sees each request before it leaves.
-mod outgoing;
-pub(super) mod raw;
+mod client;
+pub(super) mod memory;
 
-use phoenix_hook::image::Image;
-use phoenix_sigs::{
-    index::Index,
-    locate::http::{
-        HttpTransport, PluginRequests, ResponseLayout, http_transport, plugin_requests,
-    },
-};
-use raw::{Fields, HostRequest, INSTALLED, Installed, RawPinnedFuture, SendFn, StreamedPollFn};
+use crate::engine::{find::http::Http, hook};
+use client::{CLIENT, Client, SendFn};
+use memory::{BYTES, HEAP, Heap, NO_BODY, Object, Request as Raw, Shared};
 use std::{
     ffi::c_void,
     panic::{AssertUnwindSafe, catch_unwind},
-    sync::{Mutex, PoisonError, RwLock},
+    sync::{PoisonError, RwLock},
 };
 
-/// Headers plugins never get to see: whoever holds one can act as the user.
-const SECRET: [&str; 5] = [
-    "authorization",
-    "cookie",
-    "proxy-authorization",
-    "x-discord-mfa-authorization",
-    "x-fingerprint",
-];
-/// Headers about one request, which another does not take over.
-const OWN: [&str; 6] = [
-    "content-type",
-    "content-length",
-    "referer",
-    "x-audit-log-reason",
-    "x-context-properties",
-    "x-failed-requests",
-];
+pub(super) use client::drive;
+
+/// Headers plugins never get to see: whoever holds one can act as the user. The
+/// standard ones that carry credentials are never listed in the first place.
+const SECRET: [&str; 2] = ["x-discord-mfa-authorization", "x-fingerprint"];
 const SUPER_PROPERTIES: &str = "x-super-properties";
 
 /// A request to Discord's API.
@@ -91,19 +74,6 @@ pub enum Action {
 
 pub type Intercept = fn(&Outgoing<'_>) -> Action;
 
-/// How the signed-in client's requests look, from the last one it sent.
-struct Session {
-    /// The API's base, like `https://discord.com/api/v9`.
-    base: String,
-    headers: Vec<(String, String)>,
-}
-
-pub struct Found {
-    transport: HttpTransport,
-    requests: PluginRequests,
-}
-
-static SESSION: Mutex<Option<Session>> = Mutex::new(None);
 static INTERCEPTS: RwLock<Vec<Intercept>> = RwLock::new(Vec::new());
 
 /// Has `intercept` decide on every request of Discord's. The first that does not
@@ -119,38 +89,25 @@ pub fn intercept(intercept: Intercept) {
 /// Sends `request` as the signed-in user through Discord's own client, and gives
 /// `done` the answer on another thread.
 pub fn send(request: Request, done: impl FnOnce(Result<Response, String>) + Send + 'static) {
-    std::thread::spawn(move || done(send_now(request)));
+    let Request { method, path, body } = request;
+    if !below_base(&path) {
+        let error = format!("{path} is not a path below the API's base");
+        std::thread::spawn(move || done(Err(error)));
+        return;
+    }
+    let body = body.map(|body| body.to_string().into_bytes());
+    client::send(method, &path, body, Box::new(done));
 }
 
 /// `X-Super-Properties` as Discord's client made it, in Base64. `None` until the
-/// client has sent its first request.
+/// client has sent a request.
 pub fn super_properties() -> Option<String> {
-    let session = SESSION.lock().unwrap_or_else(PoisonError::into_inner);
-    let (_, value) = session
-        .as_ref()?
-        .headers
-        .iter()
-        .find(|(name, _)| name == SUPER_PROPERTIES)?;
-    Some(value.clone())
+    client::super_properties()
 }
 
-fn send_now(request: Request) -> Result<Response, String> {
-    let Request { method, path, body } = request;
-    if !path.starts_with('/') || path.contains("..") || path.contains(['#', '\\']) {
-        return Err(format!("{path} is not a path below the API's base"));
-    }
-    let (url, mut headers) = {
-        let session = SESSION.lock().unwrap_or_else(PoisonError::into_inner);
-        let session = session.as_ref().ok_or("not signed in")?;
-        (session.base.clone() + &path, session.headers.clone())
-    };
-    let body = body.map(|body| body.to_string().into_bytes());
-    if body.is_some() {
-        headers.push(("content-type".to_owned(), "application/json".to_owned()));
-    }
-    let mut response = outgoing::send(method, &url, headers, body.unwrap_or_default())?;
-    response.headers.retain(|(name, _)| name != "set-cookie");
-    Ok(response)
+/// Whether `path` can only name something below the API's base.
+fn below_base(path: &str) -> bool {
+    path.starts_with('/') && !path.contains("..") && !path.contains(['#', '\\'])
 }
 
 /// `url`'s path below the base of Discord's API, with its query.
@@ -168,134 +125,129 @@ fn api_path(url: &str) -> Option<&str> {
         .then(|| &version[end..])
 }
 
-pub(super) fn locate(index: &Index<'_>) -> Result<Found, String> {
-    let transport = http_transport(index)?;
-    let requests = plugin_requests(index, &transport)?;
-    Ok(Found {
-        transport,
-        requests,
-    })
-}
-
-pub(super) fn install(image: &'static Image<'static>, found: Found) -> Result<(), String> {
-    let Found {
-        transport,
-        requests,
-    } = found;
-    let ResponseLayout::Streamed { status } = transport.response? else {
-        return Err("responses are not streamed".into());
-    };
-    let (Some(alloc), Some(dealloc)) = (transport.host_alloc, transport.host_dealloc) else {
-        return Err("Discord's allocator was not found".into());
-    };
+pub(super) fn install(found: Http) -> Result<(), String> {
     // SAFETY: Discord's threads have not started. The located functions have
     // these signatures, and the detour forwards every request.
     unsafe {
-        let original = image
-            .hook_entry(transport.send_fn, send_detour as *const () as usize)
-            .map_err(|error| error.to_string())?;
-        let _ = INSTALLED.set(Installed {
+        let original = hook::entry(found.send, send_detour as *const () as usize)?;
+        let _ = HEAP.set(Heap {
+            alloc: std::mem::transmute::<usize, unsafe extern "C" fn(usize, usize) -> *mut u8>(
+                found.alloc,
+            ),
+            free: std::mem::transmute::<usize, unsafe extern "C" fn(*mut u8, usize, usize)>(
+                found.free,
+            ),
+        });
+        let _ = CLIENT.set(Client {
             send: std::mem::transmute::<usize, SendFn>(original),
-            request: transport.request,
-            poll: std::mem::transmute::<usize, StreamedPollFn>(transport.poll_fn),
-            status,
-            host_alloc: std::mem::transmute::<usize, raw::HostAllocFn>(alloc),
-            host_dealloc: std::mem::transmute::<usize, raw::HostDeallocFn>(dealloc),
+            poll: found.poll,
+            drop_answer: found.drop,
+            transport: found.transport,
         });
     }
-    outgoing::install(&requests);
     Ok(())
 }
 
 /// `send(&transport, request) -> future`, which takes the request over.
-unsafe fn send_detour(transport: *const c_void, request: *mut c_void) -> RawPinnedFuture {
-    let installed = INSTALLED.wait();
+unsafe extern "C" fn send_detour(transport: *const c_void, request: *mut c_void) -> Object {
+    let client = CLIENT.wait();
     if !request.is_null() {
         // SAFETY: the live request Discord hands its transport.
         let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
-            let fields = raw::fields(request, installed.request);
-            outgoing::observe(transport, request, &fields);
-            remember(&fields);
-            let action = decide(&fields);
-            apply(
-                action,
-                &fields.url,
-                &mut HostRequest::at(request, installed.request),
-            );
+            inspect(transport, request.cast());
         }));
     }
-    unsafe { (installed.send)(transport, request) }
+    unsafe { (client.send)(transport, request) }
 }
 
-/// Keeps how `fields`, one of Discord's own API requests, looks.
-fn remember(fields: &Fields<'_>) {
-    let Some(path) = api_path(&fields.url) else {
-        return;
+/// Shows `request` to the client and the intercepts, and does what they decide.
+///
+/// # Safety
+/// Both are what Discord hands its transport, before the request is sent.
+unsafe fn inspect(transport: *const c_void, live: *mut Raw) {
+    let (action, url) = unsafe {
+        let request = &*live;
+        let Ok(url) = std::str::from_utf8(request.url.bytes()) else {
+            return;
+        };
+        client::sample(transport, request, url);
+        let intercepts = INTERCEPTS.read().unwrap_or_else(PoisonError::into_inner);
+        if intercepts.is_empty() {
+            return;
+        }
+        let method = match request.method[0] {
+            1 => "GET",
+            2 => "POST",
+            3 => "PUT",
+            4 => "DELETE",
+            8 => "PATCH",
+            _ => "OTHER",
+        };
+        let mut headers = request.headers.list();
+        headers.retain(|(name, _)| !SECRET.contains(&name.as_str()));
+        let body = if request.body.kind == BYTES {
+            request.body.bytes.bytes()
+        } else {
+            &[]
+        };
+        let outgoing = Outgoing {
+            method,
+            url,
+            headers: &headers,
+            body,
+        };
+        let action = intercepts
+            .iter()
+            .map(|intercept| intercept(&outgoing))
+            .find(|action| !matches!(action, Action::Pass))
+            .unwrap_or(Action::Pass);
+        // Owned, as the action may rewrite the URL it was read from.
+        (action, url.to_owned())
     };
-    let has = |wanted: &str| fields.headers.iter().any(|(name, _)| name == wanted);
-    if !has("authorization") || !has(SUPER_PROPERTIES) {
-        return;
-    }
-    let headers = fields
-        .headers
-        .iter()
-        .filter(|(name, _)| !OWN.contains(&name.as_str()) && !name.starts_with("x-captcha"))
-        .cloned()
-        .collect();
-    *SESSION.lock().unwrap_or_else(PoisonError::into_inner) = Some(Session {
-        base: fields.url[..fields.url.len() - path.len()].to_owned(),
-        headers,
-    });
-}
-
-fn decide(fields: &Fields<'_>) -> Action {
-    let intercepts = INTERCEPTS.read().unwrap_or_else(PoisonError::into_inner);
-    if intercepts.is_empty() {
-        return Action::Pass;
-    }
-    let headers = fields
-        .headers
-        .iter()
-        .filter(|(name, _)| !SECRET.contains(&name.as_str()))
-        .cloned()
-        .collect::<Vec<_>>();
-    let request = Outgoing {
-        method: &fields.method,
-        url: &fields.url,
-        headers: &headers,
-        body: fields.body,
-    };
-    intercepts
-        .iter()
-        .map(|intercept| intercept(&request))
-        .find(|action| !matches!(action, Action::Pass))
-        .unwrap_or(Action::Pass)
+    unsafe { apply(action, &url, &mut *live) };
 }
 
 /// Does `action` to the live `request` to `url`. One that cannot be changed as
 /// asked is blocked rather than sent as it was.
-fn apply(action: Action, url: &str, request: &mut HostRequest<'_>) {
+///
+/// # Safety
+/// `request` is whole.
+unsafe fn apply(action: Action, url: &str, request: &mut Raw) {
+    let target = &mut request.url;
     let (path, body) = match action {
         Action::Pass => return,
+        // The transport fails an empty URL before it connects.
         Action::Block => {
-            // The transport fails an empty URL before it connects.
-            request.url.len = 0;
+            target.length = 0;
             return;
         }
         Action::Change { path, body } => (path, body),
     };
+    let Some(heap) = HEAP.get() else {
+        target.length = 0;
+        return;
+    };
     if let Some(path) = path {
         // Only below the same base, so the user's credentials stay with Discord.
-        let target = api_path(url)
-            .filter(|_| path.starts_with('/') && !path.contains(".."))
-            .map(|old| url[..url.len() - old.len()].to_owned() + &path);
-        if !target.is_some_and(|target| raw::set_url(request, &target)) {
-            request.url.len = 0;
+        let Some(old) = api_path(url).filter(|_| path.starts_with('/') && !path.contains(".."))
+        else {
+            target.length = 0;
             return;
-        }
+        };
+        let new = url[..url.len() - old.len()].to_owned() + &path;
+        unsafe { target.replace(heap, new.as_bytes()) };
     }
     if let Some(body) = body {
-        raw::replace_body(request, body);
+        match request.body.kind {
+            BYTES => unsafe { request.body.bytes.release() },
+            NO_BODY => request.body.kind = BYTES,
+            _ => {
+                target.length = 0;
+                return;
+            }
+        }
+        // SAFETY: what was there is let go of, or never was anything.
+        unsafe { (&raw mut request.body.bytes).write(Shared::new(body)) };
     }
 }
 
@@ -324,13 +276,9 @@ mod tests {
 
     #[test]
     fn requests_stay_below_the_api_base() {
-        for path in ["users", "//..", "/a/../b", "/a#b"] {
-            let request = Request {
-                method: "GET",
-                path: path.into(),
-                body: None,
-            };
-            assert!(send_now(request).is_err_and(|error| error.contains("not a path")));
+        assert!(below_base("/users/@me?x=1"));
+        for path in ["users", "//..", "/a/../b", "/a#b", "/a\\b"] {
+            assert!(!below_base(path), "{path}");
         }
     }
 }

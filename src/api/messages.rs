@@ -1,13 +1,11 @@
 //! Adds buttons to the toolbar over a hovered message, and text below messages.
 //! Bindings adapted from Sunbird (EUPL-1.2); see THIRD_PARTY.md.
 use super::App;
-use super::toolbar::{COMMAND_MESSAGE, MessageToolbar, message_toolbar};
-use crate::ui::{self, SharedString};
-use phoenix_hook::image::Image;
-use phoenix_sigs::{
-    index::{Index, Op, Step},
-    locate::{gpui, header, message},
+use crate::engine::{
+    find::message::{COMMAND_MESSAGE, COUNTED, Messages},
+    hook,
 };
+use crate::ui::{self, SharedString};
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
@@ -61,10 +59,6 @@ struct RawVec {
     len: usize,
 }
 
-/// What tells versions of a message apart. A row reads the last two for itself.
-const FIELDS: [&str; 4] = ["attachments", "embeds", "sticker_items", "components"];
-/// The index of `&mut Window` among the row render's arguments.
-const WINDOW: usize = 8;
 /// Discord's number for Reply, a button with no popout of its own.
 const REPLY: u8 = 1;
 /// Marks a press where other commands have a message's id, clear in ids until 2084.
@@ -142,16 +136,7 @@ pub(super) fn view(id: u64) -> Option<ViewId> {
     SEEN.with_borrow(|seen| seen.get(&id)?.view)
 }
 
-pub struct Found {
-    row: message::MessageRow,
-    serialize: usize,
-    fields: [usize; 4],
-    notify: gpui::ViewNotify,
-    toolbar: MessageToolbar,
-    child_node: usize,
-}
-
-static FOUND: OnceLock<Found> = OnceLock::new();
+static FOUND: OnceLock<Messages> = OnceLock::new();
 static ROW: OnceLock<RowFn> = OnceLock::new();
 static REACT: OnceLock<ReactFn> = OnceLock::new();
 static ATTACH: OnceLock<AttachFn> = OnceLock::new();
@@ -183,121 +168,28 @@ thread_local! {
     };
 }
 
-pub(super) fn install(image: &'static Image<'static>, found: Found) -> Result<(), String> {
+pub(super) fn install(found: Messages) -> Result<(), String> {
     let toolbar = &FOUND.get_or_init(|| found).toolbar;
     let found = FOUND.wait();
-    let hook = |target, detour| {
-        // SAFETY: as below.
-        unsafe { image.hook_entry(target, detour) }.map_err(|error| error.to_string())
-    };
     // The detours telling our button apart go in before the one that adds it.
     // SAFETY: Discord's threads have not started; each detour has the ABI of
     // the located function or call it takes, and every one forwards.
     unsafe {
         let receivers = [receive_detour::<0> as ReceiveFn, receive_detour::<1>];
         for ((&site, detour), slot) in toolbar.receive.iter().zip(receivers).zip(&RECEIVE) {
-            let original = hook(site, detour as usize)?;
+            let original = hook::entry(site, detour as usize)?;
             let _ = slot.set(std::mem::transmute::<usize, ReceiveFn>(original));
         }
-        let call = |site, detour| {
-            image
-                .hook_call(site, &[], detour)
-                .map_err(|error| error.to_string())
-        };
-        let original = call(toolbar.attach, attach_detour as *const () as usize)?;
+        let original = hook::call(toolbar.attach, attach_detour as *const () as usize)?;
         let _ = ATTACH.set(std::mem::transmute::<usize, AttachFn>(original));
-        let original = call(toolbar.record, record_detour as *const () as usize)?;
+        let original = hook::call(toolbar.record, record_detour as *const () as usize)?;
         let _ = RECORD.set(std::mem::transmute::<usize, RecordFn>(original));
-        let original = hook(found.row.func, row_detour as *const () as usize)?;
+        let original = hook::entry(found.row, row_detour as *const () as usize)?;
         let _ = ROW.set(std::mem::transmute::<usize, RowFn>(original));
-        let original = call(toolbar.react, react_detour as *const () as usize)?;
+        let original = hook::call(toolbar.react, react_detour as *const () as usize)?;
         let _ = REACT.set(std::mem::transmute::<usize, ReactFn>(original));
     }
     Ok(())
-}
-
-pub(super) fn locate(index: &Index<'_>) -> Result<Found, String> {
-    let (row, writer, notify, buttons) = std::thread::scope(|scope| {
-        let row = scope.spawn(|| message::message_row(index));
-        let writer = scope.spawn(|| message::message_writer(index));
-        let notify = scope.spawn(|| gpui::view_notify(index));
-        let child_node = header::message_header(index)?.child_node;
-        let toolbar = message_toolbar(index, child_node)?;
-        let join = |_| "message lookup panicked".to_owned();
-        Ok::<_, String>((
-            row.join().map_err(join)??,
-            writer.join().map_err(join)??,
-            notify.join().map_err(join)??,
-            (toolbar, child_node),
-        ))
-    })?;
-    if !row.any_element || row.redraw.is_none_or(|args| args.window != WINDOW) {
-        return Err("message row arguments changed".into());
-    }
-    if row.message_id != writer.message_id {
-        return Err("message row and serializer disagree on the id".into());
-    }
-    if !buttons.0.inlined || buttons.0.receive.len() != RECEIVE.len() {
-        return Err("message toolbar changed".into());
-    }
-    Ok(Found {
-        fields: media_fields(index, writer.message_id)?,
-        row,
-        serialize: writer.serialize,
-        notify,
-        toolbar: buttons.0,
-        child_node: buttons.1,
-    })
-}
-
-/// The offset of field `name` in what `steps`, a derived impl, pass on as
-/// `(state, name, length, &field)`.
-fn field(index: &Index<'_>, steps: &[Step], name: &str) -> Option<usize> {
-    const REACH: usize = 4;
-    let (length, value) = (index.isa.arg(2)?, index.isa.arg(3)?);
-    steps.iter().enumerate().find_map(|(at, step)| {
-        let Op::Addr { target, .. } = step.op else {
-            return None;
-        };
-        let named = index.image.read(target, name.len()) == Some(name.as_bytes())
-            && steps[at..].iter().take(REACH).any(|step| {
-                matches!(step.op, Op::Imm { reg, value }
-                    if reg == length && value as usize == name.len())
-            });
-        if !named {
-            return None;
-        }
-        steps[at.saturating_sub(REACH)..at]
-            .iter()
-            .rev()
-            .find_map(|step| match step.op {
-                Op::Offset { reg, offset, .. } if reg == value => usize::try_from(offset).ok(),
-                _ => None,
-            })
-    })
-}
-
-/// The offsets of [`FIELDS`] in `Message`, on which every impl naming them and
-/// the id at `message_id` must agree.
-fn media_fields(index: &Index<'_>, message_id: usize) -> Result<[usize; 4], String> {
-    let mut found = index
-        .text(b"sticker_items")
-        .into_iter()
-        .flat_map(|hit| index.flat_loaders(hit..hit + 1))
-        .filter_map(|function| {
-            let steps = function.flat_steps();
-            (field(index, &steps, "id")? == message_id).then_some(())?;
-            let [attachments, embeds, stickers, components] =
-                FIELDS.map(|name| field(index, &steps, name));
-            Some([attachments?, embeds?, stickers?, components?])
-        })
-        .collect::<Vec<_>>();
-    found.sort_unstable();
-    found.dedup();
-    match found[..] {
-        [fields] => Ok(fields),
-        _ => Err(format!("{} layouts of a message's media", found.len())),
-    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -344,15 +236,15 @@ unsafe extern "C" fn row_detour(
 /// components.
 unsafe fn read_row(row: *const u8, window: *const u8) -> Option<(Rc<Message>, [*mut usize; 2])> {
     let found = FOUND.get()?;
-    let shared = unsafe { row.add(found.row.rc).cast::<*mut u8>().read_unaligned() };
+    let shared = unsafe { row.add(found.shared).cast::<*mut u8>().read_unaligned() };
     if shared.is_null() {
         return None;
     }
-    let message = unsafe { shared.add(found.row.value) };
-    let id = unsafe { message.add(found.row.message_id).cast::<u64>().read() };
+    let message = unsafe { shared.add(COUNTED) };
+    let id = unsafe { message.add(found.id).cast::<u64>().read() };
     // An edit or a late embed usually moves the message, and changes these.
     let lengths = found
-        .fields
+        .media
         .map(|field| unsafe { &raw mut (*message.add(field).cast::<RawVec>()).len });
     let counts = lengths.map(|length| unsafe { length.read() });
     let version = (message.addr(), counts);
@@ -388,12 +280,9 @@ pub unsafe fn current_view(window: *const u8) -> Option<ViewId> {
     }
     // SAFETY: the locator decoded the live window's stack of views being drawn.
     unsafe {
-        let stack = window
-            .add(found.notify.entity_stack_ptr)
-            .cast::<*const (u32, u32)>()
-            .read();
+        let stack = window.add(found.drawing).cast::<*const (u32, u32)>().read();
         let len = window
-            .add(found.notify.entity_stack_len)
+            .add(found.drawing + size_of::<usize>())
             .cast::<usize>()
             .read();
         (!stack.is_null() && len > 0).then(|| stack.add(len - 1).read())
@@ -401,7 +290,7 @@ pub unsafe fn current_view(window: *const u8) -> Option<ViewId> {
 }
 
 /// The message as Discord's own serializer writes it.
-unsafe fn json(found: &Found, message: *const u8) -> Option<Vec<u8>> {
+unsafe fn json(found: &Messages, message: *const u8) -> Option<Vec<u8>> {
     JSON.with_borrow_mut(|buffer| {
         buffer.len = 0;
         let mut serializer = &raw mut *buffer;
@@ -442,7 +331,7 @@ pub unsafe fn redraw(view: Option<ViewId>, app: *mut c_void) {
         && !app.is_null()
     {
         unsafe {
-            std::mem::transmute::<usize, NotifyFn>(found.notify.notify)(app, generation, index);
+            std::mem::transmute::<usize, NotifyFn>(found.notify)(app, generation, index);
         }
     }
 }
@@ -479,7 +368,7 @@ unsafe extern "C" fn react_detour(node: Node, shown: usize, cx: Context) -> Node
                 0,
                 1,
             );
-            row = std::mem::transmute::<usize, ChildFn>(found.child_node)(row, button);
+            row = std::mem::transmute::<usize, ChildFn>(found.child)(row, button);
         }
         BUILDING.set(None);
     }

@@ -28,7 +28,8 @@ preferences and Vencord JavaScript compatibility are not implemented.
 
 ## Native patch rules
 
-Use the pinned Sunbird locators rather than build-specific addresses. Discover
+Use Waveycord's locators in `src/engine/find/` rather than build-specific
+addresses. Discover
 and validate every function and layout before installing a hook. Keep native
 function ABIs explicit, use ARM64 return-slot thunks where required, and call
 the original renderer outside the plugin's own page.

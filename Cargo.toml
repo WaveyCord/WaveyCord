@@ -7,9 +7,8 @@ publish = false
 license = "GPL-3.0-only"
 
 [dependencies]
+iced-x86 = { version = "1.21", default-features = false, features = ["std", "decoder", "block_encoder", "instr_info"] }
 libc = "0.2.191"
-phoenix-hook = { git = "https://github.com/sunbird-tools/sunbird", rev = "bce75ed94b862a1ddd5fa1db0b7343bd4e681302" }
-phoenix-sigs = { git = "https://github.com/sunbird-tools/sunbird", rev = "bce75ed94b862a1ddd5fa1db0b7343bd4e681302" }
 serde_json = "1"
 
 [lib]

@@ -1,21 +1,14 @@
 //! Asks for text in Discord's own modal, with its text field and button, over User
-//! Settings. Bindings adapted from Sunbird (EUPL-1.2); see THIRD_PARTY.md.
+//! Settings.
 use super::{
     App,
     messages::{self, ViewId},
 };
-use crate::ui::{self, AnyElement, Button, Div, Handler, PressVtable, SharedString};
-use phoenix_hook::image::Image;
-use phoenix_sigs::{
-    index::Index,
-    locate::{
-        abi::{Abi, Arg::Ptr},
-        dismiss_stack::{DismissStack, dismiss_stack},
-        fields::{Placeholders, TextFields, ValueArg, text_fields},
-        modal::{self, Modal},
-        settings,
-    },
+use crate::engine::{
+    find::modal::{Escape as Stack, Field, Modals},
+    hook,
 };
+use crate::ui::{self, AnyElement, Button, Div, Handler, PressVtable, SharedString};
 use std::{
     cell::{Cell, RefCell},
     ffi::c_void,
@@ -37,30 +30,17 @@ type LayerFn = unsafe extern "C" fn(
 pub struct Prompt {
     pub title: &'static str,
     pub description: &'static str,
-    /// Shown while the field is empty.
-    pub placeholder: &'static str,
     /// What the field starts with.
     pub value: String,
     /// Takes the text once Save is pressed.
     pub save: fn(&str, &App),
 }
 
-pub struct Found {
-    symbols: Symbols,
-    layer: usize,
-}
-
 struct Symbols {
-    modal: Modal,
-    fields: TextFields,
-    escape: Option<Escape>,
-}
-
-/// Mana's stack of what Escape closes, topmost first.
-struct Escape {
-    stack: DismissStack,
-    /// Like the stack's own handler vtable, with our call and nothing to drop.
-    vtable: [usize; 6],
+    found: Modals,
+    /// The methods of what Escape runs: like those of Discord's own closure, but
+    /// with our call and nothing to drop.
+    escape: Option<[usize; 6]>,
 }
 
 /// An `Entity<FieldState>`.
@@ -129,51 +109,23 @@ pub fn ready() -> bool {
     LAYER.get().is_some()
 }
 
-pub(super) fn install(image: &'static Image<'static>, found: Found) -> Result<(), String> {
-    let _ = SYMBOLS.set(found.symbols);
-    // SAFETY: Discord's threads have not started, and the detour has the ABI
-    // the locator checked.
+pub(super) fn install(found: Modals) -> Result<(), String> {
+    let escape = found.escape.as_ref().map(|stack| {
+        let call = escape as *const () as usize;
+        let methods = std::ptr::with_exposed_provenance::<[usize; 3]>(stack.methods);
+        // SAFETY: the table that was found, in the mapped program.
+        let [_, size, align] = unsafe { methods.read() };
+        [0, size, align, call, call, call]
+    });
+    let layer = found.layer;
+    let _ = SYMBOLS.set(Symbols { found, escape });
+    // SAFETY: Discord's threads have not started, and the detour takes what the
+    // layer's render does.
     unsafe {
-        let original = image
-            .hook_entry(found.layer, layer_detour as *const () as usize)
-            .map_err(|error| error.to_string())?;
+        let original = hook::entry(layer, layer_detour as *const () as usize)?;
         let _ = LAYER.set(std::mem::transmute::<usize, LayerFn>(original));
     }
     Ok(())
-}
-
-pub(super) fn locate(index: &Index<'_>) -> Result<Found, String> {
-    let (into_any, div) = ui::div_layout().ok_or("page elements take no clicks")?;
-    std::thread::scope(|scope| {
-        let fields = scope.spawn(|| text_fields(index));
-        let layer = scope.spawn(|| settings::settings_layer(index));
-        let stack = scope.spawn(|| dismiss_stack(index));
-        let modal = modal::modal(index, into_any, &div)?;
-        let join = |_| "dialog lookup panicked".to_owned();
-        let layer = layer.join().map_err(join)??;
-        Abi::sret(&[Ptr, Ptr, Ptr]).check(index, "settings layer", layer)?;
-        let read = |at: usize| index.image.read_usize(at);
-        let escape = stack.join().map_err(join)?.ok().and_then(|stack| {
-            let call = escape as *const () as usize;
-            Some(Escape {
-                vtable: [
-                    0,
-                    read(stack.on_dismiss + 8)?,
-                    read(stack.on_dismiss + 16)?,
-                    call,
-                    call,
-                    call,
-                ],
-                stack,
-            })
-        });
-        let symbols = Symbols {
-            modal,
-            fields: fields.join().map_err(join)??,
-            escape,
-        };
-        Ok(Found { symbols, layer })
-    })
 }
 
 /// Opens a dialog for `prompt` over the settings.
@@ -219,7 +171,7 @@ unsafe fn dialog(
     window: *mut c_void,
     app: *mut c_void,
 ) -> Option<Div> {
-    let found = &symbols.modal;
+    let found = &symbols.found;
     let mut input = unsafe { input(symbols, prompt, window, app)? };
     let mut save = ui::button("waveycord-prompt-save", "Save", &SAVE)?;
     let mut body = ui::full_column()?;
@@ -229,20 +181,20 @@ unsafe fn dialog(
     // its arguments into buffers larger than its types.
     unsafe {
         let new: unsafe extern "C" fn(*mut Scratch, *const SharedString) -> *mut Scratch =
-            std::mem::transmute(found.modal_new);
+            std::mem::transmute(found.new);
         new(&mut modal, &SharedString::new(prompt.title));
-        modal.put(found.layout.subtitle, SharedString::new(prompt.description));
-        modal.put(found.layout.on_close, CLOSE.boxed());
+        modal.put(found.subtitle, SharedString::new(prompt.description));
+        modal.put(found.on_close, CLOSE.boxed());
         let child: unsafe extern "C" fn(*mut Scratch, *mut Scratch, *mut Div) -> *mut Scratch =
-            std::mem::transmute(found.modal_child_div);
+            std::mem::transmute(found.child);
         let mut filled = Scratch::new();
         child(&mut filled, &mut modal, &mut body);
         let footer: unsafe extern "C" fn(*mut Scratch, *mut Scratch, *mut Button) -> *mut Scratch =
-            std::mem::transmute(found.modal_footer_button);
+            std::mem::transmute(found.footer);
         let mut modal = Scratch::new();
         footer(&mut modal, &mut filled, &mut save);
         let into_any: unsafe extern "C" fn(*mut AnyElement, *mut Scratch) -> *mut AnyElement =
-            std::mem::transmute(found.modal_into_any);
+            std::mem::transmute(found.into_any);
         let mut element = AnyElement::empty();
         into_any(&mut element, &mut modal);
         ui::backdrop(&mut element, &CARD, &SCRIM)
@@ -256,7 +208,7 @@ unsafe fn input(
     window: *mut c_void,
     app: *mut c_void,
 ) -> Option<AnyElement> {
-    let fields = &symbols.fields;
+    let found = &symbols.found.field;
     if window.is_null() || app.is_null() {
         return None;
     }
@@ -265,7 +217,7 @@ unsafe fn input(
     unsafe {
         let field = FIELD.get().unwrap_or_else(|| {
             let new: unsafe extern "C" fn(*mut Entity, *mut c_void, *mut c_void) -> *mut Entity =
-                std::mem::transmute(fields.cx_new_single);
+                std::mem::transmute(found.new);
             let mut field = Entity {
                 id: (0, 0),
                 rest: [0; 3],
@@ -275,17 +227,14 @@ unsafe fn input(
             field
         });
         if FILL.replace(false) {
-            fill(fields, &field, &prompt.value, window, app);
+            fill(found, &field, &prompt.value, app);
         }
         let mut input = Scratch::new();
         let new: unsafe extern "C" fn(*mut Scratch, *const Entity) -> *mut Scratch =
-            std::mem::transmute(fields.text_input_new);
+            std::mem::transmute(found.input);
         new(&mut input, &field);
-        if let Placeholders::Elements { text_input, .. } = fields.layout.placeholders {
-            input.put(text_input, SharedString::new(prompt.placeholder));
-        }
         let into_any: unsafe extern "C" fn(*mut AnyElement, *mut Scratch) -> *mut AnyElement =
-            std::mem::transmute(fields.text_input_into_any);
+            std::mem::transmute(found.into_any);
         let mut element = AnyElement::empty();
         into_any(&mut element, &mut input);
         Some(element)
@@ -295,19 +244,12 @@ unsafe fn input(
 /// What [`set_value`] gives the field.
 #[repr(C)]
 struct Fill<'a> {
-    fields: &'a TextFields,
+    fields: &'a Field,
     field: *const Entity,
     text: *const RawString,
-    window: *mut c_void,
 }
 
-unsafe fn fill(
-    fields: &TextFields,
-    field: &Entity,
-    text: &str,
-    window: *mut c_void,
-    app: *mut c_void,
-) {
+unsafe fn fill(fields: &Field, field: &Entity, text: &str, app: *mut c_void) {
     const NAME: &str = "FieldState";
     static VTABLE: OnceLock<[usize; 6]> = OnceLock::new();
     let call = set_value as *const () as usize;
@@ -321,7 +263,6 @@ unsafe fn fill(
         fields,
         field,
         text: &raw const text,
-        window,
     };
     // SAFETY: leases the field and calls `set_value` before it returns.
     unsafe {
@@ -332,7 +273,7 @@ unsafe fn fill(
             usize,
             *mut Fill<'_>,
             *const [usize; 6],
-        ) = std::mem::transmute(fields.update_entity_dyn);
+        ) = std::mem::transmute(fields.update);
         update(app, field, NAME.as_ptr(), NAME.len(), &mut fill, vtable);
     }
 }
@@ -355,47 +296,18 @@ unsafe extern "C" fn set_value(
             },
         };
         let downgrade: unsafe extern "C" fn(*mut Entity, *const Entity) -> *mut Entity =
-            std::mem::transmute(fields.entity_downgrade);
+            std::mem::transmute(fields.downgrade);
         downgrade(&mut cx.weak, fill.field);
-        match fields.set_value_arg {
-            ValueArg::Borrowed => {
-                let set: unsafe extern "C" fn(
-                    *mut c_void,
-                    *const RawString,
-                    *mut c_void,
-                    *mut Context,
-                ) = std::mem::transmute(fields.set_value);
-                set(state, fill.text, fill.window, &mut cx);
-            }
-            ValueArg::Windowless => {
-                let set: unsafe extern "C" fn(*mut c_void, *const RawString, *mut Context) =
-                    std::mem::transmute(fields.set_value);
-                set(state, fill.text, &mut cx);
-            }
-            ValueArg::Promoted => {
-                let set: unsafe extern "C" fn(
-                    *mut c_void,
-                    *const u8,
-                    usize,
-                    *mut c_void,
-                    *mut Context,
-                ) = std::mem::transmute(fields.set_value);
-                set(
-                    state,
-                    (*fill.text).ptr,
-                    (*fill.text).len,
-                    fill.window,
-                    &mut cx,
-                );
-            }
-        }
-        let drop_weak: unsafe extern "C" fn(*mut c_void) = std::mem::transmute(fields.weak_drop);
-        drop_weak((&raw mut cx.weak).byte_add(fields.layout.weak_ptr).cast());
+        let set: unsafe extern "C" fn(*mut c_void, *const RawString, *mut Context) =
+            std::mem::transmute(fields.set);
+        set(state, fill.text, &mut cx);
+        let drop_weak: unsafe extern "C" fn(*mut c_void) = std::mem::transmute(fields.drop_weak);
+        drop_weak((&raw mut cx.weak).byte_add(size_of::<usize>()).cast());
     }
 }
 
 /// The field's text, from a listener's live `app`.
-unsafe fn text(fields: &TextFields, app: *mut c_void) -> Option<String> {
+unsafe fn text(fields: &Field, app: *mut c_void) -> Option<String> {
     let field = FIELD.get()?;
     if app.is_null() {
         return None;
@@ -404,17 +316,13 @@ unsafe fn text(fields: &TextFields, app: *mut c_void) -> Option<String> {
     // a tag: its inline length, static, or an `Arc<str>` we now own a count of.
     unsafe {
         let get: unsafe extern "C" fn(*mut c_void, u32, u32) -> *mut c_void =
-            std::mem::transmute(fields.entity_map_get);
-        let state = get(
-            app.byte_add(fields.layout.app_entities),
-            field.id.0,
-            field.id.1,
-        );
+            std::mem::transmute(fields.state);
+        let state = get(app.byte_add(fields.entities), field.id.0, field.id.1);
         if state.is_null() {
             return None;
         }
         let text_get: unsafe extern "C" fn(*mut [usize; 3], *const c_void, *mut c_void) =
-            std::mem::transmute(fields.text_get);
+            std::mem::transmute(fields.get);
         let mut string = [0_usize; 3];
         text_get(&mut string, state, app);
         let tag = string[0].to_le_bytes()[0];
@@ -430,8 +338,7 @@ unsafe fn text(fields: &TextFields, app: *mut c_void) -> Option<String> {
         if tag == 0x19 && (*(string[1] as *const AtomicUsize)).fetch_sub(1, Ordering::Release) == 1
         {
             fence(Ordering::Acquire);
-            let drop_slow: unsafe extern "C" fn(*mut usize) =
-                std::mem::transmute(fields.arc_drop_slow);
+            let drop_slow: unsafe extern "C" fn(*mut usize) = std::mem::transmute(fields.free_text);
             drop_slow(&raw mut string[1]);
         }
         Some(text)
@@ -441,7 +348,9 @@ unsafe fn text(fields: &TextFields, app: *mut c_void) -> Option<String> {
 /// Has Escape close the dialog before the settings, for this frame.
 unsafe fn on_escape(symbols: &Symbols, window: *mut c_void, app: *mut c_void) {
     const NAME: &str = "waveycord-prompt";
-    let Some(escape) = &symbols.escape else {
+    let (Some(stack), Some(methods)): (Option<&Stack>, _) =
+        (symbols.found.escape.as_ref(), &symbols.escape)
+    else {
         return;
     };
     let mut config = Scratch::new();
@@ -450,22 +359,15 @@ unsafe fn on_escape(symbols: &Symbols, window: *mut c_void, app: *mut c_void) {
     // ours never reads, into an `Rc`. Both buffers are larger than either.
     unsafe {
         let build: unsafe extern "C" fn(*mut Scratch, *const u8, usize, u8, *const Scratch) =
-            std::mem::transmute(escape.stack.build);
-        build(
-            &mut config,
-            NAME.as_ptr(),
-            NAME.len(),
-            escape.stack.kind,
-            &closure,
-        );
+            std::mem::transmute(stack.entry);
+        build(&mut config, NAME.as_ptr(), NAME.len(), stack.kind, &closure);
         let words = config.0.as_mut_ptr().cast::<usize>();
-        let slot =
-            (0..config.0.len() / 8).find(|&at| words.add(at).read() == escape.stack.on_dismiss);
+        let slot = (0..config.0.len() / 8).find(|&at| words.add(at).read() == stack.methods);
         // Without the slot nothing registers, and Escape closes the settings.
         let Some(slot) = slot else { return };
-        words.add(slot).write((&raw const escape.vtable).addr());
+        words.add(slot).write((&raw const *methods).addr());
         let register: unsafe extern "C" fn(*mut Scratch, *mut c_void, *mut c_void) =
-            std::mem::transmute(escape.stack.register);
+            std::mem::transmute(stack.join);
         register(&mut config, window, app);
     }
 }
@@ -493,7 +395,7 @@ unsafe extern "C" fn save(
 ) {
     let Some(text) = SYMBOLS
         .get()
-        .and_then(|symbols| unsafe { text(&symbols.fields, app) })
+        .and_then(|symbols| unsafe { text(&symbols.found.field, app) })
     else {
         return;
     };
@@ -540,9 +442,7 @@ unsafe extern "C" fn scrim_press(
         return;
     }
     unsafe {
-        app.byte_add(symbols.modal.dismiss.propagate_event)
-            .cast::<u8>()
-            .write(0);
+        app.byte_add(symbols.found.propagate).cast::<u8>().write(0);
         if !ON_CARD.replace(false) {
             dismiss(app);
         }

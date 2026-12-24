@@ -3,37 +3,6 @@
 version = 4
 
 [[package]]
-name = "cc"
-version = "1.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6bcc41d6ea6a5a81790848dd0b869637a838ca83a3947105d9d9e415cb25f915"
-dependencies = [
- "find-msvc-tools",
- "shlex",
-]
-
-[[package]]
-name = "find-msvc-tools"
-version = "0.1.18"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
-
-[[package]]
-name = "flub"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8dafd7b8315f0512f6cc3ce477bd02462188dabf194c678d3bb8dd803a20db27"
-dependencies = [
- "flub-derive",
-]
-
-[[package]]
-name = "flub-derive"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f0c21917c538f4d0ad7e7e0019ed0ce3a287c0573a29ced48fbc641cf93ae245"
-
-[[package]]
 name = "iced-x86"
 version = "1.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -67,30 +36,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
-name = "phoenix-hook"
-version = "0.8.7"
-source = "git+https://github.com/sunbird-tools/sunbird?rev=bce75ed94b862a1ddd5fa1db0b7343bd4e681302#bce75ed94b862a1ddd5fa1db0b7343bd4e681302"
-dependencies = [
- "flub",
- "iced-x86",
- "libc",
- "memchr",
- "sunhook-sys",
-]
-
-[[package]]
-name = "phoenix-sigs"
-version = "0.8.7"
-source = "git+https://github.com/sunbird-tools/sunbird?rev=bce75ed94b862a1ddd5fa1db0b7343bd4e681302#bce75ed94b862a1ddd5fa1db0b7343bd4e681302"
-dependencies = [
- "flub",
- "iced-x86",
- "memchr",
- "phoenix-hook",
- "serde",
-]
-
-[[package]]
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -115,7 +60,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
 dependencies = [
  "serde_core",
- "serde_derive",
 ]
 
 [[package]]
@@ -152,21 +96,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "shlex"
-version = "2.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
-
-[[package]]
-name = "sunhook-sys"
-version = "0.1.0"
-source = "git+https://github.com/sunbird-tools/sunhook#728582a3ea921bc6fa11ca270e015eb7ab9f5872"
-dependencies = [
- "cc",
- "libc",
-]
-
-[[package]]
 name = "syn"
 version = "3.0.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -187,9 +116,8 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 name = "waveycord-mod"
 version = "0.1.0"
 dependencies = [
+ "iced-x86",
  "libc",
- "phoenix-hook",
- "phoenix-sigs",
  "serde_json",
 ]
 

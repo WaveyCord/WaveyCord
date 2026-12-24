@@ -1,7 +1,9 @@
 # WaveyCord
 
-Native Rust client mod for Discord Phoenix. Linux is locally tested; macOS
-support is experimental, with Intel and Apple silicon CI jobs included.
+Native Rust client mod for Discord Phoenix. Linux on x86-64 is locally tested.
+macOS support is paused: hooking now goes through WaveyCord's own engine, which
+does not support macOS yet, so there the mod reports so and leaves Discord alone.
+The installer and launcher below still build and run.
 This is not an Electron/Vencord injection.
 
 ## Build and launch
@@ -72,6 +74,7 @@ Plugins change Discord through `src/api`, on x86-64 Linux. A plugin calls
 | `api::views` | Patches how a GPUI view draws, wherever it was made |
 | `api::menus` | Adds items to the message, channel and group DM context menus |
 | `api::messages` | Adds toolbar buttons to messages, and text below them |
+| `api::parts` | Hides the emojis or stickers of a message |
 | `api::modal` | Asks for text in Discord's own modal |
 | `api::http` | Sends REST requests through Discord's own client, reads the `X-Super-Properties` that client made, and passes, changes or blocks its requests |
 | `api::flux` | Drops or changes gateway events before notifications and other listeners hear of them, and dispatches events to the client |
@@ -81,7 +84,12 @@ what replaced them here: Phoenix's API transport and its gateway. Requests leave
 as the signed-in account; its token stays in memory, is never logged, and is
 never shown to plugins. Stores read an event before `flux::intercept` can drop it.
 
-`src/plugins/hide_media.rs` uses the first four. User, server and folder menus are not
+All function discovery, hooking, and HTTP request handling are Waveycord's own
+(`src/engine`). A request of ours is a copy of one Discord really sent, with
+another method, URL and body. So `http::send` fails until Discord is connected
+and has sent a request of that kind, with or without a JSON body.
+
+`src/plugins/hide_media.rs` uses the first five. User, server and folder menus are not
 supported yet. A new kind of view needs its method table located in
 `src/api/views.rs`.
 
@@ -162,6 +170,6 @@ target/release/waveycord-mod uninstall
 This requests watcher shutdown and removes only Waveycord's unchanged shortcuts.
 Source, build output, and diagnostic cache remain yours to keep or remove.
 
-GPL-3.0-only. See [THIRD_PARTY.md](THIRD_PARTY.md) for Sunbird attribution and
-EUPL compatibility. Client mods may violate Discord's terms, cause crashes, or
+GPL-3.0-only. See [THIRD_PARTY.md](THIRD_PARTY.md) for third-party attribution
+and license notices. Client mods may violate Discord's terms, cause crashes, or
 lead to account restrictions. No warranty is provided.

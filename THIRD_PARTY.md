@@ -1,26 +1,26 @@
 # Third-party code
 
-Waveycord uses the `phoenix-hook` and `phoenix-sigs` crates from
-[sunbird-tools/sunbird](https://github.com/sunbird-tools/sunbird), pinned to
-`bce75ed94b862a1ddd5fa1db0b7343bd4e681302`, under EUPL-1.2.
+All binary discovery, analysis, and hooking (`src/engine`), as well as HTTP
+request handling (`src/api/http`), are Waveycord's own; Waveycord no longer
+depends on the `phoenix-hook` or `phoenix-sigs` crates.
 
-The native GPUI ABI bindings in `src/ui.rs`, and the settings render hook
-signatures in `src/patches/settings.rs`, are adapted from that project's
-`crates/runtime-desktop/src/gpui.rs` and `settings.rs`, and the corresponding
-locator modules. The message row, toolbar, context menu, modal and press listener bindings in
-`src/api` and `src/ui.rs` are adapted from
-its `accessories.rs`, `context_menu.rs`, `message.rs`, `message_toolbar.rs`, `modal.rs` and
-`redraw.rs`. The transport and gateway bindings in `src/api/http` and `src/api/flux.rs` are
-adapted from its `discord.rs`, `discord/outgoing.rs`, `observers.rs` and `gateway_send.rs`. Adapted code was modified for Waveycord on December 24, 2026.
+Native runtime bindings in `src/ui.rs`, `src/patches/settings.rs`, and
+`src/api/{messages,menus,modal,flux}.rs` were originally adapted from
+[sunbird-tools/sunbird](https://github.com/sunbird-tools/sunbird)
+(`bce75ed94b862a1ddd5fa1db0b7343bd4e681302`, EUPL-1.2) — specifically its
+`gpui.rs`, `settings.rs`, `accessories.rs`, `context_menu.rs`, `message.rs`,
+`message_toolbar.rs`, `modal.rs`, `redraw.rs`, `discord.rs`, `observers.rs`,
+and `gateway_send.rs` — and subsequently switched onto Waveycord's own engine on
+December 24, 2026.
 
-Copyright remains with the respective Sunbird contributors. The original EUPL
-terms are reproduced in `LICENSES/EUPL-1.2.txt`. Waveycord as a combined work is
-distributed under GPL-3.0-only, retaining the repository's license and using the
-EUPL-1.2 compatibility clause for GPLv3. The dependencies retain their own
-licenses; their sources are available at the pinned revisions through Cargo.
+Copyright in those adapted bindings remains with the respective Sunbird
+contributors. The original EUPL terms are reproduced in `LICENSES/EUPL-1.2.txt`.
+Waveycord as a combined work is distributed under GPL-3.0-only, retaining the
+repository's license and using the EUPL-1.2 compatibility clause for GPLv3.
 No Sunbird plugins, network proxy, or account staff-flag impersonation are enabled
-by Waveycord. `src/api/http` keeps the headers of Discord's own API requests,
-including the account's token, in memory only, to send requests as that account.
+by Waveycord. `src/api/http` keeps copies of a few of Discord's own API requests,
+including their headers and the account's token, in memory only, to send requests as that
+account.
 
 The HideMedia catalogue entry takes its name, description and author credits
 (Ven and c0nnorgg) from the HideMedia plugin of

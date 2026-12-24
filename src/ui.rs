@@ -1,422 +1,15 @@
-// Native ABI/locator bindings adapted from Sunbird (EUPL-1.2); see THIRD_PARTY.md.
+//! Builds our settings page out of Discord's own elements.
 use crate::{
     api::{App, messages, modal},
+    engine::find::ui::{self as layout, Ui as Symbols},
     plugins::{PLUGINS, Plugin, hide_media},
-    style::{self, ALIGN_CENTER, ALIGN_FLEX_START, JUSTIFY_CENTER, Pen, Style},
-};
-use phoenix_sigs::{
-    index::{Func, Index, Op, Reg, Value, flow},
-    layout,
-    locate::{
-        abi::{
-            Abi,
-            Arg::{Ptr, Scalar},
-        },
-        gpui_layout::DivLayout,
-        modal::{ListenerPush, dismiss},
-    },
+    style::{ALIGN_CENTER, ALIGN_FLEX_START, JUSTIFY_CENTER, Pen, Style},
 };
 use std::{
     cell::{Cell, UnsafeCell},
-    collections::HashMap,
     ffi::c_void,
     sync::{Mutex, OnceLock, PoisonError},
 };
-
-pub struct Symbols {
-    caller_loc: usize,
-    div_new: usize,
-    div_flex: usize,
-    div_flex_col: usize,
-    div_child_div: usize,
-    div_into_any: usize,
-    text_block: usize,
-    div_push_any: usize,
-    /// `muted(out, &string) -> out`, Mana's text as a row's description has it.
-    text_muted: usize,
-    /// `Div::child::<Text>(out, &mut parent, &mut text) -> out`.
-    child_text: usize,
-    children_offset: usize,
-    style: Option<Style>,
-    listen: Option<Listen>,
-    controls: Option<Controls>,
-}
-
-/// Discord's button, the settings row that holds one, and its switch.
-struct Controls {
-    /// `Button::new(out, id, length, &label) -> out`.
-    button_new: usize,
-    /// The button's `Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>`.
-    on_click: usize,
-    /// `ActionRow(out, &title, &subtitle, &mut button) -> out`.
-    action_row: usize,
-    /// `SwitchIndicator::into_any(out, &mut switch, &Location) -> out`.
-    switch_into_any: usize,
-}
-
-/// How to listen for presses on a `Div`, whose style must be located too.
-struct Listen {
-    /// `Interactivity`'s `Vec<Box<dyn Fn(..)>>` of mouse-down listeners.
-    listeners: usize,
-    push: ListenerPush,
-    /// `is_hovered(&Hitbox, &Window) -> bool`.
-    hovered: usize,
-}
-
-pub fn locate(index: &Index<'_>) -> Result<Symbols, String> {
-    let logs = index
-        .literal(b"phoenix-upload-logs")
-        .one("native upload logs row")?;
-    let hits = index.text(b"phoenix-upload-logs");
-    let [hit] = hits.as_slice() else {
-        return Err("upload logs label is ambiguous".into());
-    };
-    let anchor = index
-        .loads_of(*hit..*hit + 1)
-        .into_iter()
-        .find(|(site, _)| (logs.start..logs.end).contains(site))
-        .map(|(site, _)| site)
-        .ok_or("upload logs label load missing")?;
-    let calls = logs.calls_at();
-    let steps = logs.steps();
-    let mut runs = HashMap::<[usize; 3], (usize, usize)>::new();
-    for (at, window) in calls.windows(3).enumerate() {
-        let before = at
-            .checked_sub(1)
-            .map_or(logs.start, |previous| calls[previous].0);
-        if let Some(location) = steps
-            .iter()
-            .filter(|step| (before..window[0].0).contains(&step.at))
-            .find_map(|step| match step.op {
-                Op::Addr { target, .. } if index.location_at(target).is_some() => Some(target),
-                _ => None,
-            })
-        {
-            runs.entry([window[0].1, window[1].1, window[2].1])
-                .or_insert((0, location))
-                .0 += 1;
-        }
-    }
-    let runs = runs
-        .into_iter()
-        .filter(|(_, (count, _))| *count >= 2)
-        .collect::<Vec<_>>();
-    let [([div_new, div_flex, div_flex_col], (_, caller_loc))] = runs.as_slice() else {
-        return Err("native column constructors are ambiguous".into());
-    };
-    let rows = calls
-        .iter()
-        .filter(|(site, _)| *site > anchor)
-        .filter_map(|(_, target)| {
-            let function = index.func(*target).ok()?;
-            let calls = function.calls();
-            (calls.first() == Some(div_new) && calls.iter().take(4).any(|call| call == div_flex))
-                .then_some(*target)
-        })
-        .collect::<Vec<_>>();
-    let [action_row] = rows.as_slice() else {
-        return Err("native text row constructor is ambiguous".into());
-    };
-    let row = index.func(*action_row)?.calls();
-    let second = row
-        .iter()
-        .skip(1)
-        .position(|call| call == div_new)
-        .ok_or("text row has no second column")?
-        + 1;
-    if second < 4 {
-        return Err("native text column changed".into());
-    }
-    let div_child_div = row[second - 1];
-    let text_block = row[second - 4];
-    if !row[second..].contains(&div_child_div) {
-        return Err("native child builder changed".into());
-    }
-    let mut ranked = HashMap::<usize, usize>::new();
-    for site in index.func(*action_row)?.flat_call_sites() {
-        if let Some(next) = index
-            .function(site)
-            .and_then(|function| function.calls_at().into_iter().find(|(at, _)| *at > site))
-        {
-            *ranked.entry(next.1).or_default() += 1;
-        }
-    }
-    let mut ranked = ranked
-        .into_iter()
-        .map(|(address, count)| (count, address))
-        .collect::<Vec<_>>();
-    ranked.sort_unstable_by(|a, b| b.cmp(a));
-    let div_into_any = match ranked.as_slice() {
-        [(first, address), (next, _), ..] if first > next => *address,
-        [(_, address)] => *address,
-        _ => return Err("native element conversion is ambiguous".into()),
-    };
-    for (name, address) in [
-        ("Div::new", *div_new),
-        ("Div::flex", *div_flex),
-        ("Div::flex_col", *div_flex_col),
-        ("Div::into_any", div_into_any),
-    ] {
-        Abi::sret(&[Ptr]).check(index, name, address)?;
-    }
-    Abi::sret(&[Ptr, Ptr]).check(index, "Div::child", div_child_div)?;
-    Abi::sret(&[Ptr, Ptr]).check(index, "native TextBlock", text_block)?;
-    for address in [*div_new, div_child_div, text_block] {
-        let slot = index.isa.slot().ok_or("native return slot missing")?;
-        let extent = constructor_extent(index, address, &[(slot, 0)], 2)?;
-        if extent == 0 || extent > layout::DIV_CAP {
-            return Err(format!(
-                "native text constructor writes {extent} bytes; buffer is {}",
-                layout::DIV_CAP
-            ));
-        }
-    }
-    let child = index.func(div_child_div)?;
-    let mut children = Vec::new();
-    let parent = index
-        .isa
-        .slot_arg(0)
-        .ok_or("native parent argument missing")?;
-    let first = index.isa.arg(0).ok_or("native child argument missing")?;
-    let steps = child.steps();
-    flow::follow(index.isa, &steps, parent, |step, holds| {
-        if let Op::Offset { reg, base, offset } = step.op
-            && reg == first
-            && holds(base)
-            && offset > 0
-            && (offset as usize + 24) <= layout::DIV_CAP
-            && let Some(callee) = steps
-                .iter()
-                .skip_while(|next| next.at <= step.at)
-                .take_while(|next| !matches!(next.op, Op::Branch(_) | Op::Jump(_)))
-                .find_map(|next| match next.op {
-                    Op::Call(callee) => Some(callee),
-                    _ => None,
-                })
-        {
-            children.push((callee, offset as usize));
-        }
-    });
-    children.sort_unstable();
-    children.dedup();
-    let [(div_push_any, children_offset)] = children.as_slice() else {
-        return Err("native child element push is ambiguous".into());
-    };
-    Abi::plain(&[Ptr, Ptr]).check(index, "native child element push", *div_push_any)?;
-    // The block builds and adds a title, then a muted description, so the call
-    // it repeats first adds text, and the one before the repeat builds the
-    // description.
-    let block = index.func(text_block)?.calls();
-    let (text_muted, child_text) = block
-        .iter()
-        .enumerate()
-        .find_map(|(at, call)| {
-            let again = at + 1 + block[at + 1..].iter().position(|other| other == call)?;
-            Some((block[again - 1], *call))
-        })
-        .ok_or("native text missing from the text block")?;
-    Abi::sret(&[Ptr]).check(index, "muted text", text_muted)?;
-    Abi::sret(&[Ptr, Ptr]).check(index, "Div::child<Text>", child_text)?;
-    let style = style::locate(index, *div_flex, *div_flex_col)
-        .map_err(|error| eprintln!("[waveycord] Card styling unavailable ({error}); plain list."))
-        .ok();
-    let listen = style.as_ref().and_then(|style| {
-        let [interactivity, base_style] = style.path();
-        // The size only bounds where the listeners may sit.
-        let div = DivLayout {
-            size: layout::DIV_CAP,
-            children: *children_offset,
-            interactivity,
-            interactivity_size: base_style + 8,
-            base_style,
-        };
-        dismiss(index, &div)
-            .map(|found| Listen {
-                listeners: found.mouse_down_listeners,
-                push: found.listener_push,
-                hovered: found.hitbox_is_hovered,
-            })
-            .map_err(|error| eprintln!("[waveycord] Page clicks unavailable ({error})."))
-            .ok()
-    });
-    Ok(Symbols {
-        caller_loc: *caller_loc,
-        div_new: *div_new,
-        div_flex: *div_flex,
-        div_flex_col: *div_flex_col,
-        div_child_div,
-        div_into_any,
-        text_block,
-        div_push_any: *div_push_any,
-        text_muted,
-        child_text,
-        children_offset: *children_offset,
-        style,
-        listen,
-        controls: controls(index, &logs, anchor, *action_row)
-            .map_err(|error| eprintln!("[waveycord] Native controls unavailable ({error})."))
-            .ok(),
-    })
-}
-
-fn controls(
-    index: &Index<'_>,
-    logs: &Func<'_>,
-    anchor: usize,
-    action_row: usize,
-) -> Result<Controls, String> {
-    const SWITCH: &[u8] = b"mana_gpui::components::switch::SwitchIndicator";
-    let calls = logs
-        .calls_at()
-        .into_iter()
-        .filter(|&(site, _)| site > anchor)
-        .map(|(_, callee)| callee)
-        .take_while(|&callee| callee != action_row)
-        .collect::<Vec<_>>();
-    let (&button_new, setters) = calls.split_first().ok_or("button builder missing")?;
-    // `on_click` stores the boxed handler, then the address of its vtable.
-    let stores_handler = |callee: usize| {
-        let steps = index.func(callee).ok()?.flat_steps();
-        steps
-            .windows(2)
-            .find_map(|pair| match (pair[0].op, pair[1].op) {
-                (
-                    Op::Addr { reg, target },
-                    Op::Store {
-                        value: Value::Reg(value),
-                        offset,
-                        size: 8,
-                        ..
-                    },
-                ) if value == reg
-                    && offset > 8
-                    && index
-                        .image
-                        .read_usize(target + 0x28)
-                        .is_some_and(|call| index.image.is_code(call)) =>
-                {
-                    usize::try_from(offset - 8).ok()
-                }
-                _ => None,
-            })
-    };
-    let on_click = setters
-        .iter()
-        .find_map(|&callee| stores_handler(callee))
-        .ok_or("button click handler missing")?;
-    // A new button has no handler, so ours replaces nothing.
-    let starts_empty = index.func(button_new)?.steps().iter().any(
-        |step| matches!(step.op, Op::Store { offset, size: 8, .. } if offset == on_click as isize),
-    );
-    if !starts_empty {
-        return Err("button handler field changed".into());
-    }
-    let switch_into_any = index
-        .literal(SWITCH)
-        .iter()
-        .max_by_key(|function| function.callers().iter().count())
-        .ok_or("switch missing")?
-        .start;
-    Abi::sret(&[Ptr, Scalar, Ptr]).check(index, "Button::new", button_new)?;
-    Abi::sret(&[Ptr, Ptr, Ptr]).check(index, "ActionRow", action_row)?;
-    Abi::sret(&[Ptr]).check(index, "SwitchIndicator::into_any", switch_into_any)?;
-    Ok(Controls {
-        button_new,
-        on_click,
-        action_row,
-        switch_into_any,
-    })
-}
-
-fn constructor_extent(
-    index: &Index<'_>,
-    address: usize,
-    seeds: &[(Reg, isize)],
-    depth: usize,
-) -> Result<usize, String> {
-    const BASE: isize = 1 << 40;
-    let mut steps = index.func(address)?.flat_steps();
-    let first = *steps.first().ok_or("empty native constructor")?;
-    steps.splice(
-        0..0,
-        seeds
-            .iter()
-            .map(|&(reg, offset)| phoenix_sigs::index::Step {
-                at: first.at.wrapping_sub(1),
-                len: 0,
-                op: Op::Offset {
-                    reg,
-                    base: index.isa.sp(),
-                    offset: BASE + offset,
-                },
-                writeback: None,
-                writes: 0,
-                ..first
-            }),
-    );
-    let mut extent = 0;
-    let mut nested = Vec::new();
-    flow::walk(index.isa, &steps, |_, step, registers| {
-        let offset = |reg: Reg| match registers[reg as usize] {
-            flow::Val::Stack(at) if at >= BASE / 2 => Some(at - BASE),
-            _ => None,
-        };
-        let store = match step.op {
-            Op::Store {
-                base,
-                offset: at,
-                size,
-                ..
-            }
-            | Op::VecStore {
-                base,
-                offset: at,
-                size,
-                ..
-            } => Some((base, at, size as usize)),
-            Op::StorePair {
-                base,
-                offset: at,
-                size,
-                ..
-            }
-            | Op::VecStorePair {
-                base,
-                offset: at,
-                size,
-                ..
-            } => Some((base, at, size as usize * 2)),
-            _ => None,
-        };
-        if let Some((base, at, size)) = store
-            && let Some(at) = offset(base).and_then(|base| usize::try_from(base + at).ok())
-        {
-            extent = extent.max(at.saturating_add(size));
-        }
-        if flow::calls(step) {
-            if let (Some(dest), Some(len)) = (index.isa.arg(0), index.isa.arg(2))
-                && let Some(at) = offset(dest).and_then(|at| usize::try_from(at).ok())
-                && let flow::Val::Imm(bytes) = registers[len as usize]
-            {
-                extent = extent.max(at.saturating_add(bytes as usize));
-            } else if depth > 0
-                && let Op::Call(callee) = step.op
-            {
-                let seeds = (0..32)
-                    .filter(|&reg| reg != index.isa.sp())
-                    .filter_map(|reg| offset(reg).map(|at| (reg, at)))
-                    .collect::<Vec<_>>();
-                if !seeds.is_empty() {
-                    nested.push((callee, seeds));
-                }
-            }
-        }
-    });
-    for (callee, seeds) in nested {
-        extent = extent.max(constructor_extent(index, callee, &seeds, depth - 1)?);
-    }
-    Ok(extent)
-}
 
 #[repr(C)]
 pub struct SharedString {
@@ -438,11 +31,11 @@ impl SharedString {
 }
 
 #[repr(C, align(16))]
-pub struct Div([u8; layout::DIV_CAP]);
+pub struct Div([u8; layout::DIV]);
 
 /// Room for a Mana component before it goes into an element.
 #[repr(C, align(16))]
-pub struct Button([u8; layout::SCRATCH_CAP]);
+pub struct Button([u8; layout::SCRATCH]);
 
 /// Mana's `SwitchIndicator`, whose id is a named `ElementId`.
 #[repr(C)]
@@ -511,35 +104,19 @@ type AnyFn = unsafe extern "C" fn(*mut c_void, *mut Div) -> *mut c_void;
 static SYMBOLS: OnceLock<Symbols> = OnceLock::new();
 
 pub fn initialize(symbols: Symbols) -> Result<(), String> {
-    #[cfg(target_arch = "aarch64")]
-    let symbols = {
-        let mut symbols = symbols;
-        for address in [
-            &mut symbols.div_new,
-            &mut symbols.div_flex,
-            &mut symbols.div_flex_col,
-            &mut symbols.div_child_div,
-            &mut symbols.div_into_any,
-            &mut symbols.text_block,
-        ] {
-            *address = phoenix_hook::image::sret_caller(*address)
-                .ok_or("cannot allocate native ARM64 return-slot thunk")?;
-        }
-        symbols
-    };
     SYMBOLS
         .set(symbols)
         .map_err(|_| "UI already initialized".into())
 }
 
 fn chain(address: usize, mut div: Div) -> Div {
-    let mut out = Div([0; layout::DIV_CAP]);
+    let mut out = Div([0; layout::DIV]);
     unsafe { std::mem::transmute::<usize, ChainFn>(address)(&mut out, &mut div) };
     out
 }
 
 fn text(symbols: &Symbols, title: &'static str, description: &'static str) -> Div {
-    let mut out = Div([0; layout::DIV_CAP]);
+    let mut out = Div([0; layout::DIV]);
     unsafe {
         std::mem::transmute::<usize, TextFn>(symbols.text_block)(
             &mut out,
@@ -551,7 +128,7 @@ fn text(symbols: &Symbols, title: &'static str, description: &'static str) -> Di
 }
 
 fn push(symbols: &Symbols, mut parent: Div, mut child: Div) -> Div {
-    let mut out = Div([0; layout::DIV_CAP]);
+    let mut out = Div([0; layout::DIV]);
     unsafe {
         std::mem::transmute::<usize, ChildFn>(symbols.div_child_div)(
             &mut out,
@@ -563,11 +140,11 @@ fn push(symbols: &Symbols, mut parent: Div, mut child: Div) -> Div {
 }
 
 fn element(symbols: &Symbols) -> Div {
-    let mut div = Div([0; layout::DIV_CAP]);
+    let mut div = Div([0; layout::DIV]);
     unsafe {
         std::mem::transmute::<usize, NewFn>(symbols.div_new)(
             &mut div,
-            symbols.caller_loc as *const c_void,
+            symbols.caller as *const c_void,
         )
     };
     chain(symbols.div_flex, div)
@@ -621,27 +198,15 @@ pub fn text_offsets() -> Option<(usize, usize)> {
     Some(SYMBOLS.get()?.style.as_ref()?.text_offsets())
 }
 
-/// `Div::into_any`, and where a `Div` keeps what a dialog's locators need.
-pub fn div_layout() -> Option<(usize, DivLayout)> {
-    let symbols = SYMBOLS.get()?;
-    symbols.listen.as_ref()?;
-    let [interactivity, base_style] = symbols.style.as_ref()?.path();
-    Some((
-        symbols.div_into_any,
-        DivLayout {
-            size: layout::DIV_CAP,
-            children: symbols.children_offset,
-            interactivity,
-            interactivity_size: base_style + 8,
-            base_style,
-        },
-    ))
+/// The builders of Discord's elements, once they are found.
+pub fn elements() -> Option<&'static Symbols> {
+    SYMBOLS.get()
 }
 
 /// Discord's button, running `handler` when clicked.
 pub fn button(id: &'static str, label: &'static str, handler: &'static Handler) -> Option<Button> {
     let controls = SYMBOLS.get()?.controls.as_ref()?;
-    let mut button = Button([0; layout::SCRATCH_CAP]);
+    let mut button = Button([0; layout::SCRATCH]);
     // SAFETY: the builder fills a buffer larger than its button, whose handler
     // starts empty at the located offset.
     unsafe {
@@ -670,6 +235,20 @@ pub fn full_column() -> Option<Div> {
     Some(styled(symbols.style.as_ref()?, column(symbols), |pen| {
         pen.full_width();
     }))
+}
+
+/// An element that shows nothing and takes no room.
+pub fn nothing() -> Option<AnyElement> {
+    let symbols = SYMBOLS.get()?;
+    let mut out = AnyElement([0; layout::ANY_ELEMENT]);
+    // SAFETY: turns a live `Div` into an element, on the render thread.
+    unsafe {
+        std::mem::transmute::<usize, AnyFn>(symbols.div_into_any)(
+            (&raw mut out).cast(),
+            &mut element(symbols),
+        );
+    }
+    Some(out)
 }
 
 pub fn push_child(parent: &mut Div, child: &mut AnyElement) {
@@ -732,22 +311,13 @@ fn listen(symbols: &Symbols, mut div: Div, data: usize, vtable: &'static PressVt
         };
         let listeners = interactivity.add(listen.listeners).cast::<usize>();
         let vtable = (&raw const *vtable).addr();
-        match listen.push {
-            ListenerPush::Call(push) => {
-                std::mem::transmute::<usize, unsafe extern "C" fn(*mut usize, usize, usize)>(push)(
-                    listeners, data, vtable,
-                );
-            }
-            ListenerPush::Grow(grow) => {
-                let length = listeners.add(2).read();
-                if length == listeners.read() {
-                    std::mem::transmute::<usize, unsafe extern "C" fn(*mut usize)>(grow)(listeners);
-                }
-                let slots = listeners.add(1).cast::<*mut [usize; 2]>().read();
-                slots.add(length).write([data, vtable]);
-                listeners.add(2).write(length + 1);
-            }
+        let length = listeners.add(2).read();
+        if length == listeners.read() {
+            std::mem::transmute::<usize, unsafe extern "C" fn(*mut usize)>(listen.grow)(listeners);
         }
+        let slots = listeners.add(1).cast::<*mut [usize; 2]>().read();
+        slots.add(length).write([data, vtable]);
+        listeners.add(2).write(length + 1);
     }
     div
 }
@@ -815,13 +385,13 @@ pub unsafe fn accessory(row: *mut c_void, line: &'static str, spaced: bool) {
     });
     let mut root = column(symbols);
     unsafe {
-        let mut native = Button([0; layout::SCRATCH_CAP]);
+        let mut native = Button([0; layout::SCRATCH]);
         std::mem::transmute::<
             usize,
             unsafe extern "C" fn(*mut Button, *const SharedString) -> *mut Button,
         >(symbols.text_muted)(&mut native, &SharedString::new(line));
         let mut parent = note;
-        let mut note = Div([0; layout::DIV_CAP]);
+        let mut note = Div([0; layout::DIV]);
         std::mem::transmute::<
             usize,
             unsafe extern "C" fn(*mut Div, *mut Div, *mut Button) -> *mut Div,
@@ -837,11 +407,8 @@ pub unsafe fn accessory(row: *mut c_void, line: &'static str, spaced: bool) {
 unsafe fn push_any(symbols: &Symbols, parent: &mut Div, child: *mut AnyElement) {
     unsafe {
         std::mem::transmute::<usize, unsafe extern "C" fn(*mut c_void, *mut AnyElement)>(
-            symbols.div_push_any,
-        )(
-            parent.0.as_mut_ptr().add(symbols.children_offset).cast(),
-            child,
-        );
+            symbols.push,
+        )(parent.0.as_mut_ptr().add(symbols.children).cast(), child);
     }
 }
 
@@ -849,7 +416,7 @@ unsafe fn push_any(symbols: &Symbols, parent: &mut Div, child: *mut AnyElement) 
 fn keywords_row(symbols: &Symbols) -> Option<Div> {
     let controls = symbols.controls.as_ref()?;
     let mut button = button("waveycord-keywords-edit", "Edit", &EDIT)?;
-    let mut row = Div([0; layout::DIV_CAP]);
+    let mut row = Div([0; layout::DIV]);
     // SAFETY: Discord's own row builder, which takes all three.
     unsafe {
         std::mem::transmute::<
@@ -909,9 +476,7 @@ fn switch(symbols: &Symbols, style: &Style, id: &'static str, on: bool, disabled
             usize,
             unsafe extern "C" fn(*mut AnyElement, *mut Switch, *const c_void) -> *mut AnyElement,
         >(controls.switch_into_any)(
-            &mut element,
-            &mut switch,
-            symbols.caller_loc as *const c_void,
+            &mut element, &mut switch, symbols.caller as *const c_void
         );
         push_any(symbols, &mut holder, &raw mut element);
     }

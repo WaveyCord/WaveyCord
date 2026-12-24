@@ -3,6 +3,7 @@
 //! - [`views`] patches how any GPUI view draws.
 //! - [`menus`] adds items to Discord's own context menus.
 //! - [`messages`] adds buttons to the toolbar over a message, and text below it.
+//! - [`parts`] hides a message's emojis and stickers.
 //! - [`modal`] asks for text in Discord's own modal.
 //! - [`http`] sends REST requests through Discord's own client, and intercepts
 //!   the client's.
@@ -14,13 +15,12 @@ pub mod http;
 pub mod menus;
 pub mod messages;
 pub mod modal;
-mod toolbar;
+pub mod parts;
 pub mod views;
 
-use phoenix_hook::image::Image;
-use phoenix_sigs::{
-    index::{Index, Isa},
-    locate::menu::icon_names,
+use crate::{
+    engine::{find, image::Image, index::Index},
+    ui,
 };
 use std::{any::Any, ffi::c_void, sync::OnceLock};
 
@@ -67,60 +67,70 @@ pub fn install() -> Result<(), String> {
     static INSTALLED: OnceLock<Result<(), String>> = OnceLock::new();
     INSTALLED
         .get_or_init(|| {
-            if !matches!(Isa::HOST, Isa::X86_64 { .. }) || cfg!(windows) {
-                return Err("only x86-64 builds are supported".into());
+            if cfg!(not(all(target_os = "linux", target_arch = "x86_64"))) {
+                return Err(crate::engine::UNSUPPORTED.into());
             }
-            let executable = std::env::current_exe().map_err(|error| error.to_string())?;
-            let image: &'static Image<'static> = Box::leak(Box::new(
-                unsafe { Image::loaded() }
-                    .into_iter()
-                    .find(|image| std::path::Path::new(&image.path) == executable)
-                    .ok_or("Phoenix image not found")?,
-            ));
-            let index = Index::new(image, Isa::HOST);
-            let _ = ICONS.set(icon_names(index.image)?);
+            let index = Index::new(Image::loaded()?)?;
+            let _ = ICONS.set(find::icons::find(&index)?);
+            let (color, _) = ui::text_offsets().ok_or("text cannot be styled")?;
+            let elements = ui::elements().ok_or("Discord's elements were not found")?;
             // Lookups only read, so they run side by side; hooks go in after.
-            let (messages, views, menus, modal, http, flux) = std::thread::scope(|scope| {
-                let views = scope.spawn(|| views::locate(&index));
-                let menus = scope.spawn(|| menus::locate(&index));
-                let modal = scope.spawn(|| modal::locate(&index));
-                let http = scope.spawn(|| http::locate(&index));
-                let flux = scope.spawn(|| flux::locate(&index));
-                let messages = messages::locate(&index);
-                (
-                    messages,
-                    views.join(),
-                    menus.join(),
-                    modal.join(),
-                    http.join(),
-                    flux.join(),
-                )
-            });
-            messages::install(image, messages?)?;
-            views::install(views.unwrap_or_else(panicked)?);
+            let (messages, menus, modal, http, flux, emojis, stickers) =
+                std::thread::scope(|scope| {
+                    let menus = scope.spawn(|| find::menus::find(&index));
+                    let modal = scope.spawn(|| find::modal::find(&index, elements));
+                    let http = scope.spawn(|| find::http::find(&index));
+                    let flux = scope.spawn(|| flux::locate(&index));
+                    let emojis = scope.spawn(|| find::content::emojis(&index));
+                    let stickers = scope.spawn(|| find::content::stickers(&index));
+                    let nodes = find::node::find(&index, color);
+                    let messages = nodes.and_then(|nodes| {
+                        let messages = find::message::find(&index, &nodes)?;
+                        Ok((messages, nodes))
+                    });
+                    (
+                        messages,
+                        menus.join(),
+                        modal.join(),
+                        http.join(),
+                        flux.join(),
+                        emojis.join(),
+                        stickers.join(),
+                    )
+                });
+            let (messages, nodes) = messages?;
+            messages::install(messages)?;
+            views::install(nodes);
             for (name, result) in [
                 (
-                    "Context menus",
-                    menus
+                    "Hiding emojis",
+                    emojis
                         .unwrap_or_else(panicked)
-                        .and_then(|found| menus::install(image, found)),
+                        .and_then(parts::install_emojis),
+                ),
+                (
+                    "Hiding stickers",
+                    stickers
+                        .unwrap_or_else(panicked)
+                        .and_then(parts::install_stickers),
+                ),
+                (
+                    "Context menus",
+                    menus.unwrap_or_else(panicked).and_then(menus::install),
                 ),
                 (
                     "Modals",
-                    modal
-                        .unwrap_or_else(panicked)
-                        .and_then(|found| modal::install(image, found)),
+                    modal.unwrap_or_else(panicked).and_then(modal::install),
                 ),
                 (
                     "HTTP",
-                    http.unwrap_or_else(panicked)
-                        .and_then(|found| http::install(image, found)),
+                    http.unwrap_or_else(panicked).and_then(http::install),
                 ),
                 // After HTTP, whose allocator it uses.
                 (
                     "Gateway events",
                     flux.unwrap_or_else(panicked)
-                        .and_then(|found| flux::install(image, found)),
+                        .and_then(|found| flux::install(&index.image, found)),
                 ),
             ] {
                 if let Err(error) = result {

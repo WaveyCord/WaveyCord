@@ -1,12 +1,13 @@
 //! A native take on Vencord's HideMedia (GPL-3.0-or-later): hides the
-//! attachments, embeds and stickers of chosen messages, and of messages that
-//! contain a keyword.
-use super::{Author, Plugin, Status};
+//! attachments, embeds, stickers and emojis of chosen messages, and of messages
+//! that contain a keyword.
+use super::{Author, Plugin, Status, WAVY};
 use crate::api::{
     self, App,
     menus::{self, Item, Menu, Target},
     messages::{self, Accessory, Button, Look, Message},
     modal::{self, Prompt},
+    parts::{self, Part},
     views::{self, Draw, View},
 };
 use std::{
@@ -24,13 +25,14 @@ use std::{
 pub const PLUGIN: Plugin = Plugin {
     id: "hide-media",
     name: "HideMedia",
-    description: "Hide attachments and embeds for individual messages via hover button",
+    description: "Hide attachments, embeds, stickers and emojis for individual messages via hover button",
     authors: &[
         Author { name: "Ven", id: 0 },
         Author {
             name: "c0nnorgg",
             id: 0,
         },
+        WAVY,
     ],
     required: false,
     status: Status::NativeAdapter,
@@ -98,6 +100,8 @@ fn start() -> Result<(), String> {
         )
     });
     messages::strip_stickers_and_components(|message| hidden(message.id));
+    parts::hide(Part::Stickers, hidden);
+    parts::hide(Part::Emojis, hidden);
     messages::add_accessory(|message| {
         let alone =
             with_media(message.id, |media| !media.attachments && !media.embeds) == Some(true);
@@ -160,7 +164,9 @@ impl Media {
             .chain(forwarded.into_iter().flatten().map(|item| &item["message"]))
         {
             text.push('\n');
-            text.push_str(message["content"].as_str().unwrap_or_default());
+            let content = message["content"].as_str().unwrap_or_default();
+            text.push_str(content);
+            found |= without_emojis(content).is_some();
             let has = |field: &str| {
                 message[field]
                     .as_array()
@@ -180,14 +186,71 @@ impl Media {
         if !found {
             return None;
         }
+        let content = message["content"].as_str().unwrap_or_default();
+        let words = without_emojis(content);
         Some(Self {
-            has_text: !message["content"].as_str().unwrap_or_default().is_empty(),
+            has_text: !words.as_deref().unwrap_or(content).trim().is_empty(),
             attachments,
             embeds,
             text: text.to_lowercase(),
             matched: None,
         })
     }
+}
+
+/// `text` without its emojis, or `None` if it has none.
+fn without_emojis(text: &str) -> Option<String> {
+    /// Follows a character shown as an emoji, or a digit in a keycap.
+    const SHOWN_AS_EMOJI: char = '\u{FE0F}';
+    let mut rest = text;
+    let mut words = String::new();
+    let mut found = false;
+    while let Some(next) = rest.chars().next() {
+        let after = &rest[next.len_utf8()..];
+        if let Some(length) = custom_emoji(rest) {
+            found = true;
+            rest = &rest[length..];
+            continue;
+        }
+        if emoji(next) || after.starts_with(SHOWN_AS_EMOJI) {
+            found = true;
+            // With what joins or colors it.
+            rest = after.trim_start_matches(|next: char| {
+                emoji(next)
+                    || matches!(
+                        next,
+                        SHOWN_AS_EMOJI | '\u{200D}' | '\u{20E3}' | '\u{E0020}'..='\u{E007F}'
+                    )
+            });
+            continue;
+        }
+        words.push(next);
+        rest = after;
+    }
+    found.then_some(words)
+}
+
+/// The length of the custom emoji `text` starts with, like `<a:name:123>`.
+fn custom_emoji(text: &str) -> Option<usize> {
+    let inside = text
+        .strip_prefix("<a:")
+        .or_else(|| text.strip_prefix("<:"))?;
+    let (inside, _) = inside.split_once('>')?;
+    let (name, id) = inside.split_once(':')?;
+    let named = !name.is_empty()
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
+    let numbered = !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit());
+    (named && numbered).then(|| inside.as_ptr().addr() - text.as_ptr().addr() + inside.len() + 1)
+}
+
+/// Whether `next` is an emoji without anything after it to say so.
+fn emoji(next: char) -> bool {
+    matches!(next,
+        '\u{1F000}'..='\u{1FAFF}'
+        | '\u{231A}' | '\u{231B}' | '\u{23E9}'..='\u{23F3}' | '\u{25FD}' | '\u{25FE}'
+        | '\u{2600}'..='\u{27BF}' | '\u{2B1B}' | '\u{2B1C}' | '\u{2B50}' | '\u{2B55}')
 }
 
 fn gather(value: &serde_json::Value, text: &mut String) {
@@ -264,7 +327,6 @@ pub fn edit_keywords(app: &App) {
             title: "HideMedia Keywords",
             description: "Media is hidden in messages containing these words. Separate them \
                           with commas, and end one with * to match longer words too.",
-            placeholder: "spoiler, spider*",
             value: keywords(),
             save: |text, app| {
                 set_keywords(text);
@@ -447,5 +509,31 @@ mod tests {
         let found = read(forwarded).unwrap();
         assert!(matches(&found.text, "spider") && !found.has_text);
         assert!(read(r#"{"id":"7","content":"Hi","embeds":[]}"#).is_none());
+    }
+
+    #[test]
+    fn emojis_are_media_apart_from_the_words_around_them() {
+        for (text, words) in [
+            ("hi <:cat_1:123> there", "hi  there"),
+            ("<a:cat:123><:b:1>", ""),
+            ("👩🏽‍🚀 ok 1️⃣", " ok "),
+            ("❤️", ""),
+            ("⭐", ""),
+        ] {
+            assert_eq!(without_emojis(text).as_deref(), Some(words), "{text}");
+        }
+        for text in [
+            "",
+            "1 < 2 > 0",
+            "<@123> :cat:",
+            "<:cat:>",
+            "<:a b:1>",
+            "الف™",
+        ] {
+            assert_eq!(without_emojis(text), None, "{text}");
+        }
+        let emoji = read(r#"{"id":"7","content":"<:Spider:1>"}"#).unwrap();
+        assert!(!emoji.has_text && !emoji.attachments && matches(&emoji.text, "spider"));
+        assert!(read(r#"{"id":"7","content":"Hi 😀"}"#).unwrap().has_text);
     }
 }

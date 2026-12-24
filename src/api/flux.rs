@@ -6,14 +6,12 @@
 //! listens to events: notifications, sounds and other features. The stores have
 //! read an event by then, so dropping one does not undo it there. Bindings
 //! adapted from Sunbird (EUPL-1.2); see THIRD_PARTY.md.
-use super::http::raw::{INSTALLED, RawVec};
-use phoenix_hook::image::Image;
-use phoenix_sigs::{
+use super::http::memory::{Buffer, HEAP};
+use crate::engine::{
+    find::gateway::{self, Gateway as Found, ON_DISPATCH_SLOT, TEXT_TAG},
+    hook,
+    image::{Image, Segment},
     index::Index,
-    locate::gateway::{
-        DispatchObservers, GatewayRecv, ON_DISPATCH_SLOT, WS_MESSAGE_TEXT_TAG, dispatch_observers,
-        recv,
-    },
 };
 use std::{
     cell::RefCell,
@@ -71,12 +69,7 @@ type PollFn = unsafe extern "C" fn(*mut Frame, *mut c_void, *mut c_void) -> *mut
 #[repr(C)]
 struct Frame {
     tag: u64,
-    payload: RawVec,
-}
-
-pub struct Found {
-    observers: DispatchObservers,
-    streams: GatewayRecv,
+    payload: Buffer,
 }
 
 /// Words of an observer's method table that are kept, more than it has.
@@ -190,29 +183,42 @@ pub fn dispatch(name: &str, data: &serde_json::Value) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn locate(index: &Index<'_>) -> Result<Found, String> {
-    let streams = recv(index)?;
-    if streams.streams.is_empty() || streams.streams.len() > POLLS.len() {
-        return Err(format!(
-            "{} kinds of gateway streams",
-            streams.streams.len()
-        ));
-    }
-    Ok(Found {
-        observers: dispatch_observers(index)?,
-        streams,
-    })
+/// Whether a gateway connection is open.
+pub(super) fn connected() -> bool {
+    GATEWAY
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .streams
+        .iter()
+        .any(|stream| stream.polled.elapsed() < IDLE)
+}
+
+/// Has every gateway connection polled again soon.
+pub(super) fn wake() {
+    let wakers = GATEWAY
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .streams
+        .iter()
+        .map(|stream| stream.waker.clone())
+        .collect::<Vec<_>>();
+    wakers.into_iter().for_each(Waker::wake);
+}
+
+pub(super) fn locate(index: &Index) -> Result<Found, String> {
+    gateway::find(index)
 }
 
 /// Needs Discord's allocator, which the HTTP API finds.
-pub(super) fn install(image: &'static Image<'static>, found: Found) -> Result<(), String> {
-    if INSTALLED.get().is_none() {
+pub(super) fn install(image: &Image, found: Found) -> Result<(), String> {
+    if HEAP.get().is_none() {
         return Err("Discord's allocator was not found".into());
     }
     let _ = SEGMENTS.set(
         image
             .segments
             .iter()
+            .filter(|segment: &&Segment| !segment.executable())
             .map(|segment| (segment.addr, segment.addr + segment.bytes.len()))
             .collect(),
     );
@@ -221,20 +227,13 @@ pub(super) fn install(image: &'static Image<'static>, found: Found) -> Result<()
     // SAFETY: Discord's threads have not started. The locators found each
     // function and table slot by how Discord uses it.
     unsafe {
-        let original = image
-            .hook_entry(
-                found.observers.register,
-                register_detour as *const () as usize,
-            )
-            .map_err(|error| error.to_string())?;
+        let original = hook::entry(found.register, register_detour as *const () as usize)?;
         let _ = REGISTER.set(std::mem::transmute::<usize, RegisterFn>(original));
-        for ((stream, detour), slot) in found.streams.streams.iter().zip(detours).zip(&POLLS) {
+        for ((stream, detour), slot) in found.streams.iter().zip(detours).zip(&POLLS) {
             let _ = slot.set(std::mem::transmute::<usize, PollFn>(stream.poll_next));
             writes.extend(stream.slots.iter().map(|&at| (at, detour as usize)));
         }
-        image
-            .swap_words(&writes)
-            .map_err(|error| error.to_string())?;
+        hook::words(&writes)?;
     }
     Ok(())
 }
@@ -378,6 +377,8 @@ unsafe extern "C" fn poll_detour<const KIND: usize>(
     this: *mut c_void,
     cx: *mut c_void,
 ) -> *mut Frame {
+    // SAFETY: the gateway lives on the runtime Discord's requests run on.
+    let _ = std::panic::catch_unwind(|| unsafe { super::http::drive(cx) });
     let fed = std::panic::catch_unwind(|| unsafe {
         // SAFETY: a `Context` opens with its waker's address.
         let waker = &**cx.cast::<*const Waker>();
@@ -425,23 +426,13 @@ fn next(at: usize, waker: &Waker) -> Option<String> {
 
 /// Writes a text frame to `out`, in memory Discord frees itself.
 unsafe fn write(out: *mut Frame, text: &[u8]) -> Option<()> {
-    let installed = INSTALLED.get()?;
-    // SAFETY: a fresh buffer of Discord's own allocator, and the caller's slot
-    // for a `Poll<Option<WsMessage>>`, which a ready text frame shares its
-    // layout with.
+    let payload = HEAP.get()?.text(text);
+    // SAFETY: the caller's slot for a `Poll<Option<WsMessage>>`, which a ready
+    // text frame shares its layout with.
     unsafe {
-        let ptr = (installed.host_alloc)(text.len(), 1);
-        if ptr.is_null() {
-            return None;
-        }
-        ptr.copy_from_nonoverlapping(text.as_ptr(), text.len());
         out.write(Frame {
-            tag: WS_MESSAGE_TEXT_TAG,
-            payload: RawVec {
-                cap: text.len(),
-                ptr,
-                len: text.len(),
-            },
+            tag: TEXT_TAG,
+            payload,
         });
     }
     Some(())

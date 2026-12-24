@@ -30,8 +30,8 @@ pub struct Author {
     pub id: u64,
 }
 
-pub const WAVEYCORD: Author = Author {
-    name: "Waveycord",
+pub const WAVY: Author = Author {
+    name: "Wavy",
     id: 0,
 };
 
@@ -43,7 +43,7 @@ pub const PLUGINS: &[Plugin] = &[
         name: "Quick Reply",
         description: "Keyboard shortcuts for replying to messages.",
         status: Status::Planned,
-        authors: &[WAVEYCORD],
+        authors: &[WAVY],
         required: false,
         start: None,
     },
@@ -52,7 +52,7 @@ pub const PLUGINS: &[Plugin] = &[
         name: "Better Folders",
         description: "Additional server folder controls.",
         status: Status::Planned,
-        authors: &[WAVEYCORD],
+        authors: &[WAVY],
         required: false,
         start: None,
     },
@@ -61,7 +61,7 @@ pub const PLUGINS: &[Plugin] = &[
         name: "Copy Message Link",
         description: "Quick access to message links.",
         status: Status::Planned,
-        authors: &[WAVEYCORD],
+        authors: &[WAVY],
         required: false,
         start: None,
     },
@@ -70,7 +70,7 @@ pub const PLUGINS: &[Plugin] = &[
         name: "Theme Manager",
         description: "Manage local appearance customizations.",
         status: Status::Planned,
-        authors: &[WAVEYCORD],
+        authors: &[WAVY],
         required: false,
         start: None,
     },
@@ -82,7 +82,7 @@ mod tests {
 
     #[test]
     fn authors_display_names_only_and_keep_ids_in_metadata() {
-        assert_eq!(PLUGINS[0].author_names(), "Waveycord");
+        assert_eq!(PLUGINS[0].author_names(), "Wavy");
         assert_eq!(PLUGINS[0].authors[0].id, 0);
     }
 

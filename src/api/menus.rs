@@ -1,15 +1,14 @@
-//! Adds items to Discord's own context menus. Bindings adapted from Sunbird
-//! (EUPL-1.2); see THIRD_PARTY.md.
+//! Adds items to Discord's own context menus, below its own.
 use super::App;
-use crate::ui::{Handler, SharedString};
-use phoenix_hook::image::Image;
-use phoenix_sigs::{
-    index::Index,
-    layout,
-    locate::{
-        menu::{ITEM_DANGER, MessageMenu, TargetMenu, message_context_menu, target_menus},
-        vec_push::VecPush,
+use crate::{
+    engine::{
+        find::{
+            menus::{ACTION, CLICK, Items as Makers, Menus, PROPS, SEPARATOR},
+            ui::SCRATCH,
+        },
+        hook,
     },
+    ui::{Handler, SharedString},
 };
 use std::{
     cell::Cell,
@@ -73,21 +72,15 @@ struct Items {
 }
 
 #[repr(C, align(16))]
-struct Scratch([u8; layout::SCRATCH_CAP]);
-
-pub struct Found {
-    message: MessageMenu,
-    /// The channel and group DM menus.
-    targets: [Option<TargetMenu>; 2],
-}
+struct Scratch([u8; SCRATCH]);
 
 /// Items whose clicks are kept, a few menus' worth. Older ones are reused.
 const CLICKS: usize = 256;
 
-static MENU: OnceLock<MessageMenu> = OnceLock::new();
+static MENUS: OnceLock<Menus> = OnceLock::new();
 static MESSAGE: OnceLock<BuildFn> = OnceLock::new();
 static TARGETS: [OnceLock<BuildFn>; 2] = [const { OnceLock::new() }; 2];
-static ROWS: [OnceLock<BuildFn>; 2] = [const { OnceLock::new() }; 2];
+static ROWS: OnceLock<BuildFn> = OnceLock::new();
 static PATCHES: RwLock<Vec<(Menu, Patch)>> = RwLock::new(Vec::new());
 static CLICKED: Mutex<Vec<(&'static Handler, Target, Item)>> = Mutex::new(Vec::new());
 static NEXT: Mutex<usize> = Mutex::new(0);
@@ -99,7 +92,7 @@ thread_local! {
 
 impl Scratch {
     const fn new() -> Self {
-        Self([0; layout::SCRATCH_CAP])
+        Self([0; SCRATCH])
     }
 
     fn put<T>(&mut self, at: usize, value: T) {
@@ -122,48 +115,24 @@ pub fn patch(menu: Menu, patch: Patch) {
         .push((menu, patch));
 }
 
-pub fn locate(index: &Index<'_>) -> Result<Found, String> {
-    let message = message_context_menu(index)?;
-    if message.layout.size > layout::SCRATCH_CAP {
+pub fn install(found: Menus) -> Result<(), String> {
+    if found.items.size > SCRATCH {
         return Err("menu items grew".into());
     }
-    let targets = target_menus(index, message.layout.size)
-        .map(|menus| [menus.channel, menus.group_dm])
-        .map(|menus| {
-            // The others take an id elsewhere, or items of another type.
-            menus.map(|menu| {
-                menu.ok()
-                    .filter(|menu| menu.id_arg == 0 && menu.items.is_none())
-            })
-        })
-        .unwrap_or_default();
-    Ok(Found { message, targets })
-}
-
-pub fn install(image: &'static Image<'static>, found: Found) -> Result<(), String> {
-    let _ = MENU.set(found.message);
+    let _ = MENUS.set(found);
     let hook = |target, detour: BuildFn| {
-        // SAFETY: Discord's threads have not started, and the locators checked
-        // that each function fits the detours' arguments, which are forwarded.
+        // SAFETY: Discord's threads have not started, and the detours take and
+        // forward more arguments than any of these functions has.
         unsafe {
-            image
-                .hook_entry(target, detour as usize)
+            hook::entry(target, detour as usize)
                 .map(|original| std::mem::transmute::<usize, BuildFn>(original))
-                .map_err(|error| error.to_string())
         }
     };
-    let _ = MESSAGE.set(hook(found.message.build_fn, message_detour)?);
-    let builders = [target_detour::<0> as BuildFn, target_detour::<1>];
-    let rows = [rows_detour::<0> as BuildFn, rows_detour::<1>];
-    let mut steps = Vec::new();
-    for (slot, menu) in found.targets.into_iter().enumerate() {
-        let Some(menu) = menu else { continue };
-        // One step may serve both menus.
-        if !steps.contains(&menu.rows) {
-            let _ = ROWS[steps.len()].set(hook(menu.rows, rows[steps.len()])?);
-            steps.push(menu.rows);
-        }
-        let _ = TARGETS[slot].set(hook(menu.build, builders[slot])?);
+    let _ = MESSAGE.set(hook(found.message, message_detour)?);
+    let _ = ROWS.set(hook(found.rows, rows_detour)?);
+    let detours = [target_detour::<0> as BuildFn, target_detour::<1>];
+    for ((target, detour), slot) in found.targets.into_iter().zip(detours).zip(&TARGETS) {
+        let _ = slot.set(hook(target, detour)?);
     }
     Ok(())
 }
@@ -180,11 +149,11 @@ unsafe extern "C" fn message_detour(
     a7: usize,
     scale: f32,
 ) -> *mut c_void {
-    let menu = MENU.wait();
+    let menus = MENUS.wait();
     // The builder consumes its input, so the id is read first.
     let id = unsafe {
         (input as *const u8)
-            .add(menu.message_id_offset)
+            .add(menus.message_id)
             .cast::<u64>()
             .read_unaligned()
     };
@@ -193,7 +162,7 @@ unsafe extern "C" fn message_detour(
         menu: Menu::Message,
         id,
     };
-    let _ = std::panic::catch_unwind(|| unsafe { add(menu, out.cast(), target) });
+    let _ = std::panic::catch_unwind(|| unsafe { add(&menus.items, out.cast(), target) });
     result
 }
 
@@ -220,7 +189,7 @@ unsafe extern "C" fn target_detour<const SLOT: usize>(
 
 /// Adds to the items a builder has just finished, before they are read.
 #[allow(clippy::too_many_arguments)]
-unsafe extern "C" fn rows_detour<const SLOT: usize>(
+unsafe extern "C" fn rows_detour(
     out: *mut c_void,
     items: usize,
     a2: usize,
@@ -232,14 +201,14 @@ unsafe extern "C" fn rows_detour<const SLOT: usize>(
     scale: f32,
 ) -> *mut c_void {
     if let Some(target) = BUILDING.take() {
-        let menu = MENU.wait();
-        let _ = std::panic::catch_unwind(|| unsafe { add(menu, items as *mut Items, target) });
+        let makers = &MENUS.wait().items;
+        let _ = std::panic::catch_unwind(|| unsafe { add(makers, items as *mut Items, target) });
     }
-    unsafe { ROWS[SLOT].wait()(out, items, a2, a3, a4, a5, a6, a7, scale) }
+    unsafe { ROWS.wait()(out, items, a2, a3, a4, a5, a6, a7, scale) }
 }
 
 /// Appends a separator and every patch's items.
-unsafe fn add(menu: &MessageMenu, items: *mut Items, target: Target) {
+unsafe fn add(makers: &Makers, items: *mut Items, target: Target) {
     let added = PATCHES
         .read()
         .unwrap_or_else(PoisonError::into_inner)
@@ -251,53 +220,42 @@ unsafe fn add(menu: &MessageMenu, items: *mut Items, target: Target) {
         return;
     }
     let mut separator = Scratch::new();
-    separator.put(0, layout::MENU_ITEM_SEPARATOR_TAG);
+    separator.put(0, SEPARATOR);
     unsafe {
-        push(menu, items, &mut separator);
+        push(makers, items, &mut separator);
         for item in added {
-            push(menu, items, &mut native(menu, target, item));
+            push(makers, items, &mut native(makers, target, item));
         }
     }
 }
 
-unsafe fn push(menu: &MessageMenu, items: *mut Items, item: &mut Scratch) {
+unsafe fn push(makers: &Makers, items: *mut Items, item: &mut Scratch) {
     // SAFETY: Discord's `Vec` and the item its own builders filled, which it
     // takes over.
     unsafe {
-        match menu.vec_push {
-            VecPush::Function { push, .. } => {
-                std::mem::transmute::<usize, unsafe extern "C" fn(*mut Items, *mut Scratch)>(push)(
-                    items, item,
-                );
-            }
-            VecPush::Inline { grow, size } => {
-                if (*items).len == (*items).cap {
-                    std::mem::transmute::<usize, unsafe extern "C" fn(*mut Items)>(grow)(items);
-                }
-                let end = (*items).ptr.add((*items).len * size);
-                end.copy_from_nonoverlapping(item.0.as_ptr(), size);
-                (*items).len += 1;
-            }
+        if (*items).len == (*items).cap {
+            std::mem::transmute::<usize, unsafe extern "C" fn(*mut Items)>(makers.grow)(items);
         }
+        let end = (*items).ptr.add((*items).len * makers.size);
+        end.copy_from_nonoverlapping(item.0.as_ptr(), makers.size);
+        (*items).len += 1;
     }
 }
 
 /// `item` as Discord's `MenuItem::Action`.
-unsafe fn native(menu: &MessageMenu, target: Target, item: Item) -> Scratch {
+unsafe fn native(makers: &Makers, target: Target, item: Item) -> Scratch {
     type With<T> = unsafe extern "C" fn(*mut Scratch, *mut Scratch, T) -> *mut Scratch;
-    let at = &menu.layout;
     let mut built = Scratch::new();
-    built.put(0, at.action_tag);
-    built.put(at.on_click_tag, 0_u64);
-    built.put(at.on_click, handler(target, item).boxed());
+    built.put(0, [ACTION, 0]);
+    built.put(CLICK, handler(target, item).boxed());
     // SAFETY: Discord's own builders, each moving the item to a new buffer that
     // is larger than it.
     unsafe {
         std::mem::transmute::<
             usize,
             unsafe extern "C" fn(*mut u8, *const SharedString, u8, u8) -> *mut u8,
-        >(menu.props_new)(
-            built.0.as_mut_ptr().add(at.props),
+        >(makers.props)(
+            built.0.as_mut_ptr().add(PROPS),
             &SharedString::new(item.label),
             0,
             0,
@@ -306,17 +264,23 @@ unsafe fn native(menu: &MessageMenu, target: Target, item: Item) -> Scratch {
         std::mem::transmute::<
             usize,
             unsafe extern "C" fn(*mut Scratch, *mut Scratch, *const u8, usize) -> *mut Scratch,
-        >(menu.with_id)(&mut named, &mut built, item.id.as_ptr(), item.id.len());
+        >(makers.with_id)(&mut named, &mut built, item.id.as_ptr(), item.id.len());
         if let Some(icon) = item.icon.and_then(super::icon) {
             let mut before = std::mem::replace(&mut named, Scratch::new());
-            std::mem::transmute::<usize, With<u16>>(menu.with_icon)(&mut named, &mut before, icon);
-        }
-        if let Some(with_color) = menu.with_color.filter(|_| item.danger) {
-            let mut before = std::mem::replace(&mut named, Scratch::new());
-            std::mem::transmute::<usize, With<u8>>(with_color)(
+            std::mem::transmute::<usize, With<u16>>(makers.with_icon)(
                 &mut named,
                 &mut before,
-                ITEM_DANGER,
+                icon,
+            );
+        }
+        if item.danger {
+            /// Discord's number for the color of what cannot be undone.
+            const DANGER: u8 = 2;
+            let mut before = std::mem::replace(&mut named, Scratch::new());
+            std::mem::transmute::<usize, With<u8>>(makers.with_color)(
+                &mut named,
+                &mut before,
+                DANGER,
             );
         }
         named
