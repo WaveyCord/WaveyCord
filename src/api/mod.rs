@@ -3,7 +3,7 @@
 //! - [`views`] patches how any GPUI view draws.
 //! - [`menus`] adds items to Discord's own context menus.
 //! - [`messages`] adds buttons to the toolbar over a message, and text below it.
-//! - [`parts`] hides a message's emojis and stickers.
+//! - [`parts`] hides a message's emojis.
 //! - [`modal`] asks for text in Discord's own modal.
 //! - [`http`] sends REST requests through Discord's own client, and intercepts
 //!   the client's.
@@ -112,7 +112,7 @@ pub fn install() -> Result<(), String> {
                     "Hiding stickers",
                     stickers
                         .unwrap_or_else(panicked)
-                        .and_then(parts::install_stickers),
+                        .and_then(views::install_stickers),
                 ),
                 (
                     "Context menus",

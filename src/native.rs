@@ -26,8 +26,11 @@ pub extern "C" fn initialize() {
     unsafe {
         env::remove_var("DYLD_INSERT_LIBRARIES")
     };
+    if !preparing {
+        crate::guard::start();
+    }
     let mut prepared = true;
-    for plugin in PLUGINS {
+    for plugin in PLUGINS.iter() {
         let Some(start) = plugin.start else { continue };
         eprintln!("[waveycord] Loading {}...", plugin.name);
         match std::panic::catch_unwind(start) {

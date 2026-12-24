@@ -29,7 +29,11 @@ pub struct Ui {
     pub children: usize,
     /// `block(out, &title, &description) -> out`.
     pub text_block: usize,
-    /// `muted(out, &string) -> out`, Mana's text as a row's description has it.
+    /// `text(out, style: u32, &string, &Location) -> out`, Mana's text, and the style
+    /// that a row's title has.
+    pub text_styled: usize,
+    pub title: u32,
+    /// `muted(out, &string) -> out`, the same for its description.
     pub text_muted: usize,
     /// `Div::child::<Text>(out, &mut parent, &mut text) -> out`.
     pub child_text: usize,
@@ -37,6 +41,20 @@ pub struct Ui {
     pub style: Option<Style>,
     pub listen: Option<Listen>,
     pub controls: Option<Controls>,
+    pub paint: Option<Paint>,
+}
+
+/// How Discord paints a box, and some of its theme's colors, as `0xRRGGBBAA`. All are
+/// see-through, which suits light themes and dark ones.
+#[derive(Debug)]
+pub struct Paint {
+    /// `background(out, div, color) -> out`, and the same for its border.
+    pub background: usize,
+    pub border: usize,
+    pub surface: u32,
+    pub outline: u32,
+    /// Laid over what is behind a modal.
+    pub scrim: u32,
 }
 
 /// How to listen for presses on a `Div`.
@@ -57,8 +75,8 @@ pub struct Controls {
     pub button_new: usize,
     /// The button's `Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>`.
     pub on_click: usize,
-    /// `ActionRow(out, &title, &subtitle, &mut button) -> out`.
-    pub action_row: usize,
+    /// `Div::child::<Button>(out, &mut parent, &mut button) -> out`.
+    pub child: usize,
     /// `SwitchIndicator::into_any(out, &mut switch, &Location) -> out`.
     pub switch_into_any: usize,
 }
@@ -109,17 +127,29 @@ pub fn find(index: &Index) -> Result<Ui, String> {
     }
     let (push, children) = push(index, div_child_div)?;
     // The block adds a title, then a muted description: what it calls twice
-    // first adds text, and what precedes the second time builds the description.
+    // first adds text, and what precedes that builds the text to add.
     let block = called(index, text_block);
-    let (text_muted, child_text) = block
+    let (text_title, text_muted, child_text) = block
         .iter()
         .enumerate()
         .find_map(|(at, call)| {
             let again = at + 1 + block[at + 1..].iter().position(|other| other == call)?;
-            Some((block[again - 1], *call))
+            Some((block[at.checked_sub(1)?], block[again - 1], *call))
         })
         .ok_or("the text block adds no two texts")?;
     let kept = |what: &str, error: String| eprintln!("[waveycord] {what} unavailable: {error}");
+    let mut title = None;
+    trace(&index.code(text_block), |one, held| {
+        if index.callee(one) == Some(text_title)
+            && let Some(Value::Number(style)) = held.argument(1)
+            && matches!(held.argument(2), Some(Value::Stack(_)))
+            && let Some(Value::Address(caller)) = held.argument(3)
+            && index.location(caller).is_some()
+        {
+            title = u32::try_from(style).ok();
+        }
+    });
+    let title = title.ok_or("a title's text is made in another way")?;
     let style = style::find(index, div_flex, div_flex_col)
         .map_err(|error| kept("Styling", error))
         .ok();
@@ -142,11 +172,18 @@ pub fn find(index: &Index) -> Result<Ui, String> {
         push,
         children,
         text_block,
+        text_styled: text_title,
+        title,
         text_muted,
         child_text,
+        paint: style.as_ref().and_then(|style| {
+            paint(index, div_child_div, style)
+                .map_err(|error| kept("Cards", error))
+                .ok()
+        }),
         style,
         listen,
-        controls: controls(index, &setters, action_row)
+        controls: controls(index, &setters, action_row, div_child_div)
             .map_err(|error| kept("Buttons and switches", error))
             .ok(),
     })
@@ -327,6 +364,76 @@ fn listen(index: &Index, path: [usize; 2]) -> Result<Listen, String> {
     })
 }
 
+fn paint(index: &Index, child: usize, style: &Style) -> Result<Paint, String> {
+    let sizes = |code: &[Instruction]| {
+        code.iter()
+            .filter(|one| {
+                one.mnemonic() == Mnemonic::Mov
+                    && one.op0_register() == Register::EDX
+                    && one.op1_kind() == OpKind::Immediate32
+            })
+            .map(Instruction::immediate32)
+            .next_back()
+    };
+    let div = sizes(&index.code(child)).ok_or("the size of a box is unknown")?;
+    // Each moves the box, converts the color it is given, and sets that.
+    let painters = index.search(0x30..0xC0, |code| {
+        let keeps_color = code.iter().take(8).any(|one| {
+            one.mnemonic() == Mnemonic::Mov
+                && one.op0_kind() == OpKind::Register
+                && one.op1_register() == Register::EDX
+        });
+        keeps_color && sizes(code) == Some(div)
+    });
+    let writes = |function: usize, at: usize| {
+        index.code(function).iter().any(|one| {
+            one.op_count() > 1
+                && one.op0_kind() == OpKind::Memory
+                && one.memory_base() != Register::RSP
+                && one.memory_displacement64() as usize == at
+        })
+    };
+    let painter = |at: usize, what: &str| {
+        painters
+            .iter()
+            .copied()
+            .filter(|&function| {
+                let calls = index.calls(function);
+                // The first may be a copy, which is another library's.
+                calls.iter().take(3).any(|&(_, callee)| writes(callee, at))
+            })
+            .max_by_key(|&function| index.callers(function).len())
+            .ok_or_else(|| format!("what sets a box's {what} not found"))
+    };
+    Ok(Paint {
+        background: painter(style.background, "background")?,
+        border: painter(style.border_color, "border")?,
+        surface: color(index, "background-mod-subtle")?,
+        outline: color(index, "card-border-default")?,
+        scrim: color(index, "background-scrim")?,
+    })
+}
+
+/// What most of the themes that Discord comes with have for `name`.
+fn color(index: &Index, name: &str) -> Result<u32, String> {
+    let key = format!("\"{name}\": \"#");
+    let mut colors = BTreeMap::<u32, usize>::new();
+    for at in index.text(key.as_bytes()) {
+        let digits = index.image.read(at + key.len(), 8);
+        let color = digits
+            .and_then(|digits| std::str::from_utf8(digits).ok())
+            .and_then(|digits| u32::from_str_radix(digits, 16).ok());
+        if let Some(color) = color {
+            *colors.entry(color).or_default() += 1;
+        }
+    }
+    colors
+        .into_iter()
+        .max_by_key(|&(_, count)| count)
+        .map(|(color, _)| color)
+        .ok_or_else(|| format!("no theme has {name}"))
+}
+
 /// Whether `code` starts as the test of a hitbox does: against the one that has
 /// captured the pointer, if the window has one.
 fn compares_hitbox(code: &[Instruction]) -> bool {
@@ -349,7 +456,12 @@ fn compares_hitbox(code: &[Instruction]) -> bool {
 }
 
 /// The button is made right after its label is loaded, then set up by `setters`.
-fn controls(index: &Index, setters: &[usize], action_row: usize) -> Result<Controls, String> {
+fn controls(
+    index: &Index,
+    setters: &[usize],
+    action_row: usize,
+    child_div: usize,
+) -> Result<Controls, String> {
     const SWITCH: &[u8] = b"mana_gpui::components::switch::SwitchIndicator";
     /// Where a handler's method table holds its call: past drop, size, align and
     /// the two other ways to call it.
@@ -392,10 +504,23 @@ fn controls(index: &Index, setters: &[usize], action_row: usize) -> Result<Contr
         .into_iter()
         .max_by_key(|&function| index.callers(function).len())
         .ok_or("the switch not found")?;
+    // Last, the row adds its button to a second column, and that to itself.
+    let mut child = Vec::new();
+    let mut last = None;
+    trace(&index.code(action_row), |one, held| {
+        let Some(callee) = index.callee(one) else {
+            return;
+        };
+        let stack = |number| matches!(held.argument(number), Some(Value::Stack(_)));
+        if callee == child_div && held.argument(0) == Some(Value::Argument(0, 0)) {
+            child.extend(last);
+        }
+        last = (callee != child_div && (0..3).all(stack)).then_some(callee);
+    });
     Ok(Controls {
         button_new,
         on_click,
-        action_row,
+        child: one(child, "what adds a button to a box")?,
         switch_into_any,
     })
 }

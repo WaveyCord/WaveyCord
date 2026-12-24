@@ -23,7 +23,7 @@ Use `start: None` and `Status::Planned` for an unavailable plugin. Do not give
 placeholders switches that imply they work. Native patches belong in a separate
 module under `src/patches/`, not in the definition or renderer.
 
-The current Experiments plugin is required. Optional plugin enable/disable
+The current CoreUtils plugin is required. Optional plugin enable/disable
 preferences and Vencord JavaScript compatibility are not implemented.
 
 ## Native patch rules

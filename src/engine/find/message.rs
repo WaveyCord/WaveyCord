@@ -75,7 +75,7 @@ pub fn find(index: &Index, nodes: &Nodes) -> Result<Messages, String> {
 
 /// What writes a message as JSON, and where the message has what it writes: a call
 /// for each field gives its name, its length, and the field.
-fn serializer(index: &Index) -> Result<(usize, usize, [usize; 4]), String> {
+pub(super) fn serializer(index: &Index) -> Result<(usize, usize, [usize; 4]), String> {
     let mut found = Vec::new();
     for writer in index.users(b"sticker_items") {
         let mut fields = HashMap::new();

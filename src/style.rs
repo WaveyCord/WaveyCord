@@ -4,6 +4,7 @@ pub use crate::engine::find::style::Style;
 pub const ALIGN_FLEX_START: u8 = 2;
 pub const ALIGN_CENTER: u8 = 4;
 pub const JUSTIFY_CENTER: u8 = 4;
+const ABSOLUTE: u8 = 1;
 /// All of the parent, as a `Length`.
 const FULL: u64 = 0x3F80_0000_0000_0002;
 
@@ -67,10 +68,39 @@ impl Pen<'_> {
         self.lengths(self.at.padding, 1, rems);
     }
 
+    /// At the parent's bottom, over what else is there.
+    pub fn over_bottom(&self) {
+        self.put(self.at.position, ABSOLUTE);
+        self.lengths(self.at.inset + 2 * 8, 2, 0.0);
+    }
+
+    pub fn least_height(&self, rems: f32) {
+        self.lengths(self.at.min_size + 8, 1, rems);
+    }
+
     /// Has the text inside lean.
     pub fn italic(&self) {
         const ITALIC: u8 = 1;
         self.put(self.at.font_style, ITALIC);
+    }
+
+    /// The same room on every side.
+    pub fn padding(&self, rems: f32) {
+        self.lengths(self.at.padding, 4, rems);
+    }
+
+    /// A thin line all around, or only on top.
+    pub fn outline(&self, all: bool) {
+        for side in 0..if all { 4 } else { 1 } {
+            self.put(
+                self.at.border_widths + side * 8,
+                u64::from(1f32.to_bits()) << 32,
+            );
+        }
+    }
+
+    pub fn rounded(&self, rems: f32) {
+        self.lengths(self.at.corner_radii, 4, rems);
     }
 
     /// As wide as the parent.
@@ -80,7 +110,6 @@ impl Pen<'_> {
 
     /// Covers the parent.
     pub fn cover(&self) {
-        const ABSOLUTE: u8 = 1;
         self.put(self.at.position, ABSOLUTE);
         self.lengths(self.at.inset, 4, 0.0);
         self.put(self.at.size, [FULL; 2]);
@@ -90,6 +119,12 @@ impl Pen<'_> {
     pub fn share(&self) {
         self.put(self.at.grow, [1u32, 1f32.to_bits()]);
         self.lengths(self.at.basis, 1, 0.0);
+        self.lengths(self.at.min_size, 1, 0.0);
+    }
+
+    /// As wide as the parent, however long the content.
+    pub fn shrinkable(&self) {
+        self.full_width();
         self.lengths(self.at.min_size, 1, 0.0);
     }
 

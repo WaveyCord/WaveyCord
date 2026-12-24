@@ -1,116 +1,97 @@
-#[derive(Debug, PartialEq, Eq)]
-pub enum Status {
-    NativeAdapter,
-    Planned,
-}
+//! The plugins, after Vencord's: those that work, and those still to come.
+mod core_utils;
+pub mod hide_media;
+mod planned;
+
+use std::sync::LazyLock;
 
 pub struct Plugin {
-    pub id: &'static str,
+    /// As in Vencord.
     pub name: &'static str,
     pub description: &'static str,
-    pub status: Status,
-    pub authors: &'static [Author],
+    /// The authors of Vencord's plugin.
+    pub authors: &'static [&'static str],
     pub required: bool,
+    /// Starts it, unless it is still to be written.
     pub start: Option<fn() -> Result<(), String>>,
 }
 
+/// Credited beside the original authors, for the native version.
+const WAVEYCORD: &str = "WaveyCord";
+
+/// Every plugin, sorted by name.
+pub static PLUGINS: LazyLock<Vec<Plugin>> = LazyLock::new(|| {
+    let planned = planned::PLANNED
+        .iter()
+        .map(|&(name, description, authors)| Plugin {
+            name,
+            description,
+            authors,
+            required: false,
+            start: None,
+        });
+    let mut plugins = [core_utils::PLUGIN, hide_media::PLUGIN]
+        .into_iter()
+        .chain(planned)
+        .collect::<Vec<_>>();
+    plugins.sort_by_key(|plugin| plugin.name.to_lowercase());
+    plugins
+});
+
 impl Plugin {
     pub fn author_names(&self) -> String {
-        self.authors
-            .iter()
-            .map(|author| author.name)
-            .collect::<Vec<_>>()
-            .join(", ")
+        let mut names = self.authors.to_vec();
+        names.push(WAVEYCORD);
+        names.join(", ")
+    }
+
+    /// Whether `search`, in lowercase, finds it as it would in Vencord: by name, by
+    /// the capitals of its name, or by description.
+    pub fn found_by(&self, search: &str) -> bool {
+        let capitals = self.name.chars().filter(char::is_ascii_uppercase);
+        self.name.to_lowercase().contains(search)
+            || capitals.collect::<String>().to_lowercase().contains(search)
+            || self.description.to_lowercase().contains(search)
     }
 }
-
-#[derive(Clone, Copy)]
-pub struct Author {
-    pub name: &'static str,
-    pub id: u64,
-}
-
-pub const WAVY: Author = Author {
-    name: "Wavy",
-    id: 0,
-};
-
-pub const PLUGINS: &[Plugin] = &[
-    experiments::PLUGIN,
-    hide_media::PLUGIN,
-    Plugin {
-        id: "quick-reply",
-        name: "Quick Reply",
-        description: "Keyboard shortcuts for replying to messages.",
-        status: Status::Planned,
-        authors: &[WAVY],
-        required: false,
-        start: None,
-    },
-    Plugin {
-        id: "better-folders",
-        name: "Better Folders",
-        description: "Additional server folder controls.",
-        status: Status::Planned,
-        authors: &[WAVY],
-        required: false,
-        start: None,
-    },
-    Plugin {
-        id: "copy-message-link",
-        name: "Copy Message Link",
-        description: "Quick access to message links.",
-        status: Status::Planned,
-        authors: &[WAVY],
-        required: false,
-        start: None,
-    },
-    Plugin {
-        id: "theme-manager",
-        name: "Theme Manager",
-        description: "Manage local appearance customizations.",
-        status: Status::Planned,
-        authors: &[WAVY],
-        required: false,
-        start: None,
-    },
-];
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn authors_display_names_only_and_keep_ids_in_metadata() {
-        assert_eq!(PLUGINS[0].author_names(), "Wavy");
-        assert_eq!(PLUGINS[0].authors[0].id, 0);
+    fn named(name: &str) -> &'static Plugin {
+        PLUGINS.iter().find(|plugin| plugin.name == name).unwrap()
     }
 
     #[test]
-    fn catalog_has_unique_ids_and_only_working_plugins_have_adapters() {
-        for (index, plugin) in PLUGINS.iter().enumerate() {
-            assert!(!plugin.id.is_empty());
-            assert!(!plugin.name.is_empty());
-            assert!(!plugin.description.is_empty());
-            assert!(!plugin.authors.is_empty());
-            assert!(plugin.authors.iter().all(|author| author.id == 0));
-            assert_eq!(
-                plugin.start.is_some(),
-                plugin.status == Status::NativeAdapter
-            );
-            assert!(!plugin.required || plugin.start.is_some());
-            assert!(PLUGINS[..index].iter().all(|other| other.id != plugin.id));
+    fn original_authors_come_before_ours() {
+        assert_eq!(named("HideMedia").author_names(), "V, c0nnorgg, WaveyCord");
+        for plugin in PLUGINS.iter() {
+            assert!(!plugin.authors.is_empty(), "{}", plugin.name);
+            assert!(plugin.author_names().ends_with(", WaveyCord"));
         }
-        assert_eq!(PLUGINS[0].id, "experiments");
-        assert_eq!(PLUGINS[0].status, Status::NativeAdapter);
-        assert_eq!(PLUGINS[1].id, "hide-media");
-        assert_eq!(PLUGINS[1].status, Status::NativeAdapter);
-        assert!(
-            PLUGINS[2..]
-                .iter()
-                .all(|plugin| plugin.status == Status::Planned)
-        );
+    }
+
+    #[test]
+    fn plugins_are_whole_sorted_and_listed_once() {
+        for two in PLUGINS.windows(2) {
+            assert!(two[0].name.to_lowercase() < two[1].name.to_lowercase());
+        }
+        for plugin in PLUGINS.iter() {
+            assert!(!plugin.name.is_empty() && !plugin.description.is_empty());
+            assert!(!plugin.required || plugin.start.is_some());
+        }
+        let working = PLUGINS.iter().filter(|plugin| plugin.start.is_some());
+        let working = working.map(|plugin| plugin.name).collect::<Vec<_>>();
+        assert_eq!(working, ["CoreUtils", "HideMedia"]);
+    }
+
+    #[test]
+    fn plugins_are_found_by_name_capitals_and_description() {
+        let plugin = named("BetterFolders");
+        for search in ["folders", "bf", "sidebar"] {
+            assert!(plugin.found_by(search), "{search}");
+        }
+        assert!(!plugin.found_by("zebra"));
     }
 }
-mod experiments;
-pub mod hide_media;

@@ -1,6 +1,10 @@
 //! Builds our settings page out of Discord's own elements.
 use crate::{
-    api::{App, messages, modal},
+    api::{
+        App,
+        messages::{self, Place},
+        modal,
+    },
     engine::find::ui::{self as layout, Ui as Symbols},
     plugins::{PLUGINS, Plugin, hide_media},
     style::{ALIGN_CENTER, ALIGN_FLEX_START, JUSTIFY_CENTER, Pen, Style},
@@ -8,7 +12,7 @@ use crate::{
 use std::{
     cell::{Cell, UnsafeCell},
     ffi::c_void,
-    sync::{Mutex, OnceLock, PoisonError},
+    sync::OnceLock,
 };
 
 #[repr(C)]
@@ -198,6 +202,11 @@ pub fn text_offsets() -> Option<(usize, usize)> {
     Some(SYMBOLS.get()?.style.as_ref()?.text_offsets())
 }
 
+/// Where a style keeps whether, and how, its element is laid out.
+pub fn display_offset() -> Option<usize> {
+    Some(SYMBOLS.get()?.style.as_ref()?.display)
+}
+
 /// The builders of Discord's elements, once they are found.
 pub fn elements() -> Option<&'static Symbols> {
     SYMBOLS.get()
@@ -237,20 +246,6 @@ pub fn full_column() -> Option<Div> {
     }))
 }
 
-/// An element that shows nothing and takes no room.
-pub fn nothing() -> Option<AnyElement> {
-    let symbols = SYMBOLS.get()?;
-    let mut out = AnyElement([0; layout::ANY_ELEMENT]);
-    // SAFETY: turns a live `Div` into an element, on the render thread.
-    unsafe {
-        std::mem::transmute::<usize, AnyFn>(symbols.div_into_any)(
-            (&raw mut out).cast(),
-            &mut element(symbols),
-        );
-    }
-    Some(out)
-}
-
 pub fn push_child(parent: &mut Div, child: &mut AnyElement) {
     if let Some(symbols) = SYMBOLS.get() {
         // SAFETY: moves a live element into a live `Div`.
@@ -274,6 +269,10 @@ pub fn backdrop(
         pen.align_items(ALIGN_CENTER);
         pen.justify_content(JUSTIFY_CENTER);
     });
+    let back = match &symbols.paint {
+        Some(paint) => painted(paint.background, back, paint.scrim),
+        None => back,
+    };
     let back = listen(symbols, back, 1, scrim);
     Some(push(symbols, back, front))
 }
@@ -363,12 +362,11 @@ unsafe extern "C" fn switch_press(
     }
 }
 
-/// Puts `line` under the message row in `row`: Mana's muted text, italic, half a
-/// line below the message's text where it is `spaced`.
+/// Puts `line` at `place` of the message row in `row`: Mana's muted text, italic.
 ///
 /// # Safety
 /// `row` is a live rendered `AnyElement`, on Discord's render thread.
-pub unsafe fn accessory(row: *mut c_void, line: &'static str, spaced: bool) {
+pub unsafe fn accessory(row: *mut c_void, line: &'static str, place: Place) {
     let Some(symbols) = SYMBOLS.get() else {
         return;
     };
@@ -378,12 +376,19 @@ pub unsafe fn accessory(row: *mut c_void, line: &'static str, spaced: bool) {
     let note = styled(style, element(symbols), |pen| {
         // Lines the note up with the message's text.
         pen.padding_left(4.5);
-        if spaced {
-            pen.padding_top(0.5);
+        match place {
+            Place::Below => {}
+            Place::Apart => pen.padding_top(0.5),
+            Place::Within => pen.over_bottom(),
         }
         pen.italic();
     });
+    /// A line of a message's text.
+    const LINE: f32 = 1.375;
     let mut root = column(symbols);
+    if place == Place::Within {
+        root = styled(style, root, |pen| pen.least_height(LINE));
+    }
     unsafe {
         let mut native = Button([0; layout::SCRATCH]);
         std::mem::transmute::<
@@ -410,47 +415,6 @@ unsafe fn push_any(symbols: &Symbols, parent: &mut Div, child: *mut AnyElement) 
             symbols.push,
         )(parent.0.as_mut_ptr().add(symbols.children).cast(), child);
     }
-}
-
-/// HideMedia's keywords in one of Discord's settings rows, with its button.
-fn keywords_row(symbols: &Symbols) -> Option<Div> {
-    let controls = symbols.controls.as_ref()?;
-    let mut button = button("waveycord-keywords-edit", "Edit", &EDIT)?;
-    let mut row = Div([0; layout::DIV]);
-    // SAFETY: Discord's own row builder, which takes all three.
-    unsafe {
-        std::mem::transmute::<
-            usize,
-            unsafe extern "C" fn(
-                *mut Div,
-                *const SharedString,
-                *const SharedString,
-                *mut Button,
-            ) -> *mut Div,
-        >(controls.action_row)(
-            &mut row,
-            &SharedString::new("HideMedia Keywords"),
-            &SharedString::new(keywords_line()),
-            &mut button,
-        );
-    }
-    Some(row)
-}
-
-/// The keywords as text that lives on, leaked once per change.
-fn keywords_line() -> &'static str {
-    static LINE: Mutex<&'static str> = Mutex::new("");
-    let keywords = hide_media::keywords();
-    let line = if keywords.is_empty() {
-        "Automatically hide media in messages containing these words.".to_owned()
-    } else {
-        keywords
-    };
-    let mut shown = LINE.lock().unwrap_or_else(PoisonError::into_inner);
-    if *shown != line {
-        *shown = Box::leak(line.into_boxed_str());
-    }
-    *shown
 }
 
 /// Discord's switch. It only shows a state, so what holds it takes the clicks.
@@ -483,104 +447,204 @@ fn switch(symbols: &Symbols, style: &Style, id: &'static str, on: bool, disabled
     holder
 }
 
-/// A plugin's name and description beside its switch.
-fn plugin_row(symbols: &Symbols, style: &Style, plugin: &Plugin, description: &'static str) -> Div {
-    let words = styled(style, column(symbols), |pen| pen.share());
-    let words = push(symbols, words, text(symbols, plugin.name, description));
-    let toggles = plugin.id == hide_media::PLUGIN.id && hide_media::ready();
+/// A line of Discord's own text, wrapping where it has to: a heading, or muted.
+fn words(symbols: &Symbols, heading: bool, line: &'static str) -> Div {
+    // Text wraps in a column as wide as its parent, which a row does not limit.
+    let mut parent = column(symbols);
+    if let Some(style) = &symbols.style {
+        parent = styled(style, parent, |pen| pen.shrinkable());
+    }
+    let mut out = Div([0; layout::DIV]);
+    let mut native = Button([0; layout::SCRATCH]);
+    let line = SharedString::new(line);
+    // SAFETY: Discord's own builders, into buffers larger than their types.
+    unsafe {
+        if heading {
+            std::mem::transmute::<
+                usize,
+                unsafe extern "C" fn(
+                    *mut Button,
+                    u32,
+                    *const SharedString,
+                    *const c_void,
+                ) -> *mut Button,
+            >(symbols.text_styled)(
+                &mut native,
+                symbols.title,
+                &line,
+                symbols.caller as *const c_void,
+            );
+        } else {
+            std::mem::transmute::<
+                usize,
+                unsafe extern "C" fn(*mut Button, *const SharedString) -> *mut Button,
+            >(symbols.text_muted)(&mut native, &line);
+        }
+        std::mem::transmute::<
+            usize,
+            unsafe extern "C" fn(*mut Div, *mut Div, *mut Button) -> *mut Div,
+        >(symbols.child_text)(&mut out, &mut parent, &mut native);
+    }
+    out
+}
+
+/// `div` painted with one of Discord's colors.
+fn painted(painter: usize, mut div: Div, color: u32) -> Div {
+    let mut out = Div([0; layout::DIV]);
+    // SAFETY: Discord's own builder, which moves the box into a buffer that is
+    // larger than it.
+    unsafe {
+        std::mem::transmute::<usize, unsafe extern "C" fn(*mut Div, *mut Div, u32) -> *mut Div>(
+            painter,
+        )(&mut out, &mut div, color);
+    }
+    out
+}
+
+/// A column that looks like Discord's own cards.
+fn card(symbols: &Symbols, style: &Style) -> Div {
+    let card = styled(style, column(symbols), |pen| {
+        pen.gap(0.5);
+        pen.padding(0.75);
+        pen.rounded(0.5);
+        if symbols.paint.is_some() {
+            pen.outline(true);
+        }
+    });
+    let Some(paint) = &symbols.paint else {
+        return card;
+    };
+    let card = painted(paint.background, card, paint.surface);
+    painted(paint.border, card, paint.outline)
+}
+
+/// A plugin's name and authors beside its switch, over its description.
+fn plugin_card(symbols: &Symbols, style: &Style, plugin: &Plugin, authors: &'static str) -> Div {
+    let hides_media = plugin.name == hide_media::PLUGIN.name;
+    let toggles = hides_media && hide_media::ready();
     let on = plugin.required || toggles && hide_media::enabled();
-    let mut control = switch(symbols, style, plugin.id, on, !toggles);
+    let mut control = switch(symbols, style, plugin.name, on, !toggles);
     if toggles {
         control = listen(symbols, control, 1, &SWITCH_PRESS);
     }
-    let row = styled(style, element(symbols), |pen| {
-        pen.share();
-        pen.gap(0.75);
+    let title = styled(style, column(symbols), |pen| pen.share());
+    let title = push(symbols, title, text(symbols, plugin.name, authors));
+    let mut header = styled(style, element(symbols), |pen| {
+        pen.gap(0.5);
         pen.align_items(ALIGN_FLEX_START);
     });
-    push(symbols, push(symbols, row, words), control)
+    header = push(symbols, header, title);
+    if toggles
+        && modal::ready()
+        && let Some(controls) = &symbols.controls
+        && let Some(mut edit) = button("waveycord-keywords-edit", "Edit", &EDIT)
+    {
+        let mut holder = Div([0; layout::DIV]);
+        let mut parent = styled(style, element(symbols), |pen| pen.no_shrink());
+        // SAFETY: Discord's own builder, which moves both.
+        unsafe {
+            std::mem::transmute::<
+                usize,
+                unsafe extern "C" fn(*mut Div, *mut Div, *mut Button) -> *mut Div,
+            >(controls.child)(&mut holder, &mut parent, &mut edit);
+        }
+        header = push(symbols, header, holder);
+    }
+    header = push(symbols, header, control);
+    let card = styled(style, card(symbols, style), |pen| pen.share());
+    let card = push(symbols, card, header);
+    push(symbols, card, words(symbols, false, plugin.description))
 }
 
-fn descriptions() -> &'static [&'static str] {
-    static DESCRIPTIONS: OnceLock<Vec<&'static str>> = OnceLock::new();
-    DESCRIPTIONS.get_or_init(|| {
+/// Who made each plugin, in the order of [`PLUGINS`].
+fn authors() -> &'static [&'static str] {
+    static AUTHORS: OnceLock<Vec<&'static str>> = OnceLock::new();
+    AUTHORS.get_or_init(|| {
         PLUGINS
             .iter()
-            .map(|plugin| {
-                let status = if plugin.start.is_some() {
-                    ""
-                } else {
-                    " Not available yet."
-                };
-                &*Box::leak(
-                    format!(
-                        "{}{status} By {}.",
-                        plugin.description.trim_end_matches('.').to_owned() + ".",
-                        plugin.author_names()
-                    )
-                    .into_boxed_str(),
-                )
-            })
+            .map(|plugin| &*Box::leak(format!("by {}", plugin.author_names()).into_boxed_str()))
             .collect()
     })
 }
 
-/// How plugins work, HideMedia's keywords and two columns of plugins.
-fn catalog(symbols: &Symbols, style: &Style, mut root: Div) -> Div {
-    root = push(
-        symbols,
-        root,
-        text(
-            symbols,
-            "Plugin Management",
-            "Press a plugin's switch to turn it on or off. Experiments is required, and \
-             dimmed plugins are not available yet.",
-        ),
-    );
-    if hide_media::ready()
-        && modal::ready()
-        && let Some(row) = keywords_row(symbols)
-    {
-        root = push(symbols, root, row);
+/// The plugins that are `required` or not and found by `search`, two to a row.
+fn grid(symbols: &Symbols, style: &Style, required: bool, search: &str) -> Div {
+    let found = PLUGINS
+        .iter()
+        .zip(authors())
+        .filter(|(plugin, _)| plugin.required == required && plugin.found_by(search))
+        .collect::<Vec<_>>();
+    if found.is_empty() {
+        return words(symbols, false, "No plugins meet the search criteria.");
     }
-    root = push(symbols, root, text(symbols, "Plugins", ""));
     let mut grid = styled(style, column(symbols), |pen| pen.gap(1.0));
-    for (plugins, descriptions) in PLUGINS.chunks(2).zip(descriptions().chunks(2)) {
+    for pair in found.chunks(2) {
         let mut row = styled(style, element(symbols), |pen| pen.gap(1.0));
-        for (plugin, description) in plugins.iter().zip(descriptions) {
-            row = push(
-                symbols,
-                row,
-                plugin_row(symbols, style, plugin, description),
-            );
+        for (plugin, authors) in pair {
+            row = push(symbols, row, plugin_card(symbols, style, plugin, authors));
         }
-        if plugins.len() == 1 {
+        if pair.len() == 1 {
             let spacer = styled(style, element(symbols), |pen| pen.share());
             row = push(symbols, row, spacer);
         }
         grid = push(symbols, grid, row);
     }
-    push(symbols, root, grid)
+    grid
 }
 
-// SAFETY: called only with Discord's live AnyElement return slot, on its render thread.
-pub unsafe fn render(out: *mut c_void, native: *mut AnyElement, window: *const c_void) {
+/// Vencord's page: how plugins work, a search, the plugins, then those that are
+/// required.
+fn catalog(
+    symbols: &Symbols,
+    style: &Style,
+    mut root: Div,
+    window: *mut c_void,
+    app: *mut c_void,
+) -> Div {
+    let heading = |root, title| push(symbols, root, words(symbols, true, title));
+    let about = text(
+        symbols,
+        "Plugin Management",
+        "These are Vencord's plugins, rewritten for native Discord. Those with a dimmed \
+         switch are still to come.",
+    );
+    root = push(symbols, root, push(symbols, card(symbols, style), about));
+    let mut search = String::new();
+    // SAFETY: the live window and app of this render.
+    if let Some((mut field, typed)) = unsafe { modal::search(window, app) } {
+        root = heading(root, "Search for a plugin");
+        push_child(&mut root, &mut field);
+        search = typed.trim().to_lowercase();
+    }
+    root = heading(root, "Plugins");
+    root = push(symbols, root, grid(symbols, style, false, &search));
+    if let Some(paint) = &symbols.paint {
+        let line = styled(style, element(symbols), |pen| pen.outline(false));
+        root = push(symbols, root, painted(paint.border, line, paint.outline));
+    }
+    root = heading(root, "Required Plugins");
+    push(symbols, root, grid(symbols, style, true, &search))
+}
+
+/// Draws our page into `out`, with Discord's own page, `native`, below it.
+///
+/// # Safety
+/// All are those of a live render, on its thread.
+pub unsafe fn render(
+    out: *mut c_void,
+    native: *mut AnyElement,
+    window: *mut c_void,
+    app: *mut c_void,
+) {
     PAGE.set(unsafe { messages::current_view(window.cast()) });
-    let symbols = SYMBOLS.get().unwrap();
+    let symbols = SYMBOLS.wait();
     let mut root = column(symbols);
     if let Some(style) = &symbols.style {
         root = styled(style, root, |pen| pen.gap(1.0));
-    }
-    root = push(
-        symbols,
-        root,
-        text(symbols, "Waveycord", "Native Phoenix mod settings"),
-    );
-    if let Some(style) = &symbols.style {
-        root = catalog(symbols, style, root);
+        root = catalog(symbols, style, root, window, app);
     } else {
-        for (plugin, description) in PLUGINS.iter().zip(descriptions()) {
-            root = push(symbols, root, text(symbols, plugin.name, description));
+        for (plugin, authors) in PLUGINS.iter().zip(authors()) {
+            root = push(symbols, root, text(symbols, plugin.name, authors));
         }
     }
     root = push(
@@ -589,7 +653,7 @@ pub unsafe fn render(out: *mut c_void, native: *mut AnyElement, window: *const c
         text(
             symbols,
             "Phoenix developer settings",
-            "Original native controls; server-side permissions remain unchanged.",
+            "Discord's own page, which this one takes the place of.",
         ),
     );
     unsafe {

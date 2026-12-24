@@ -1,6 +1,7 @@
 //! What is inside a message: its text with the emojis in it, and its stickers.
+use super::node::{DRAW, View};
 use crate::engine::{index::Index, one};
-use iced_x86::{FlowControl, Mnemonic, OpKind, Register};
+use iced_x86::{Instruction, Mnemonic, OpKind, Register};
 use std::collections::HashSet;
 
 #[derive(Clone, Copy, Debug)]
@@ -11,13 +12,21 @@ pub struct Emojis {
     pub message: usize,
     /// Each makes an emoji's image of the size it is given.
     pub images: [usize; 2],
+    pub rows: Rows,
 }
 
+/// How a chat row has its text drawn: later, once the row itself is done, by
+/// `renderer`, with settings that hold the row's own way to draw an emoji.
 #[derive(Clone, Copy, Debug)]
-pub struct Stickers {
+pub struct Rows {
+    pub renderer: usize,
+    /// Where the settings keep the row's callback: its data, then its table.
+    pub callback: usize,
+    pub table: usize,
+    /// What the callback runs. Discord calls it later still.
     pub draw: usize,
-    /// Drops the argument that `draw` takes over.
-    pub drop: usize,
+    /// Puts a callback in the settings.
+    pub give: usize,
 }
 
 pub fn emojis(index: &Index) -> Result<Emojis, String> {
@@ -27,6 +36,83 @@ pub fn emojis(index: &Index) -> Result<Emojis, String> {
         body,
         message,
         images: images(index, renderer)?,
+        rows: rows(index, renderer)?,
+    })
+}
+
+fn rows(index: &Index, renderer: usize) -> Result<Rows, String> {
+    /// The entries of a callback's table ahead of what it runs: how to drop
+    /// it, its size, its alignment and how to run it once.
+    const AHEAD: usize = 4 * size_of::<usize>();
+    const SOON: usize = 6;
+    let named = index.naming("discord-desktop-message-row/src/chat/row_body.rs");
+    let row = named
+        .iter()
+        .copied()
+        .max_by_key(|&function| index.function(function).map_or(0, |own| own.len()))
+        .ok_or("the message row not found")?;
+    // It opens an emoji's popout, whose name begins like this.
+    let names = index
+        .text(b"message-emoji:")
+        .into_iter()
+        .flat_map(|at| [at, at - 1]);
+    let popouts = index
+        .referrers(names)
+        .into_iter()
+        .flat_map(|name| super::calling(index, name))
+        .collect::<HashSet<_>>();
+    let draws = named
+        .into_iter()
+        .filter(|&function| {
+            let calls = index.calls(function);
+            function != row && calls.iter().any(|(_, callee)| popouts.contains(callee))
+        })
+        .collect();
+    let draw = one(draws, "how a row draws an emoji")?;
+    let tables = index
+        .slots(draw)
+        .into_iter()
+        .map(|slot| slot - AHEAD)
+        .filter(|&table| index.referrers([table]) == [row])
+        .collect();
+    let table = one(tables, "a row's emoji callback")?;
+
+    let code = index.code(row);
+    let gives = code.iter().enumerate().filter(|(_, one)| {
+        one.is_ip_rel_memory_operand() && one.ip_rel_memory_address() as usize == table
+    });
+    let mut found = gives
+        .filter_map(|(at, _)| {
+            let next = code[at..].iter().take(SOON);
+            next.into_iter().find_map(|one| index.callee(one))
+        })
+        .flat_map(|give| {
+            let code = index.code(give);
+            let stores = code.iter().filter(|one| {
+                one.mnemonic() == Mnemonic::Mov
+                    && one.op0_kind() == OpKind::Memory
+                    && one.op1_kind() == OpKind::Register
+                    && one.memory_base() != Register::RSP
+            });
+            let stores = stores
+                .map(|one| one.memory_displacement64() as usize)
+                .collect::<Vec<_>>();
+            stores
+                .windows(2)
+                .filter(|two| two[1] == two[0] + size_of::<usize>())
+                .map(|two| (give, two[0]))
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    found.sort_unstable();
+    found.dedup();
+    let (give, callback) = one(found, "where the settings keep a callback")?;
+    Ok(Rows {
+        renderer,
+        callback,
+        table,
+        draw,
+        give,
     })
 }
 
@@ -126,38 +212,52 @@ fn images(index: &Index, renderer: usize) -> Result<[usize; 2], String> {
         .map_err(|found| format!("{} functions make an emoji's image", found.len()))
 }
 
-pub fn stickers(index: &Index) -> Result<Stickers, String> {
-    let names = index
-        .text(b"sticker-image-")
+/// The view that draws a message's stickers.
+pub fn stickers(index: &Index) -> Result<View, String> {
+    let (_, id, _) = super::message::serializer(index)?;
+    let word = |at: usize| index.image.word(at);
+    // Other elements are drawn there too, but only a view is boxed with what is
+    // made from the message, whose id that copies.
+    let mut views = index
+        .naming("ui/accessories/stickers.rs")
         .into_iter()
-        .flat_map(|at| [at, at - 1]);
-    let named = index.referrers(names);
-    let mut draws = index.naming("ui/accessories/stickers.rs");
-    draws.retain(|function| named.contains(function));
-    let draw = one(draws, "what draws a sticker")?;
-    let code = index.code(draw);
-    let loaded = |one: &iced_x86::Instruction| {
-        (one.mnemonic() == Mnemonic::Mov
-            && one.op1_kind() == OpKind::Memory
-            && one.memory_base() == Register::RSP)
-            .then(|| one.memory_displacement64())
-    };
-    // What it was passed on the stack lies above all that is its own, and
-    // unwinding ends in dropping it.
-    let passed = code.iter().filter_map(loaded).max();
-    let drop = code
-        .windows(2)
-        .rev()
-        .find(|two| {
-            two[0].op0_register() == Register::RDI
-                && loaded(&two[0]).is_some()
-                && loaded(&two[0]) == passed
-                && matches!(
-                    two[1].flow_control(),
-                    FlowControl::Call | FlowControl::IndirectCall
-                )
+        .flat_map(|draw| index.slots(draw))
+        .map(|slot| slot - DRAW[0])
+        .filter(|methods| word(methods + DRAW[1]).is_some_and(|draw| index.image.is_code(draw)))
+        .flat_map(|methods| {
+            let size = word(methods + size_of::<usize>()).unwrap_or(0);
+            index
+                .referrers([methods])
+                .into_iter()
+                .flat_map(|boxes| index.calls(boxes))
+                .flat_map(|(_, makes)| copied(index, makes, id))
+                .filter(|message| message + size_of::<u64>() <= size)
+                .map(|message| View { methods, message })
+                .collect::<Vec<_>>()
         })
-        .and_then(|two| index.callee(&two[1]))
-        .ok_or("a sticker takes nothing over")?;
-    Ok(Stickers { draw, drop })
+        .collect::<Vec<_>>();
+    views.sort_unstable();
+    views.dedup();
+    one(views, "the view of stickers")
+}
+
+/// Where `function` writes what it has just read from `field` of something.
+fn copied(index: &Index, function: usize, field: usize) -> Vec<usize> {
+    let moves = |one: &Instruction, to: OpKind, from: OpKind| {
+        one.mnemonic() == Mnemonic::Mov
+            && one.op0_kind() == to
+            && one.op1_kind() == from
+            && !matches!(one.memory_base(), Register::RSP | Register::RIP)
+    };
+    index
+        .code(function)
+        .windows(2)
+        .filter(|two| {
+            moves(&two[0], OpKind::Register, OpKind::Memory)
+                && two[0].memory_displacement64() as usize == field
+                && moves(&two[1], OpKind::Memory, OpKind::Register)
+                && two[1].op1_register() == two[0].op0_register()
+        })
+        .map(|two| two[1].memory_displacement64() as usize)
+        .collect()
 }

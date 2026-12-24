@@ -1,0 +1,218 @@
+//! Keeps a crash from happening twice.
+//!
+//! A crash cannot be undone while it happens: Discord's memory may already be
+//! damaged. But what we changed right before it is noted as we go, so at the next
+//! start that part is left off, until either WaveyCord or Discord changes.
+use std::{
+    env, fs, io,
+    os::fd::AsRawFd,
+    path::PathBuf,
+    sync::{
+        OnceLock,
+        atomic::{AtomicU32, AtomicU64, Ordering},
+    },
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+/// A part of WaveyCord that can be left off by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum Part {
+    Page = 1,
+    Modal,
+    Menus,
+    Toolbar,
+    Media,
+    Stickers,
+    Emojis,
+}
+
+const PARTS: [Part; 7] = [
+    Part::Page,
+    Part::Modal,
+    Part::Menus,
+    Part::Toolbar,
+    Part::Media,
+    Part::Stickers,
+    Part::Emojis,
+];
+
+/// How long after we changed something a crash is put down to it.
+const BLAME: u64 = 3000;
+
+/// What is kept in memory that outlives the process.
+#[repr(C)]
+struct Note {
+    process: AtomicU32,
+    part: AtomicU32,
+    at: AtomicU64,
+}
+
+static NOTE: OnceLock<&'static Note> = OnceLock::new();
+static OFF: OnceLock<Vec<Part>> = OnceLock::new();
+
+/// Notes that `part` is changing what Discord does.
+pub fn acting(part: Part) {
+    if let Some(note) = NOTE.get() {
+        note.at.store(now(), Ordering::Relaxed);
+        note.part.store(part as u32, Ordering::Release);
+    }
+}
+
+/// Whether `part` may run, not having crashed this version before.
+pub fn allowed(part: Part) -> bool {
+    !OFF.get().is_some_and(|off| off.contains(&part))
+}
+
+/// Looks at how the last run ended, then starts taking notes for this one.
+pub fn start() {
+    if let Err(error) = begin() {
+        eprintln!("[waveycord] The crash guard is off: {error}");
+    }
+}
+
+fn begin() -> io::Result<()> {
+    let config = match env::var_os("XDG_CONFIG_HOME") {
+        Some(path) => PathBuf::from(path),
+        None => {
+            PathBuf::from(env::var_os("HOME").ok_or_else(|| io::Error::other("HOME is not set"))?)
+                .join(".config")
+        }
+    };
+    let own = config.join("waveycord-mod");
+    fs::create_dir_all(&own)?;
+    let (notes, list) = (own.join("last-change"), own.join("left-off.txt"));
+    let version = version()?;
+    let mut off = fs::read_to_string(&list)
+        .map(|text| read(&text, &version))
+        .unwrap_or_default();
+    // Discord's own crash reporter leaves this.
+    let crash = fs::read(config.join("discordcanary/phoenix/crashes/native-crash.json"));
+    if let (Ok(note), Ok(crash)) = (fs::read(&notes), crash)
+        && let Some(part) = blamed(&note, &crash)
+        && !off.contains(&part)
+    {
+        eprintln!("[waveycord] {part:?} crashed Discord last time, so it stays off.");
+        off.push(part);
+        let lines = off.iter().map(|part| format!("{part:?}\n"));
+        fs::write(&list, format!("{version}\n{}", lines.collect::<String>()))?;
+    }
+    let _ = OFF.set(off);
+
+    let file = fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&notes)?;
+    file.set_len(size_of::<Note>() as u64)?;
+    // SAFETY: a shared mapping of a file of that size, kept for good.
+    let note = unsafe {
+        let mapped = libc::mmap(
+            std::ptr::null_mut(),
+            size_of::<Note>(),
+            libc::PROT_READ | libc::PROT_WRITE,
+            libc::MAP_SHARED,
+            file.as_raw_fd(),
+            0,
+        );
+        if mapped == libc::MAP_FAILED {
+            return Err(io::Error::last_os_error());
+        }
+        &*mapped.cast::<Note>()
+    };
+    note.part.store(0, Ordering::Relaxed);
+    note.process.store(std::process::id(), Ordering::Release);
+    let _ = NOTE.set(note);
+    Ok(())
+}
+
+/// Tells one pairing of WaveyCord and Discord from another.
+fn version() -> io::Result<String> {
+    let discord = env::current_exe()?;
+    let built = option_env!("WAVEYCORD_BUILD").unwrap_or(env!("CARGO_PKG_VERSION"));
+    let size = fs::metadata(&discord)?.len();
+    // The library itself, as it changes with every build of ours.
+    let own = fs::read_to_string("/proc/self/maps")
+        .ok()
+        .and_then(|maps| {
+            let line = maps.lines().find(|line| line.contains("waveycord_mod"))?;
+            let path = &line[line.find('/')?..];
+            fs::metadata(path).ok()?.modified().ok()
+        })
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |time| time.as_secs());
+    Ok(format!("{built} {own} {size}"))
+}
+
+/// The parts in `text` that were left off, if that was for this same `version`.
+fn read(text: &str, version: &str) -> Vec<Part> {
+    let mut lines = text.lines();
+    if lines.next() != Some(version) {
+        return Vec::new();
+    }
+    lines
+        .filter_map(|line| PARTS.into_iter().find(|part| format!("{part:?}") == line))
+        .collect()
+}
+
+/// The part that changed something right before `crash`, if `note` is of the
+/// process that crashed.
+fn blamed(note: &[u8], crash: &[u8]) -> Option<Part> {
+    let crash = serde_json::from_slice::<serde_json::Value>(crash).ok()?;
+    let number = |at: usize| {
+        let bytes = note.get(at..at + 4)?;
+        Some(u32::from_ne_bytes(bytes.try_into().ok()?))
+    };
+    let at = u64::from_ne_bytes(note.get(8..16)?.try_into().ok()?);
+    let crashed = crash["at_ms"].as_u64()?;
+    let same = crash["pid"].as_u64()? == u64::from(number(0)?);
+    let part = number(4)?;
+    (same && (at..=at.saturating_add(BLAME)).contains(&crashed))
+        .then(|| PARTS.into_iter().find(|known| *known as u32 == part))
+        .flatten()
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |time| time.as_millis() as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn note(process: u32, part: u32, at: u64) -> Vec<u8> {
+        [
+            &process.to_ne_bytes()[..],
+            &part.to_ne_bytes(),
+            &at.to_ne_bytes(),
+        ]
+        .concat()
+    }
+
+    #[test]
+    fn only_what_changed_right_before_a_crash_is_blamed() {
+        let crash = br#"{"pid":7,"at_ms":10000,"code":11}"#;
+        let stickers = Part::Stickers as u32;
+        assert_eq!(
+            blamed(&note(7, stickers, 9900), crash),
+            Some(Part::Stickers)
+        );
+        // Long before, after, by another process, and by nothing of ours.
+        assert_eq!(blamed(&note(7, stickers, 5000), crash), None);
+        assert_eq!(blamed(&note(7, stickers, 10001), crash), None);
+        assert_eq!(blamed(&note(8, stickers, 9900), crash), None);
+        assert_eq!(blamed(&note(7, 0, 9900), crash), None);
+        assert_eq!(blamed(b"", crash), None);
+        assert_eq!(blamed(&note(7, stickers, 9900), b"{"), None);
+    }
+
+    #[test]
+    fn what_was_left_off_is_tried_again_with_another_version() {
+        let text = "1 2 3\nStickers\nEmojis\nNonsense\n";
+        assert_eq!(read(text, "1 2 3"), [Part::Stickers, Part::Emojis]);
+        assert!(read(text, "1 2 4").is_empty());
+    }
+}

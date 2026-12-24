@@ -1,11 +1,11 @@
 //! A native take on Vencord's HideMedia (GPL-3.0-or-later): hides the
 //! attachments, embeds, stickers and emojis of chosen messages, and of messages
 //! that contain a keyword.
-use super::{Author, Plugin, Status, WAVY};
+use super::Plugin;
 use crate::api::{
     self, App,
     menus::{self, Item, Menu, Target},
-    messages::{self, Accessory, Button, Look, Message},
+    messages::{self, Accessory, Button, Look, Message, Place},
     modal::{self, Prompt},
     parts::{self, Part},
     views::{self, Draw, View},
@@ -23,19 +23,10 @@ use std::{
 };
 
 pub const PLUGIN: Plugin = Plugin {
-    id: "hide-media",
     name: "HideMedia",
     description: "Hide attachments, embeds, stickers and emojis for individual messages via hover button",
-    authors: &[
-        Author { name: "Ven", id: 0 },
-        Author {
-            name: "c0nnorgg",
-            id: 0,
-        },
-        WAVY,
-    ],
+    authors: &["V", "c0nnorgg"],
     required: false,
-    status: Status::NativeAdapter,
     start: Some(start),
 };
 
@@ -99,15 +90,25 @@ fn start() -> Result<(), String> {
             with_media(message, |media| media.attachments) == Some(false),
         )
     });
-    messages::strip_stickers_and_components(|message| hidden(message.id));
-    parts::hide(Part::Stickers, hidden);
+    messages::strip_components(|message| hidden(message.id));
+    // Kept, as loading a sticker again takes a moment.
+    views::patch(View::Stickers, |message| {
+        if hidden(message) {
+            Draw::Unseen
+        } else {
+            Draw::Keep
+        }
+    });
+    parts::hide(Part::Line, |message| {
+        hidden(message) && with_media(message, |media| media.has_text) == Some(false)
+    });
     parts::hide(Part::Emojis, hidden);
     messages::add_accessory(|message| {
         let alone =
             with_media(message.id, |media| !media.attachments && !media.embeds) == Some(true);
         (alone && hidden(message.id)).then(|| Accessory {
             text: NOTE,
-            spaced: with_media(message.id, |media| media.has_text) == Some(true),
+            place: place(message),
         })
     });
     messages::add_button(Button {
@@ -133,6 +134,20 @@ fn start() -> Result<(), String> {
     });
     READY.store(true, Ordering::Release);
     Ok(())
+}
+
+/// Where the note goes on a hidden message that has only stickers, emojis or
+/// components besides its text.
+fn place(message: &Message) -> Place {
+    if with_media(message.id, |media| media.has_text) == Some(true) {
+        return Place::Apart;
+    }
+    // These show below the text, where the note would cover them.
+    let more = ["reactions", "poll", "thread"].iter().any(|&name| {
+        let shown = &message.json[name];
+        !shown.is_null() && shown.as_array().is_none_or(|list| !list.is_empty())
+    });
+    if more { Place::Below } else { Place::Within }
 }
 
 /// How a view of `message`'s media draws, with the note where it is `noted`.

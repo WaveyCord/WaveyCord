@@ -12,10 +12,13 @@ fn run() -> io::Result<()> {
     let mut args = env::args_os().skip(1);
     match args.next().as_deref().and_then(|arg| arg.to_str()) {
         Some("plugins") => {
-            for plugin in plugins::PLUGINS {
-                println!("{} [{}]\n  {}", plugin.name, plugin.id, plugin.description);
-                println!("  Status: {:?}", plugin.status);
-                println!("  Authors: {}", plugin.author_names());
+            for plugin in plugins::PLUGINS.iter() {
+                let state = match plugin.start {
+                    Some(_) => "works",
+                    None => "still to come",
+                };
+                println!("{} ({state}), by {}", plugin.name, plugin.author_names());
+                println!("  {}", plugin.description);
             }
             Ok(())
         }

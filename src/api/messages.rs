@@ -5,7 +5,10 @@ use crate::engine::{
     find::message::{COMMAND_MESSAGE, COUNTED, Messages},
     hook,
 };
-use crate::ui::{self, SharedString};
+use crate::{
+    guard,
+    ui::{self, SharedString},
+};
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
@@ -93,13 +96,24 @@ pub struct Button {
 /// A line of muted text below a message.
 pub struct Accessory {
     pub text: &'static str,
-    /// Whether it stands off from the text above it.
-    pub spaced: bool,
+    pub place: Place,
+}
+
+/// Where a line of an [`Accessory`] goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// Right below the message.
+    Below,
+    /// Half a line below the message.
+    Apart,
+    /// On the message's last line, which is empty: Discord keeps a message that
+    /// shows nothing one line tall.
+    Within,
 }
 
 /// Gives the text below a message, if any.
 pub type Accessories = fn(&Message) -> Option<Accessory>;
-/// Whether a message goes without its stickers and components.
+/// Whether a message goes without its components.
 pub type Strip = fn(&Message) -> bool;
 
 static BUTTONS: RwLock<Vec<Button>> = RwLock::new(Vec::new());
@@ -122,7 +136,7 @@ pub fn add_accessory(accessory: Accessories) {
     add(&ACCESSORIES, accessory);
 }
 
-pub fn strip_stickers_and_components(strip: Strip) {
+pub fn strip_components(strip: Strip) {
     add(&STRIPS, strip);
 }
 
@@ -134,6 +148,11 @@ pub fn get(id: u64) -> Option<Rc<Message>> {
 /// The view that lately drew the message `id`.
 pub(super) fn view(id: u64) -> Option<ViewId> {
     SEEN.with_borrow(|seen| seen.get(&id)?.view)
+}
+
+/// The message whose row is being built.
+pub(super) fn building() -> Option<u64> {
+    ROW_OF.get()
 }
 
 static FOUND: OnceLock<Messages> = OnceLock::new();
@@ -158,6 +177,8 @@ struct Seen {
 
 thread_local! {
     static SEEN: RefCell<HashMap<u64, Seen>> = RefCell::default();
+    /// The message whose row is being built.
+    static ROW_OF: Cell<Option<u64>> = const { Cell::new(None) };
     /// The press of the button being built.
     static BUILDING: Cell<Option<u64>> = const { Cell::new(None) };
     /// What each press stands for: a message and a button's id.
@@ -209,15 +230,17 @@ unsafe extern "C" fn row_detour(
 ) -> *mut c_void {
     let read = std::panic::catch_unwind(|| unsafe { read_row(row, window as *const u8) });
     let read = read.ok().flatten();
-    // The row draws no stickers or components while their vectors are empty.
-    // Nothing is dropped, and the lengths go back right after.
+    // The row draws no components while their vector is empty. Nothing is
+    // dropped, and the length goes back right after.
     let saved = read
         .iter()
         .filter(|(message, _)| list(&STRIPS).iter().any(|strip| strip(message)))
-        .flat_map(|(_, lengths)| *lengths)
+        .map(|(_, length)| *length)
         .map(|length| (length, unsafe { length.replace(0) }))
         .collect::<Vec<_>>();
+    let outer = ROW_OF.replace(read.as_ref().map(|(message, _)| message.id));
     let result = unsafe { ROW.wait()(out, row, a2, a3, a4, a5, a6, a7, window, a9, a10, f0) };
+    ROW_OF.set(outer);
     for (length, saved) in saved {
         unsafe { length.write(saved) };
     }
@@ -226,15 +249,14 @@ unsafe extern "C" fn row_detour(
             .iter()
             .filter_map(|accessory| accessory(&message))
         {
-            unsafe { ui::accessory(out, accessory.text, accessory.spaced) };
+            unsafe { ui::accessory(out, accessory.text, accessory.place) };
         }
     }
     result
 }
 
-/// The message `row` is about to draw, and the lengths of its stickers and
-/// components.
-unsafe fn read_row(row: *const u8, window: *const u8) -> Option<(Rc<Message>, [*mut usize; 2])> {
+/// The message `row` is about to draw, and the length of its components.
+unsafe fn read_row(row: *const u8, window: *const u8) -> Option<(Rc<Message>, *mut usize)> {
     let found = FOUND.get()?;
     let shared = unsafe { row.add(found.shared).cast::<*mut u8>().read_unaligned() };
     if shared.is_null() {
@@ -265,7 +287,7 @@ unsafe fn read_row(row: *const u8, window: *const u8) -> Option<(Rc<Message>, [*
                 .map(|json| Rc::new(Message { id, json }));
             entry.version = version;
         }
-        Some((entry.message.clone()?, [lengths[2], lengths[3]]))
+        Some((entry.message.clone()?, lengths[3]))
     })
 }
 
@@ -352,7 +374,9 @@ unsafe extern "C" fn react_detour(node: Node, shown: usize, cx: Context) -> Node
         let look = (button.look)(message.as_ref()?)?;
         Some((button, super::icon(look.icon)?, look.label))
     });
+    let buttons = buttons.filter(|_| guard::allowed(guard::Part::Toolbar));
     for (button, icon, label) in buttons {
+        guard::acting(guard::Part::Toolbar);
         let mut label = SharedString::new(label);
         BUILDING.set(Some(press(id, button.id)));
         // SAFETY: Discord's own builder with its buttons' argument shapes,

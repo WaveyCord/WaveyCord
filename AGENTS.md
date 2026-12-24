@@ -16,3 +16,4 @@
 
 - Plugins use `src/api` and never hook Discord themselves. When a plugin needs a
   new hook, add it to an API that others can use too.
+- Never guess a patch, always read the phoenix binary and use accurate patches, so they work.

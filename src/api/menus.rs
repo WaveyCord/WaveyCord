@@ -8,6 +8,7 @@ use crate::{
         },
         hook,
     },
+    guard,
     ui::{Handler, SharedString},
 };
 use std::{
@@ -216,9 +217,10 @@ unsafe fn add(makers: &Makers, items: *mut Items, target: Target) {
         .filter(|(menu, _)| *menu == target.menu)
         .flat_map(|(_, patch)| patch(target))
         .collect::<Vec<_>>();
-    if items.is_null() || added.is_empty() {
+    if items.is_null() || added.is_empty() || !guard::allowed(guard::Part::Menus) {
         return;
     }
+    guard::acting(guard::Part::Menus);
     let mut separator = Scratch::new();
     separator.put(0, SEPARATOR);
     unsafe {

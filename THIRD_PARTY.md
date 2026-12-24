@@ -18,12 +18,11 @@ contributors. The original EUPL terms are reproduced in `LICENSES/EUPL-1.2.txt`.
 Waveycord as a combined work is distributed under GPL-3.0-only, retaining the
 repository's license and using the EUPL-1.2 compatibility clause for GPLv3.
 No Sunbird plugins, network proxy, or account staff-flag impersonation are enabled
-by Waveycord. `src/api/http` keeps copies of a few of Discord's own API requests,
-including their headers and the account's token, in memory only, to send requests as that
-account.
+by Waveycord. `src/api/http` sends requests with Discord's own request function, as the
+signed-in account. It keeps no copy of Discord's requests or of the account's token.
 
-The HideMedia catalogue entry takes its name, description and author credits
-(Ven and c0nnorgg) from the HideMedia plugin of
-[Vencord](https://github.com/Vendicated/Vencord), Copyright (c) Vendicated and
-contributors, GPL-3.0-or-later. Its behaviour is reimplemented natively. The layout
-of the plugin page is modelled on Vencord's Plugins page.
+The plugin list in `src/plugins` takes the names, descriptions and author credits of
+its plugins from [Vencord](https://github.com/Vendicated/Vencord), Copyright (c)
+Vendicated and contributors, GPL-3.0-or-later. None of their code is included:
+HideMedia and CoreUtils (Experiments in Vencord) are written natively, and the others are not written yet.
+The layout of the plugin page is modelled on Vencord's Plugins page.

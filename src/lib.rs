@@ -1,6 +1,7 @@
 pub mod api;
 pub mod elf;
 pub mod engine;
+mod guard;
 pub mod host;
 mod native;
 mod patches;

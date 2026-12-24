@@ -37,13 +37,17 @@ off to that instance rather than loading the mod.
 
 ## Plugins and developer settings
 
-The native **Waveycord** page is made only of Discord's own Mana components: a
-settings row for HideMedia's keywords, and two columns of plugins, each a text
-block beside a switch. Experiments is locked on, HideMedia can be toggled, and
-the others show Discord's disabled switch. Search and filtering are not
-implemented. Components that cannot be located on a build are left out.
+The native **Waveycord** page follows Vencord's: how plugins work, a search, a card
+for each plugin, then the required ones. Everything on it is Discord's own. Discord
+has no ready-made card, so ours are its plain box with its own background, border
+and theme colors. Vencord's type and tag filters are not there yet. Components that
+cannot be located on a build are left out.
 
-**Experiments** is the required working plugin. It exposes all locally gated
+The list has every Vencord plugin that makes sense in the native client, with its
+original authors and WaveyCord. Only CoreUtils and HideMedia work so far; the
+others are definitions in `src/plugins/planned.rs` with a dimmed switch.
+
+**CoreUtils** (Experiments in Vencord) is the required working plugin. It exposes all locally gated
 settings pages, including Experiments, Build Overrides, and Developer Options.
 Waveycord shares the Phoenix Dev page slot, retaining its original native
 controls below the plugin catalog.
@@ -56,13 +60,9 @@ not change account flags or experiment assignments.
 to hide its attachments, embeds, stickers and components, and **Show Media** to
 bring them back. Both are in the message's context menu too. Messages that
 contain one of your keywords, in their text, file names, embeds or stickers, are
-hidden on their own; that part is Waveycord's. **Edit** on the Waveycord page
+hidden on their own; that part is Waveycord's. **Edit** on its card
 opens the keywords in Discord's own modal. Keywords match whole words; `cat*` also
 matches longer ones. Choices are kept in `~/.config/waveycord-mod/hide-media`.
-
-Quick Reply, Better Folders, Copy Message Link, and Theme Manager remain
-unavailable placeholders. Author ids are unlinked placeholders and are
-not shown.
 
 ## Plugin APIs
 
@@ -74,9 +74,9 @@ Plugins change Discord through `src/api`, on x86-64 Linux. A plugin calls
 | `api::views` | Patches how a GPUI view draws, wherever it was made |
 | `api::menus` | Adds items to the message, channel and group DM context menus |
 | `api::messages` | Adds toolbar buttons to messages, and text below them |
-| `api::parts` | Hides the emojis or stickers of a message |
+| `api::parts` | Hides the emojis of a message |
 | `api::modal` | Asks for text in Discord's own modal |
-| `api::http` | Sends REST requests through Discord's own client, reads the `X-Super-Properties` that client made, and passes, changes or blocks its requests |
+| `api::http` | Sends REST requests with Discord's own request function, reads the `X-Super-Properties` that client made, and passes, changes or blocks its requests |
 | `api::flux` | Drops or changes gateway events before notifications and other listeners hear of them, and dispatches events to the client |
 
 `HTTPUtils` and Flux belong to the old JavaScript client, so `http` and `flux` use
@@ -85,9 +85,10 @@ as the signed-in account; its token stays in memory, is never logged, and is
 never shown to plugins. Stores read an event before `flux::intercept` can drop it.
 
 All function discovery, hooking, and HTTP request handling are Waveycord's own
-(`src/engine`). A request of ours is a copy of one Discord really sent, with
-another method, URL and body. So `http::send` fails until Discord is connected
-and has sent a request of that kind, with or without a JSON body.
+(`src/engine`). `http::send` calls the function Discord's own API client makes its
+requests with, so Discord adds the headers, waits out rate limits and asks for a
+captcha when one is due. Any status counts as an answer; an error means there was
+none. It fails until Discord is connected.
 
 `src/plugins/hide_media.rs` uses the first five. User, server and folder menus are not
 supported yet. A new kind of view needs its method table located in

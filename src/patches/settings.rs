@@ -2,7 +2,7 @@
 //! one of them.
 use crate::{
     engine::{find, hook, image::Image, index::Index},
-    ui,
+    guard, ui,
 };
 use std::{
     ffi::c_void,
@@ -74,7 +74,7 @@ unsafe extern "C" fn name_detour(out: *mut ui::SharedString, page: u8) -> *mut u
 
 /// Whether `state`, that of the settings being drawn, has our page open.
 unsafe fn ours(state: usize) -> bool {
-    if state == 0 || !ACTIVE.load(Ordering::Acquire) {
+    if state == 0 || !ACTIVE.load(Ordering::Acquire) || !guard::allowed(guard::Part::Page) {
         return false;
     }
     let open = std::ptr::with_exposed_provenance::<u8>(state + OPEN.load(Ordering::Acquire));
@@ -93,8 +93,16 @@ unsafe extern "C" fn draw_detour(
         }
         let mut native = ui::AnyElement::empty();
         DRAW.wait()((&raw mut native).cast(), span, args);
-        let window = std::ptr::with_exposed_provenance((*args)[3]);
-        ui::render(out, &raw mut native, window);
+        let window = std::ptr::with_exposed_provenance_mut((*args)[3]);
+        // The context opens with the app.
+        let context = std::ptr::with_exposed_provenance::<*mut c_void>((*args)[4]);
+        let app = if context.is_null() {
+            std::ptr::null_mut()
+        } else {
+            context.read()
+        };
+        guard::acting(guard::Part::Page);
+        ui::render(out, &raw mut native, window, app);
         out
     }
 }

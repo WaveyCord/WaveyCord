@@ -8,6 +8,7 @@ use crate::engine::{
     find::modal::{Escape as Stack, Field, Modals},
     hook,
 };
+use crate::guard;
 use crate::ui::{self, AnyElement, Button, Div, Handler, PressVtable, SharedString};
 use std::{
     cell::{Cell, RefCell},
@@ -81,6 +82,8 @@ thread_local! {
     static FILL: Cell<bool> = const { Cell::new(false) };
     /// The dialog's field, made once and kept.
     static FIELD: Cell<Option<Entity>> = const { Cell::new(None) };
+    /// The search on our page, likewise.
+    static SEARCH: Cell<Option<Entity>> = const { Cell::new(None) };
     /// The view of User Settings.
     static VIEW: Cell<Option<ViewId>> = const { Cell::new(None) };
     /// Whether the press being dispatched was on the dialog itself.
@@ -106,7 +109,7 @@ impl Scratch {
 }
 
 pub fn ready() -> bool {
-    LAYER.get().is_some()
+    LAYER.get().is_some() && guard::allowed(guard::Part::Modal)
 }
 
 pub(super) fn install(found: Modals) -> Result<(), String> {
@@ -157,6 +160,7 @@ unsafe extern "C" fn layer_detour(
             let app = cx.read();
             let dialog = OPEN.with_borrow(|prompt| dialog(symbols, prompt.as_ref()?, window, app));
             if let Some(dialog) = dialog {
+                guard::acting(guard::Part::Modal);
                 ui::cover(out, dialog);
                 on_escape(symbols, window, app);
             }
@@ -209,36 +213,70 @@ unsafe fn input(
     app: *mut c_void,
 ) -> Option<AnyElement> {
     let found = &symbols.found.field;
-    if window.is_null() || app.is_null() {
-        return None;
-    }
-    // SAFETY: on the render thread with the live window and app. The entity
-    // is kept for good, so it stays in the app's map.
     unsafe {
-        let field = FIELD.get().unwrap_or_else(|| {
-            let new: unsafe extern "C" fn(*mut Entity, *mut c_void, *mut c_void) -> *mut Entity =
-                std::mem::transmute(found.new);
-            let mut field = Entity {
-                id: (0, 0),
-                rest: [0; 3],
-            };
-            new(&mut field, app, window);
-            FIELD.set(Some(field));
-            field
-        });
+        let field = field(found, &FIELD, window, app)?;
         if FILL.replace(false) {
             fill(found, &field, &prompt.value, app);
         }
-        let mut input = Scratch::new();
+        Some(show(found, &field))
+    }
+}
+
+/// The search field on our page, and what is typed in it.
+///
+/// # Safety
+/// `window` and `app` are null or live, on the render thread.
+pub unsafe fn search(window: *mut c_void, app: *mut c_void) -> Option<(AnyElement, String)> {
+    let found = &SYMBOLS.get()?.found.field;
+    unsafe {
+        let field = field(found, &SEARCH, window, app)?;
+        let typed = text(found, field, app)?;
+        Some((show(found, &field), typed))
+    }
+}
+
+/// The field kept in `slot`, made the first time. It is kept for good, so it stays
+/// in the app's map.
+unsafe fn field(
+    found: &Field,
+    slot: &'static std::thread::LocalKey<Cell<Option<Entity>>>,
+    window: *mut c_void,
+    app: *mut c_void,
+) -> Option<Entity> {
+    if window.is_null() || app.is_null() {
+        return None;
+    }
+    if let Some(field) = slot.get() {
+        return Some(field);
+    }
+    let mut field = Entity {
+        id: (0, 0),
+        rest: [0; 3],
+    };
+    // SAFETY: on the render thread with the live window and app.
+    unsafe {
+        let new: unsafe extern "C" fn(*mut Entity, *mut c_void, *mut c_void) -> *mut Entity =
+            std::mem::transmute(found.new);
+        new(&mut field, app, window);
+    }
+    slot.set(Some(field));
+    Some(field)
+}
+
+/// `field` as an element.
+unsafe fn show(found: &Field, field: &Entity) -> AnyElement {
+    let mut input = Scratch::new();
+    let mut element = AnyElement::empty();
+    // SAFETY: Discord's own builders, into buffers larger than their types.
+    unsafe {
         let new: unsafe extern "C" fn(*mut Scratch, *const Entity) -> *mut Scratch =
             std::mem::transmute(found.input);
-        new(&mut input, &field);
+        new(&mut input, field);
         let into_any: unsafe extern "C" fn(*mut AnyElement, *mut Scratch) -> *mut AnyElement =
             std::mem::transmute(found.into_any);
-        let mut element = AnyElement::empty();
         into_any(&mut element, &mut input);
-        Some(element)
     }
+    element
 }
 
 /// What [`set_value`] gives the field.
@@ -307,8 +345,7 @@ unsafe extern "C" fn set_value(
 }
 
 /// The field's text, from a listener's live `app`.
-unsafe fn text(fields: &Field, app: *mut c_void) -> Option<String> {
-    let field = FIELD.get()?;
+unsafe fn text(fields: &Field, field: Entity, app: *mut c_void) -> Option<String> {
     if app.is_null() {
         return None;
     }
@@ -395,7 +432,7 @@ unsafe extern "C" fn save(
 ) {
     let Some(text) = SYMBOLS
         .get()
-        .and_then(|symbols| unsafe { text(&symbols.found.field, app) })
+        .and_then(|symbols| unsafe { text(&symbols.found.field, FIELD.get()?, app) })
     else {
         return;
     };

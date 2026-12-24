@@ -12,6 +12,7 @@ use std::collections::HashMap;
 pub struct Style {
     /// Offsets of the two pointers from a `Div` to its style.
     pub path: [usize; 2],
+    pub display: usize,
     pub gap: usize,
     pub padding: usize,
     pub size: usize,
@@ -25,6 +26,10 @@ pub struct Style {
     pub text_color: usize,
     pub position: usize,
     pub inset: usize,
+    pub border_widths: usize,
+    pub corner_radii: usize,
+    pub background: usize,
+    pub border_color: usize,
 }
 
 /// A field's offset and size, by name.
@@ -50,6 +55,10 @@ pub fn find(index: &Index, flex: usize, flex_col: usize) -> Result<Style, String
     let own = printed("StyleRefinement", "flex_direction")?;
     let texts = printed("TextStyleRefinement", "font_style")?;
     let (text, _) = *own.get("text").ok_or("the style has no text")?;
+    let placed = |name: &str| {
+        let field = own.get(name).map(|&(at, _)| at);
+        field.ok_or_else(|| format!("the style has no {name}"))
+    };
     let own = |name: &str, size: usize| sized(&own, name, size);
     let text = |name: &str, size: usize| sized(&texts, name, size).map(|at| text + at);
     let path = path(index, flex, own("display", 1)?)?;
@@ -58,6 +67,7 @@ pub fn find(index: &Index, flex: usize, flex_col: usize) -> Result<Style, String
     }
     Ok(Style {
         path,
+        display: own("display", 1)?,
         gap: own("gap", 16)?,
         padding: own("padding", 32)?,
         size: own("size", 16)?,
@@ -71,6 +81,10 @@ pub fn find(index: &Index, flex: usize, flex_col: usize) -> Result<Style, String
         text_color: text("color", 20)?,
         position: own("position", 1)?,
         inset: own("inset", 32)?,
+        border_widths: own("border_widths", 32)?,
+        corner_radii: own("corner_radii", 32)?,
+        background: placed("background")?,
+        border_color: placed("border_color")?,
     })
 }
 
