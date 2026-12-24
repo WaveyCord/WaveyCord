@@ -15,9 +15,7 @@ fn run() -> io::Result<()> {
             for plugin in plugins::PLUGINS {
                 println!("{} [{}]\n  {}", plugin.name, plugin.id, plugin.description);
                 println!("  Status: {:?}", plugin.status);
-                for author in plugin.authors {
-                    println!("  Author: {} ({}n)", author.name, author.id);
-                }
+                println!("  Authors: {}", plugin.author_names());
             }
             Ok(())
         }

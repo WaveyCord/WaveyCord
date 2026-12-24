@@ -1,8 +1,10 @@
+pub mod api;
 pub mod elf;
 pub mod host;
 mod native;
 mod patches;
 pub mod plugins;
+mod style;
 mod ui;
 
 #[used]

@@ -14,6 +14,16 @@ pub struct Plugin {
     pub start: Option<fn() -> Result<(), String>>,
 }
 
+impl Plugin {
+    pub fn author_names(&self) -> String {
+        self.authors
+            .iter()
+            .map(|author| author.name)
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Author {
     pub name: &'static str,
@@ -27,6 +37,7 @@ pub const WAVEYCORD: Author = Author {
 
 pub const PLUGINS: &[Plugin] = &[
     experiments::PLUGIN,
+    hide_media::PLUGIN,
     Plugin {
         id: "quick-reply",
         name: "Quick Reply",
@@ -70,18 +81,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn catalog_has_unique_ids_and_only_experiments_has_an_adapter() {
+    fn authors_display_names_only_and_keep_ids_in_metadata() {
+        assert_eq!(PLUGINS[0].author_names(), "Waveycord");
+        assert_eq!(PLUGINS[0].authors[0].id, 0);
+    }
+
+    #[test]
+    fn catalog_has_unique_ids_and_only_working_plugins_have_adapters() {
         for (index, plugin) in PLUGINS.iter().enumerate() {
             assert!(!plugin.id.is_empty());
             assert!(!plugin.name.is_empty());
             assert!(!plugin.description.is_empty());
             assert!(!plugin.authors.is_empty());
-            assert!(
-                plugin
-                    .authors
-                    .iter()
-                    .all(|author| author.name == "Waveycord" && author.id == 0)
-            );
+            assert!(plugin.authors.iter().all(|author| author.id == 0));
             assert_eq!(
                 plugin.start.is_some(),
                 plugin.status == Status::NativeAdapter
@@ -91,11 +103,14 @@ mod tests {
         }
         assert_eq!(PLUGINS[0].id, "experiments");
         assert_eq!(PLUGINS[0].status, Status::NativeAdapter);
+        assert_eq!(PLUGINS[1].id, "hide-media");
+        assert_eq!(PLUGINS[1].status, Status::NativeAdapter);
         assert!(
-            PLUGINS[1..]
+            PLUGINS[2..]
                 .iter()
                 .all(|plugin| plugin.status == Status::Planned)
         );
     }
 }
 mod experiments;
+pub mod hide_media;

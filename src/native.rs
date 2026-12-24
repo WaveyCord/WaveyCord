@@ -27,14 +27,14 @@ pub extern "C" fn initialize() {
         match std::panic::catch_unwind(start) {
             Ok(Ok(())) => eprintln!("[waveycord] {} ready.", plugin.name),
             Ok(Err(error)) => {
-                prepared = false;
+                prepared &= !plugin.required;
                 eprintln!(
                     "[waveycord] {} unavailable on this build: {error}",
                     plugin.name
                 );
             }
             Err(_) => {
-                prepared = false;
+                prepared &= !plugin.required;
                 eprintln!("[waveycord] {} disabled: discovery panicked.", plugin.name);
             }
         }

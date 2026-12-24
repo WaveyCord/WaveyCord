@@ -7,7 +7,10 @@ Waveycord uses the `phoenix-hook` and `phoenix-sigs` crates from
 The native GPUI ABI bindings in `src/ui.rs`, and the settings render hook
 signatures in `src/patches/settings.rs`, are adapted from that project's
 `crates/runtime-desktop/src/gpui.rs` and `settings.rs`, and the corresponding
-locator modules. Adapted code was modified for Waveycord on December 24, 2026.
+locator modules. The message row, toolbar, context menu, modal and press listener bindings in
+`src/api` and `src/ui.rs` are adapted from
+its `accessories.rs`, `context_menu.rs`, `message.rs`, `message_toolbar.rs`, `modal.rs` and
+`redraw.rs`. Adapted code was modified for Waveycord on December 24, 2026.
 
 Copyright remains with the respective Sunbird contributors. The original EUPL
 terms are reproduced in `LICENSES/EUPL-1.2.txt`. Waveycord as a combined work is
@@ -16,3 +19,9 @@ EUPL-1.2 compatibility clause for GPLv3. The dependencies retain their own
 licenses; their sources are available at the pinned revisions through Cargo.
 No Sunbird plugins, network proxy, credential handling, or account staff-flag
 impersonation are enabled by Waveycord.
+
+The HideMedia catalogue entry takes its name, description and author credits
+(Ven and c0nnorgg) from the HideMedia plugin of
+[Vencord](https://github.com/Vendicated/Vencord), Copyright (c) Vendicated and
+contributors, GPL-3.0-or-later. Its behaviour is reimplemented natively. The layout
+of the plugin page is modelled on Vencord's Plugins page.

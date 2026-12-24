@@ -248,7 +248,7 @@ unsafe extern "C" fn render_detour(
                 window,
                 context,
             );
-            ui::render(out, &raw mut native);
+            ui::render(out, &raw mut native, window);
         }
         return out;
     }
@@ -264,7 +264,8 @@ unsafe extern "C" fn packed_detour(
         let mut native = ui::AnyElement([0; phoenix_sigs::layout::ANY_ELEMENT]);
         unsafe {
             PACKED.get().unwrap()((&raw mut native).cast(), span, args);
-            ui::render(out, &raw mut native);
+            // Packed in the direct render's order: state, data, vtable, window, context.
+            ui::render(out, &raw mut native, (*args)[3] as *const c_void);
         }
         return out;
     }

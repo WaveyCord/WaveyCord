@@ -35,10 +35,11 @@ off to that instance rather than loading the mod.
 
 ## Plugins and developer settings
 
-The native **Waveycord** page uses Vencord-inspired plugin definitions and
-status cards: name, description, authors, required state, and availability.
-It inherits Phoenix's native typography and theme rather than shipping web
-CSS or fake switches.
+The native **Waveycord** page is made only of Discord's own Mana components: a
+settings row for HideMedia's keywords, and two columns of plugins, each a text
+block beside a switch. Experiments is locked on, HideMedia can be toggled, and
+the others show Discord's disabled switch. Search and filtering are not
+implemented. Components that cannot be located on a build are left out.
 
 **Experiments** is the required working plugin. It exposes all locally gated
 settings pages, including Experiments, Build Overrides, and Developer Options.
@@ -49,9 +50,33 @@ This changes local settings visibility only. It does **not** grant staff
 membership, server permissions, paid access, or server-side features, and does
 not change account flags or experiment assignments.
 
+**HideMedia** follows Vencord's plugin: hover a message and press **Hide Media**
+to hide its attachments, embeds, stickers and components, and **Show Media** to
+bring them back. Both are in the message's context menu too. Messages that
+contain one of your keywords, in their text, file names, embeds or stickers, are
+hidden on their own; that part is Waveycord's. **Edit** on the Waveycord page
+opens the keywords in Discord's own modal. Keywords match whole words; `cat*` also
+matches longer ones. Choices are kept in `~/.config/waveycord-mod/hide-media`.
+
 Quick Reply, Better Folders, Copy Message Link, and Theme Manager remain
-explicitly unavailable placeholders. No pretend toggles are provided.
-The Waveycord author id is `0` (`0n` in Vencord notation), an unlinked placeholder.
+unavailable placeholders. Author ids are unlinked placeholders and are
+not shown.
+
+## Plugin APIs
+
+Plugins change Discord through `src/api`, on x86-64 Linux. A plugin calls
+`api::install()` when it starts, then registers what it needs:
+
+| API | What it does |
+| --- | --- |
+| `api::views` | Patches how a GPUI view draws, wherever it was made |
+| `api::menus` | Adds items to the message, channel and group DM context menus |
+| `api::messages` | Adds toolbar buttons to messages, and text below them |
+| `api::modal` | Asks for text in Discord's own modal |
+
+`src/plugins/hide_media.rs` uses all four. User, server and folder menus are not
+supported yet. A new kind of view needs its method table located in
+`src/api/views.rs`.
 
 ## Libraries already in Discord
 
