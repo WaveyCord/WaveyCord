@@ -4,8 +4,13 @@
 //! - [`menus`] adds items to Discord's own context menus.
 //! - [`messages`] adds buttons to the toolbar over a message, and text below it.
 //! - [`modal`] asks for text in Discord's own modal.
+//! - [`http`] sends REST requests through Discord's own client, and intercepts
+//!   the client's.
+//! - [`flux`] intercepts and dispatches gateway events.
 //!
 //! A plugin calls [`install`] first, then registers what it needs.
+pub mod flux;
+pub mod http;
 pub mod menus;
 pub mod messages;
 pub mod modal;
@@ -75,12 +80,21 @@ pub fn install() -> Result<(), String> {
             let index = Index::new(image, Isa::HOST);
             let _ = ICONS.set(icon_names(index.image)?);
             // Lookups only read, so they run side by side; hooks go in after.
-            let (messages, views, menus, modal) = std::thread::scope(|scope| {
+            let (messages, views, menus, modal, http, flux) = std::thread::scope(|scope| {
                 let views = scope.spawn(|| views::locate(&index));
                 let menus = scope.spawn(|| menus::locate(&index));
                 let modal = scope.spawn(|| modal::locate(&index));
+                let http = scope.spawn(|| http::locate(&index));
+                let flux = scope.spawn(|| flux::locate(&index));
                 let messages = messages::locate(&index);
-                (messages, views.join(), menus.join(), modal.join())
+                (
+                    messages,
+                    views.join(),
+                    menus.join(),
+                    modal.join(),
+                    http.join(),
+                    flux.join(),
+                )
             });
             messages::install(image, messages?)?;
             views::install(views.unwrap_or_else(panicked)?);
@@ -96,6 +110,17 @@ pub fn install() -> Result<(), String> {
                     modal
                         .unwrap_or_else(panicked)
                         .and_then(|found| modal::install(image, found)),
+                ),
+                (
+                    "HTTP",
+                    http.unwrap_or_else(panicked)
+                        .and_then(|found| http::install(image, found)),
+                ),
+                // After HTTP, whose allocator it uses.
+                (
+                    "Gateway events",
+                    flux.unwrap_or_else(panicked)
+                        .and_then(|found| flux::install(image, found)),
                 ),
             ] {
                 if let Err(error) = result {

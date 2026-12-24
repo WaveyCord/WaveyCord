@@ -73,8 +73,15 @@ Plugins change Discord through `src/api`, on x86-64 Linux. A plugin calls
 | `api::menus` | Adds items to the message, channel and group DM context menus |
 | `api::messages` | Adds toolbar buttons to messages, and text below them |
 | `api::modal` | Asks for text in Discord's own modal |
+| `api::http` | Sends REST requests through Discord's own client, reads the `X-Super-Properties` that client made, and passes, changes or blocks its requests |
+| `api::flux` | Drops or changes gateway events before notifications and other listeners hear of them, and dispatches events to the client |
 
-`src/plugins/hide_media.rs` uses all four. User, server and folder menus are not
+`HTTPUtils` and Flux belong to the old JavaScript client, so `http` and `flux` use
+what replaced them here: Phoenix's API transport and its gateway. Requests leave
+as the signed-in account; its token stays in memory, is never logged, and is
+never shown to plugins. Stores read an event before `flux::intercept` can drop it.
+
+`src/plugins/hide_media.rs` uses the first four. User, server and folder menus are not
 supported yet. A new kind of view needs its method table located in
 `src/api/views.rs`.
 
