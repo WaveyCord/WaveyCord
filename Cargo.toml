@@ -1,0 +1,15 @@
+[package]
+name = "waveycord-mod"
+version = "0.1.0"
+edition = "2024"
+description = "Native Discord Phoenix client mod"
+publish = false
+license = "GPL-3.0-only"
+
+[dependencies]
+libc = "0.2.191"
+phoenix-hook = { git = "https://github.com/sunbird-tools/sunbird", rev = "bce75ed94b862a1ddd5fa1db0b7343bd4e681302" }
+phoenix-sigs = { git = "https://github.com/sunbird-tools/sunbird", rev = "bce75ed94b862a1ddd5fa1db0b7343bd4e681302" }
+
+[lib]
+crate-type = ["rlib", "cdylib"]

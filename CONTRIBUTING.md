@@ -1,0 +1,47 @@
+# Development
+
+## Where changes belong
+
+- `src/native.rs`: preload entry, target check, plugin startup, failure reporting.
+- `src/platform.rs`: operating-system launch and library selection.
+- `src/updates.rs`: downloaded-build discovery and background compatibility checks.
+- `src/host.rs`: embedded library/version evidence and actual executable exports.
+- `src/plugins/`: Vencord-inspired, typed plugin definitions.
+- `src/patches/`: native discovery, ABI validation, hooks, and original fallbacks.
+- `src/ui.rs`: native GPUI bindings and plugin catalog rendering.
+- `scripts/macos-launch.sh`: disposable macOS bundle preparation and signing.
+
+## Add a plugin
+
+Create a module under `src/plugins/` exporting a `PLUGIN: Plugin` constant with
+an id, name, description, authors, availability, required state, and optional
+`start` callback. Register it in `PLUGINS` in `src/plugins/mod.rs`.
+Authors contain a display name and numeric Discord id; Waveycord uses the
+unlinked placeholder `id: 0` (the equivalent of Vencord's `0n`).
+
+Use `start: None` and `Status::Planned` for an unavailable plugin. Do not give
+placeholders switches that imply they work. Native patches belong in a separate
+module under `src/patches/`, not in the definition or renderer.
+
+The current Experiments plugin is required. Optional plugin enable/disable
+preferences and Vencord JavaScript compatibility are not implemented.
+
+## Native patch rules
+
+Use the pinned Sunbird locators rather than build-specific addresses. Discover
+and validate every function and layout before installing a hook. Keep native
+function ABIs explicit, use ARM64 return-slot thunks where required, and call
+the original renderer outside the plugin's own page.
+
+Do not change account flags, credentials, network responses, or server
+permissions. Do not reconstruct missing native layouts by guessing offsets.
+Unsupported builds should remain unactivated and report the failed locator.
+
+Use `host::libraries` to inspect the host's version evidence and `host::symbol`
+only for real dynamic exports. A dependency name in the inventory is not a
+callable crate. Do not fabricate exports, assume a stable Rust ABI, or download
+a second copy of a library just to label an already embedded host capability.
+
+Run format, tests, and Clippy before committing. A successful loader smoke check
+does not establish visual correctness: verify settings on the actual client.
+macOS changes also require a hardware test; CI compilation is not a substitute.
