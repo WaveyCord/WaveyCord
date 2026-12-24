@@ -408,6 +408,7 @@ fn scan(image: &Image, functions: &[(u32, u32)]) -> (Refs, Refs) {
 mod tests {
     use super::*;
 
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     #[test]
     fn indexes_this_very_program() {
         #[inline(never)]
