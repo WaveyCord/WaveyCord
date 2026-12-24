@@ -1,32 +1,34 @@
-//! Sends requests of ours the way Discord sends its own.
+//! Sends requests of ours with the function every request of Discord's API client
+//! goes through, so Discord itself adds the headers, waits out rate limits and
+//! asks for a captcha when one is due.
 //!
-//! Each is a copy of a request Discord really sent, with another method, URL and
-//! body, so everything else about it is right by construction. The futures of
-//! sent requests need the async runtime they were made for, so they are polled
-//! along with Discord's gateway connection, which lives on it and is open for as
-//! long as the user is online.
+//! The futures it gives need the async runtime they were made for, so they are
+//! polled along with Discord's gateway connection, which lives on it and is open
+//! for as long as the user is online.
 use super::{
-    Response, api_path,
-    memory::{
-        Answer, BYTES, Chunk, Future, HEAP, Heap, NO_BODY, Object, Request, Shared, State,
-        next_chunk,
-    },
+    Response,
+    memory::{self, FAILED, Failure, Future, HEAP, Json, Object, Objects, Polled, ShowFn, WAITING},
 };
+use crate::engine::find::http::{CLIENT, Calls, JSON, OPTIONS, PATH};
 use std::{
     ffi::c_void,
     mem::MaybeUninit,
-    sync::{Mutex, OnceLock, PoisonError, atomic::AtomicUsize, atomic::Ordering},
+    sync::{
+        Mutex, OnceLock, PoisonError,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::{Duration, Instant},
 };
 
-/// `send(&transport, request) -> future`, which takes the request over.
-pub type SendFn = unsafe extern "C" fn(*const c_void, *mut c_void) -> Object;
+/// `request(&mut call) -> Box<dyn Future>`, which takes the call over.
+pub type RequestFn = unsafe extern "C" fn(*mut u8) -> Object;
 /// `poll(out, future, context) -> out`.
-type PollFn = unsafe extern "C" fn(*mut Answer, *mut c_void, *mut c_void) -> *mut Answer;
-type DropFn = unsafe extern "C" fn(*mut Answer);
+type PollFn = unsafe extern "C" fn(*mut Polled, *mut c_void, *mut c_void) -> *mut Polled;
+type DropValueFn = unsafe extern "C" fn(*mut Json);
+type DropResponseFn = unsafe extern "C" fn(*mut c_void);
 
-const TIMEOUT: Duration = Duration::from_secs(30);
-const MOST_BODY: usize = 16 * 1024 * 1024;
+/// Longer than most rate limits, which Discord waits out before it answers.
+const TIMEOUT: Duration = Duration::from_secs(60);
 /// `http::Method`'s numbers for the methods the API has.
 const METHODS: [(&str, u8); 5] = [
     ("GET", 1),
@@ -35,215 +37,146 @@ const METHODS: [(&str, u8); 5] = [
     ("DELETE", 4),
     ("PATCH", 8),
 ];
-/// Headers that say something about one request only.
-const ONE_OFF: [&str; 5] = [
-    "x-audit-log-reason",
-    "x-captcha-key",
-    "x-context-properties",
-    "x-discord-mfa-authorization",
-    "x-failed-requests",
-];
+/// Where a future's method table has the method that polls it.
+const POLL: usize = 3;
 
-pub struct Client {
-    pub send: SendFn,
-    pub poll: usize,
-    pub drop_answer: usize,
-    /// The method table of the transport requests go through.
-    pub transport: usize,
+pub struct Requests {
+    pub request: RequestFn,
+    /// How large a call is.
+    pub size: usize,
+    pub options: Vec<u8>,
+    pub objects: Objects,
+    pub drop_value: DropValueFn,
+    pub drop_response: DropResponseFn,
+    pub explain: ShowFn,
 }
 
-pub static CLIENT: OnceLock<Client> = OnceLock::new();
-
-/// A request Discord sent, kept to be copied.
-struct Sample {
-    transport: usize,
-    /// Its URL and body are not to be read: they went with the original.
-    request: Box<MaybeUninit<Request>>,
-    /// Where the API is, like `https://discord.com/api/v9`.
-    base: String,
-    super_properties: String,
+impl Requests {
+    /// # Safety
+    /// `found` was located in this process, and `request` goes on to the original.
+    pub unsafe fn new(found: Calls, request: usize) -> Self {
+        // SAFETY: the located functions have these signatures.
+        unsafe {
+            Self {
+                request: std::mem::transmute::<usize, RequestFn>(request),
+                size: found.size,
+                options: found.options,
+                objects: Objects {
+                    new: std::mem::transmute::<usize, unsafe extern "C" fn(*mut Json) -> *mut Json>(
+                        found.object,
+                    ),
+                    insert: std::mem::transmute::<
+                        usize,
+                        unsafe extern "C" fn(
+                            *mut [usize; 10],
+                            *mut Json,
+                            *const memory::Buffer,
+                            *const Json,
+                        ) -> *mut c_void,
+                    >(found.insert),
+                },
+                drop_value: std::mem::transmute::<usize, DropValueFn>(found.drop_value),
+                drop_response: std::mem::transmute::<usize, DropResponseFn>(found.drop_response),
+                explain: std::mem::transmute::<usize, ShowFn>(found.explain),
+            }
+        }
+    }
 }
 
-// SAFETY: the bytes are only read, and what they point to is shared by counts
-// that any thread may change.
-unsafe impl Send for Sample {}
-
-/// The last sample without a body, and the last with a JSON one.
-static SAMPLES: Mutex<[Option<Sample>; 2]> = Mutex::new([None, None]);
+pub static REQUESTS: OnceLock<Requests> = OnceLock::new();
+/// Discord's API client, an `Arc` that is held on to. Zero until it is first used.
+static API_CLIENT: AtomicUsize = AtomicUsize::new(0);
 
 type Done = Box<dyn FnOnce(Result<Response, String>) + Send>;
 
-/// A whole request, not yet sent.
-type Ready = Box<MaybeUninit<Request>>;
+/// What a request borrows for as long as it runs.
+struct Lent {
+    /// The client, an `Arc` alone in its struct.
+    client: usize,
+    path: String,
+    /// In words, as it is aligned to them.
+    options: Vec<usize>,
+    body: Option<Json>,
+}
 
-enum Stage {
-    Ready(Ready, usize),
-    Sent(Future),
-    Reading(Box<Answer>, Object, Response),
+impl Drop for Lent {
+    fn drop(&mut self) {
+        if let (Some(body), Some(requests)) = (&mut self.body, REQUESTS.get()) {
+            // SAFETY: made with Discord's own functions, and dropped once.
+            unsafe { (requests.drop_value)(body) };
+        }
+    }
 }
 
 struct Job {
-    stage: Stage,
+    /// Dropped before what it borrows.
+    future: Option<Future>,
+    lent: Option<Box<Lent>>,
+    /// What to send, until it is.
+    plan: Option<(u8, String, Option<serde_json::Value>)>,
     since: Instant,
     done: Option<Done>,
 }
 
-// SAFETY: Discord's futures and responses move between its own threads.
+// SAFETY: Discord's futures and what they borrow move between its own threads.
 unsafe impl Send for Job {}
 
 static JOBS: Mutex<Vec<Job>> = Mutex::new(Vec::new());
-static WAITING: AtomicUsize = AtomicUsize::new(0);
-/// Numbers our requests, far above any number Discord gives its own.
-static NEXT_ID: AtomicUsize = AtomicUsize::new(1 << 48);
+static PENDING: AtomicUsize = AtomicUsize::new(0);
 
-/// Raises the count of an `Arc`, whose count comes first.
-unsafe fn hold(arc: usize) {
-    // SAFETY: forwarded from the caller, who knows the `Arc` to be alive.
-    let count = unsafe { &*std::ptr::with_exposed_provenance::<AtomicUsize>(arc) };
-    count.fetch_add(1, Ordering::Relaxed);
-}
-
-/// The same request in memory of its own, sharing what can be shared. Its URL
-/// and body are left to be written.
+/// Notes the client that Discord makes `call` with.
 ///
 /// # Safety
-/// `request` is whole, and its headers are plain.
-unsafe fn duplicate(request: &Request, heap: &Heap) -> Box<MaybeUninit<Request>> {
-    /// How a request says that its redirect policy is one in an `Arc`.
-    const POLICY_SHARED: usize = 2;
-    let mut copy = Box::<Request>::new_uninit();
+/// `call` is one Discord is about to make.
+pub unsafe fn learn(call: *const u8) {
+    /// More holders than an `Arc` of Discord's has.
+    const MANY: usize = 1 << 32;
+    // SAFETY: a call borrows its client, whose only field is the `Arc`.
     unsafe {
-        let start = copy.as_mut_ptr();
-        start.copy_from_nonoverlapping(request, 1);
-        (&raw mut (*start).headers).write(request.headers.copy(heap));
-        if request.redirect[0] & 0xFFFF_FFFF == POLICY_SHARED {
-            hold(request.redirect[1]);
+        let client = call.add(CLIENT).cast::<*const usize>().read_unaligned();
+        if client.is_null() {
+            return;
         }
-        hold(request.route[0]);
+        let arc = client.read();
+        if arc == 0 || arc == API_CLIENT.load(Ordering::Acquire) {
+            return;
+        }
+        let count = &*std::ptr::with_exposed_provenance::<AtomicUsize>(arc);
+        if !(1..MANY).contains(&count.load(Ordering::Relaxed)) {
+            return;
+        }
+        // Never let go of: there is a new one only when the account changes.
+        count.fetch_add(1, Ordering::Relaxed);
+        API_CLIENT.store(arc, Ordering::Release);
     }
-    copy
-}
-
-/// Keeps `request`, one of Discord's own to `url`, if it is one to copy.
-///
-/// # Safety
-/// `transport` is what Discord sends the request through.
-pub unsafe fn sample(transport: *const c_void, request: &Request, url: &str) {
-    let (Some(client), Some(path)) = (CLIENT.get(), api_path(url)) else {
-        return;
-    };
-    // Analytics leave with settings of their own.
-    if path.starts_with("/science") || path.starts_with("/metrics") {
-        return;
-    }
-    // The API client names each request's route, and labels none.
-    if request.route[0] == 0 || request.label[0] != 0 {
-        return;
-    }
-    let with_body = request.body.kind == BYTES;
-    if !with_body && request.body.kind != NO_BODY {
-        return;
-    }
-    if !unsafe { request.headers.plain() } || unsafe { request.headers.credential() }.is_none() {
-        return;
-    }
-    let listed = unsafe { request.headers.list() };
-    let value = |wanted: &str| {
-        listed
-            .iter()
-            .find(|(name, _)| name == wanted)
-            .map(|(_, value)| value.as_str())
-    };
-    let Some(super_properties) = value(super::SUPER_PROPERTIES) else {
-        return;
-    };
-    if ONE_OFF.iter().any(|name| value(name).is_some())
-        || with_body != value("content-type").is_some_and(|kind| kind == "application/json")
-    {
-        return;
-    }
-    let base = &url[..url.len() - path.len()];
-    let mut samples = SAMPLES.lock().unwrap_or_else(PoisonError::into_inner);
-    let slot = &mut samples[usize::from(with_body)];
-    if let Some(known) = slot
-        && known.transport == transport.addr()
-        && known.base == base
-        && known.super_properties == super_properties
-        && unsafe { (*known.request.as_ptr()).headers.credential() == request.headers.credential() }
-    {
-        return;
-    }
-    // What a sample shares is never let go of: there is a new one only when the
-    // account, the connection pool or the client's properties change.
-    let copy = unsafe {
-        // The transport is borrowed out of an `Arc`, past its two counts.
-        let align = std::ptr::with_exposed_provenance::<[usize; 3]>(client.transport).read()[2];
-        hold(transport.addr() - (2 * size_of::<usize>()).next_multiple_of(align.max(1)));
-        duplicate(request, HEAP.wait())
-    };
-    *slot = Some(Sample {
-        transport: transport.expose_provenance(),
-        request: copy,
-        base: base.to_owned(),
-        super_properties: super_properties.to_owned(),
-    });
-}
-
-pub fn super_properties() -> Option<String> {
-    let samples = SAMPLES.lock().unwrap_or_else(PoisonError::into_inner);
-    let sample = samples.iter().flatten().next()?;
-    Some(sample.super_properties.clone())
 }
 
 /// Has `method` sent to `path`, and `done` given the answer on another thread.
-pub fn send(method: &str, path: &str, body: Option<Vec<u8>>, done: Done) {
-    let stage = match prepare(method, path, body) {
-        Ok((request, transport)) => Stage::Ready(request, transport),
-        Err(error) => return finish(done, Err(error)),
+pub fn send(method: &str, path: String, body: Option<serde_json::Value>, done: Done) {
+    let number = METHODS.iter().find(|(name, _)| *name == method);
+    let error = if REQUESTS.get().is_none() {
+        Some("Discord's request function was not found".to_owned())
+    } else if number.is_none() {
+        Some(format!("{method} is not a method of the API"))
+    } else if !crate::api::flux::connected() || API_CLIENT.load(Ordering::Acquire) == 0 {
+        Some("Discord is not connected".to_owned())
+    } else {
+        None
+    };
+    let (Some(&(_, number)), None) = (number, &error) else {
+        return finish(done, Err(error.unwrap_or_default()));
     };
     let mut jobs = JOBS.lock().unwrap_or_else(PoisonError::into_inner);
     jobs.push(Job {
-        stage,
+        future: None,
+        lent: None,
+        plan: Some((number, path, body)),
         since: Instant::now(),
         done: Some(done),
     });
-    WAITING.store(jobs.len(), Ordering::Release);
+    PENDING.store(jobs.len(), Ordering::Release);
     drop(jobs);
     crate::api::flux::wake();
-}
-
-/// The copy of a sample that asks for `path`, and the transport it goes through.
-fn prepare(method: &str, path: &str, body: Option<Vec<u8>>) -> Result<(Ready, usize), String> {
-    CLIENT.get().ok_or("Discord's HTTP client was not found")?;
-    let heap = HEAP.get().ok_or("Discord's allocator was not found")?;
-    let &(_, number) = METHODS
-        .iter()
-        .find(|(name, _)| *name == method)
-        .ok_or_else(|| format!("{method} is not a method of the API"))?;
-    if body.as_ref().is_some_and(|body| body.len() > MOST_BODY) {
-        return Err("the body is too large".into());
-    }
-    if !crate::api::flux::connected() {
-        return Err("Discord is not connected".into());
-    }
-    let samples = SAMPLES.lock().unwrap_or_else(PoisonError::into_inner);
-    let sample = samples[usize::from(body.is_some())]
-        .as_ref()
-        .ok_or("Discord has not sent a request like this yet")?;
-    // SAFETY: the sample is whole but for the URL and body written here, so the
-    // copy can be dropped like any other request.
-    let request = unsafe {
-        let mut copy = duplicate(&*sample.request.as_ptr(), heap);
-        let request = copy.as_mut_ptr();
-        (&raw mut (*request).url).write(heap.text((sample.base.clone() + path).as_bytes()));
-        (*request).method[0] = number;
-        (*request).ids[1] = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        if let Some(body) = body {
-            (&raw mut (*request).body.bytes).write(Shared::new(body));
-        }
-        copy
-    };
-    Ok((request, sample.transport))
 }
 
 fn finish(done: Done, result: Result<Response, String>) {
@@ -255,17 +188,19 @@ fn finish(done: Done, result: Result<Response, String>) {
 /// # Safety
 /// `context` is a task's on the runtime that Discord's requests run on.
 pub unsafe fn drive(context: *mut c_void) {
-    if WAITING.load(Ordering::Acquire) == 0 {
+    if PENDING.load(Ordering::Acquire) == 0 {
         return;
     }
-    let Some(client) = CLIENT.get() else { return };
+    let Some(requests) = REQUESTS.get() else {
+        return;
+    };
     // Taken out, so that a request sent meanwhile does not wait for the lock.
     let mut jobs = std::mem::take(&mut *JOBS.lock().unwrap_or_else(PoisonError::into_inner));
     jobs.retain_mut(|job| {
         let result = if job.since.elapsed() > TIMEOUT {
             Some(Err("the request timed out".to_owned()))
         } else {
-            unsafe { advance(client, job, context) }
+            unsafe { advance(requests, job, context) }
         };
         let Some(result) = result else { return true };
         if let Some(done) = job.done.take() {
@@ -275,86 +210,97 @@ pub unsafe fn drive(context: *mut c_void) {
     });
     let mut waiting = JOBS.lock().unwrap_or_else(PoisonError::into_inner);
     waiting.append(&mut jobs);
-    WAITING.store(waiting.len(), Ordering::Release);
+    PENDING.store(waiting.len(), Ordering::Release);
 }
 
 unsafe fn advance(
-    client: &Client,
+    requests: &Requests,
     job: &mut Job,
     context: *mut c_void,
 ) -> Option<Result<Response, String>> {
-    loop {
-        match &mut job.stage {
-            Stage::Ready(request, transport) => {
-                // SAFETY: a whole request, which `send` takes over. Its bytes
-                // are not looked at again.
-                let future = unsafe {
-                    (client.send)(
-                        std::ptr::with_exposed_provenance(*transport),
-                        request.as_mut_ptr().cast(),
-                    )
+    if let Some((method, path, body)) = job.plan.take() {
+        let lent = Box::new(lend(requests, path, body));
+        job.future = Some(unsafe { start(requests, method, &lent) });
+        job.lent = Some(lent);
+    }
+    let Future(future) = job.future.as_ref()?;
+    let mut polled = MaybeUninit::<Polled>::zeroed();
+    // SAFETY: a live future, polled on its own runtime. It fills what it is given.
+    unsafe {
+        let poll = future.methods.add(POLL).read();
+        std::mem::transmute::<usize, PollFn>(poll)(polled.as_mut_ptr(), future.data, context);
+        let polled = polled.assume_init_mut();
+        match polled.state {
+            WAITING => None,
+            FAILED => Some(failed(requests, &mut polled.failed.failure)),
+            _ => {
+                let answer = &polled.answer;
+                let response = Response {
+                    status: answer.status,
+                    headers: answer.headers.list(),
+                    body: answer.body.bytes().to_vec(),
                 };
-                job.stage = Stage::Sent(Future(future));
-            }
-            Stage::Sent(Future(future)) => {
-                let mut answer = Box::new(MaybeUninit::<Answer>::zeroed());
-                let answer = unsafe {
-                    std::mem::transmute::<usize, PollFn>(client.poll)(
-                        answer.as_mut_ptr(),
-                        future.data,
-                        context,
-                    );
-                    answer.assume_init()
-                };
-                match answer.state() {
-                    State::Waiting => return None,
-                    // What went wrong is Discord's to know; it stays allocated.
-                    State::Failed => return Some(Err("the request failed".into())),
-                    State::Response => {}
-                }
-                let response = unsafe {
-                    Response {
-                        status: answer.status(),
-                        headers: answer.headers().list(),
-                        body: Vec::new(),
-                    }
-                };
-                let Some(body) = answer.body() else {
-                    drop_answer(client, answer);
-                    return Some(Err("the response has no body to read".into()));
-                };
-                job.stage = Stage::Reading(answer, body, response);
-            }
-            Stage::Reading(_, stream, response) => {
-                let result = match unsafe { next_chunk(*stream, context, &mut response.body) } {
-                    Chunk::Waiting => return None,
-                    Chunk::Added if response.body.len() <= MOST_BODY => continue,
-                    Chunk::Added => Err("the response is too large".to_owned()),
-                    Chunk::Failed => Err("the response broke off".to_owned()),
-                    Chunk::End => Ok(Response {
-                        status: response.status,
-                        headers: std::mem::take(&mut response.headers),
-                        body: std::mem::take(&mut response.body),
-                    }),
-                };
-                return Some(result);
+                (requests.drop_response)((&raw mut *polled).cast());
+                Some(Ok(response))
             }
         }
     }
 }
 
-fn drop_answer(client: &Client, mut answer: Box<Answer>) {
-    // SAFETY: a response Discord gave us, let go of once by its own function.
-    unsafe { std::mem::transmute::<usize, DropFn>(client.drop_answer)(&raw mut *answer) };
+/// What the API answered, if it did. Discord takes any status but a good one for a
+/// failure.
+unsafe fn failed(requests: &Requests, failure: &mut Failure) -> Result<Response, String> {
+    // SAFETY: the failure is ours to read and let go of. Other kinds keep a few
+    // bytes that stay allocated.
+    unsafe {
+        if !failure.answered() {
+            return Err(memory::explain(requests.explain, failure));
+        }
+        let response = Response {
+            status: failure.status,
+            headers: Vec::new(),
+            body: failure.body.read().to_string().into_bytes(),
+        };
+        (requests.drop_value)(&raw mut failure.body);
+        failure.message.release(HEAP.wait());
+        Ok(response)
+    }
 }
 
-impl Drop for Job {
-    fn drop(&mut self) {
-        let done = Stage::Ready(Box::new_uninit(), 0);
-        if let Stage::Reading(answer, ..) = std::mem::replace(&mut self.stage, done)
-            && let Some(client) = CLIENT.get()
-        {
-            drop_answer(client, answer);
-        }
+fn lend(requests: &Requests, path: String, body: Option<serde_json::Value>) -> Lent {
+    let words = requests.options.chunks(size_of::<usize>()).map(|chunk| {
+        let mut word = [0; size_of::<usize>()];
+        word[..chunk.len()].copy_from_slice(chunk);
+        usize::from_ne_bytes(word)
+    });
+    /// Room for options past the last that is set.
+    const SPARE: usize = 32;
+    Lent {
+        client: API_CLIENT.load(Ordering::Acquire),
+        path,
+        options: words.chain([0; SPARE]).collect(),
+        body: body.map(|body| Json::new(&body, HEAP.wait(), &requests.objects)),
+    }
+}
+
+/// Makes the call that `lent` is for, which must outlive the future.
+unsafe fn start(requests: &Requests, method: u8, lent: &Lent) -> Future {
+    let mut call = vec![0_usize; requests.size.div_ceil(size_of::<usize>())];
+    let start = call.as_mut_ptr().cast::<u8>();
+    // SAFETY: the call is as large as Discord's own, has what a route of Discord's
+    // writes, and zero for its state. Discord moves it into a box.
+    unsafe {
+        start.write(method);
+        let place = |at: usize| start.add(at).cast::<usize>();
+        place(CLIENT).write((&raw const lent.client).expose_provenance());
+        place(PATH).write(lent.path.as_ptr().expose_provenance());
+        place(PATH + size_of::<usize>()).write(lent.path.len());
+        place(OPTIONS).write(lent.options.as_ptr().expose_provenance());
+        let body = lent
+            .body
+            .as_ref()
+            .map_or(0, |body| (&raw const *body).expose_provenance());
+        place(JSON).write(body);
+        Future((requests.request)(start))
     }
 }

@@ -1,21 +1,27 @@
-//! Discord's own REST client.
+//! Discord's own REST client, as `HTTPUtils` was in the old one.
 //!
-//! Every request of Discord's goes through one transport. [`send`] hands it
-//! requests of ours, which leave as Discord's own do: on its connections, with
-//! the headers it made. [`intercept`] sees each request before it leaves.
+//! [`send`] calls the function that Discord's own API client makes its requests
+//! with. Every request then goes through one transport, where [`intercept`] sees
+//! it before it leaves.
 mod client;
 pub(super) mod memory;
 
 use crate::engine::{find::http::Http, hook};
-use client::{CLIENT, Client, SendFn};
+use client::{REQUESTS, RequestFn, Requests};
 use memory::{BYTES, HEAP, Heap, NO_BODY, Object, Request as Raw, Shared};
 use std::{
     ffi::c_void,
     panic::{AssertUnwindSafe, catch_unwind},
-    sync::{PoisonError, RwLock},
+    sync::{Mutex, OnceLock, PoisonError, RwLock},
 };
 
 pub(super) use client::drive;
+
+/// `send(&transport, request) -> future`, which takes the request over.
+type SendFn = unsafe extern "C" fn(*const c_void, *mut c_void) -> Object;
+
+static SEND: OnceLock<SendFn> = OnceLock::new();
+static MADE_WITH: Mutex<Option<String>> = Mutex::new(None);
 
 /// Headers plugins never get to see: whoever holds one can act as the user. The
 /// standard ones that carry credentials are never listed in the first place.
@@ -33,6 +39,7 @@ pub struct Request {
 
 pub struct Response {
     pub status: u16,
+    /// Empty unless the status is a good one, as Discord keeps none then.
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
 }
@@ -78,7 +85,7 @@ static INTERCEPTS: RwLock<Vec<Intercept>> = RwLock::new(Vec::new());
 
 /// Has `intercept` decide on every request of Discord's. The first that does not
 /// let it pass wins. It runs on Discord's network threads, so it must be quick.
-/// Requests from [`send`] are not intercepted.
+/// Requests from [`send`] come by too.
 pub fn intercept(intercept: Intercept) {
     INTERCEPTS
         .write()
@@ -87,7 +94,8 @@ pub fn intercept(intercept: Intercept) {
 }
 
 /// Sends `request` as the signed-in user through Discord's own client, and gives
-/// `done` the answer on another thread.
+/// `done` the answer on another thread, whatever its status. An error means there
+/// was no answer. Discord waits out rate limits first.
 pub fn send(request: Request, done: impl FnOnce(Result<Response, String>) + Send + 'static) {
     let Request { method, path, body } = request;
     if !below_base(&path) {
@@ -95,14 +103,16 @@ pub fn send(request: Request, done: impl FnOnce(Result<Response, String>) + Send
         std::thread::spawn(move || done(Err(error)));
         return;
     }
-    let body = body.map(|body| body.to_string().into_bytes());
-    client::send(method, &path, body, Box::new(done));
+    client::send(method, path, body, Box::new(done));
 }
 
 /// `X-Super-Properties` as Discord's client made it, in Base64. `None` until the
 /// client has sent a request.
 pub fn super_properties() -> Option<String> {
-    client::super_properties()
+    MADE_WITH
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
 }
 
 /// Whether `path` can only name something below the API's base.
@@ -138,39 +148,47 @@ pub(super) fn install(found: Http) -> Result<(), String> {
                 found.free,
             ),
         });
-        let _ = CLIENT.set(Client {
-            send: std::mem::transmute::<usize, SendFn>(original),
-            poll: found.poll,
-            drop_answer: found.drop,
-            transport: found.transport,
-        });
+        let _ = SEND.set(std::mem::transmute::<usize, SendFn>(original));
+        let request = hook::entry(found.calls.request, request_detour as *const () as usize)?;
+        let _ = REQUESTS.set(Requests::new(found.calls, request));
     }
     Ok(())
 }
 
+/// Learns the client that Discord makes requests with.
+unsafe extern "C" fn request_detour(call: *mut u8) -> Object {
+    let request: RequestFn = REQUESTS.wait().request;
+    unsafe {
+        client::learn(call);
+        request(call)
+    }
+}
+
 /// `send(&transport, request) -> future`, which takes the request over.
 unsafe extern "C" fn send_detour(transport: *const c_void, request: *mut c_void) -> Object {
-    let client = CLIENT.wait();
     if !request.is_null() {
         // SAFETY: the live request Discord hands its transport.
         let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
-            inspect(transport, request.cast());
+            inspect(request.cast());
         }));
     }
-    unsafe { (client.send)(transport, request) }
+    unsafe { SEND.wait()(transport, request) }
 }
 
-/// Shows `request` to the client and the intercepts, and does what they decide.
+/// Shows `live` to the intercepts, and does what they decide.
 ///
 /// # Safety
-/// Both are what Discord hands its transport, before the request is sent.
-unsafe fn inspect(transport: *const c_void, live: *mut Raw) {
+/// It is what Discord hands its transport, before it is sent.
+unsafe fn inspect(live: *mut Raw) {
     let (action, url) = unsafe {
         let request = &*live;
         let Ok(url) = std::str::from_utf8(request.url.bytes()) else {
             return;
         };
-        client::sample(transport, request, url);
+        let mut headers = request.headers.list();
+        if api_path(url).is_some() {
+            note(&headers);
+        }
         let intercepts = INTERCEPTS.read().unwrap_or_else(PoisonError::into_inner);
         if intercepts.is_empty() {
             return;
@@ -183,7 +201,6 @@ unsafe fn inspect(transport: *const c_void, live: *mut Raw) {
             8 => "PATCH",
             _ => "OTHER",
         };
-        let mut headers = request.headers.list();
         headers.retain(|(name, _)| !SECRET.contains(&name.as_str()));
         let body = if request.body.kind == BYTES {
             request.body.bytes.bytes()
@@ -205,6 +222,17 @@ unsafe fn inspect(transport: *const c_void, live: *mut Raw) {
         (action, url.to_owned())
     };
     unsafe { apply(action, &url, &mut *live) };
+}
+
+/// Keeps the properties that Discord's client describes itself with.
+fn note(headers: &[(String, String)]) {
+    let Some((_, value)) = headers.iter().find(|(name, _)| name == SUPER_PROPERTIES) else {
+        return;
+    };
+    let mut known = MADE_WITH.lock().unwrap_or_else(PoisonError::into_inner);
+    if known.as_ref() != Some(value) {
+        *known = Some(value.clone());
+    }
 }
 
 /// Does `action` to the live `request` to `url`. One that cannot be changed as

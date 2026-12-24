@@ -1,7 +1,7 @@
-//! How this build of Discord keeps requests and responses in memory.
+//! How this build of Discord keeps requests, responses and JSON in memory.
 use std::{
     ffi::c_void,
-    mem::MaybeUninit,
+    mem::ManuallyDrop,
     sync::{Arc, OnceLock, atomic::AtomicPtr, atomic::Ordering},
 };
 
@@ -32,6 +32,19 @@ impl Heap {
         }
     }
 
+    /// Memory for `count` of `T`.
+    fn room<T>(&self, count: usize) -> *mut T {
+        if count == 0 {
+            return std::ptr::without_provenance_mut(align_of::<T>());
+        }
+        // SAFETY: a fresh buffer of that size.
+        let buffer = unsafe { (self.alloc)(count * size_of::<T>(), align_of::<T>()) };
+        if buffer.is_null() {
+            std::process::abort();
+        }
+        buffer.cast::<c_void>().cast()
+    }
+
     pub fn text(&self, bytes: &[u8]) -> Buffer {
         Buffer {
             capacity: bytes.len(),
@@ -60,8 +73,13 @@ impl Buffer {
     /// Puts `bytes` in place of what it holds.
     pub unsafe fn replace(&mut self, heap: &Heap, bytes: &[u8]) {
         let old = std::mem::replace(self, heap.text(bytes));
-        if old.capacity > 0 {
-            unsafe { (heap.free)(old.start, old.capacity, 1) };
+        unsafe { old.release(heap) };
+    }
+
+    /// Frees it, after which it must not be used again.
+    pub unsafe fn release(&self, heap: &Heap) {
+        if self.capacity > 0 {
+            unsafe { (heap.free)(self.start, self.capacity, 1) };
         }
     }
 }
@@ -119,10 +137,6 @@ impl Shared {
             return &[];
         }
         unsafe { std::slice::from_raw_parts(self.start, self.length) }
-    }
-
-    pub unsafe fn share(&self) -> Self {
-        unsafe { ((*self.methods).clone)(&self.owner, self.start, self.length) }
     }
 
     /// Lets go of these bytes, which must not be used again.
@@ -202,9 +216,7 @@ const _: () = assert!(size_of::<Headers>() == 96);
 const _: () = assert!(size_of::<Header>() == 104);
 const _: () = assert!(size_of::<Shared>() == 32);
 const _: () = assert!(size_of::<Buffer>() == 24);
-const _: () = assert!(size_of::<Answer>() == 456);
 
-const SLOT: usize = 4;
 /// No request or response has near as many headers.
 const MOST_HEADERS: usize = 256;
 /// The numbers of the standard names plugins may see. Those that carry
@@ -219,8 +231,6 @@ const NAMES: [(usize, &str); 8] = [
     (58, "retry-after"),
     (70, "user-agent"),
 ];
-const AUTHORIZATION: usize = 16;
-
 impl Headers {
     unsafe fn entries(&self) -> &[Header] {
         if self.length == 0 || self.length > MOST_HEADERS {
@@ -247,64 +257,6 @@ impl Headers {
                 Some((name, value.to_owned()))
             })
             .collect()
-    }
-
-    /// The bytes of the account's token, only ever compared.
-    pub unsafe fn credential(&self) -> Option<&[u8]> {
-        unsafe { self.entries() }
-            .iter()
-            .find(|header| {
-                header.name.methods.is_null() && header.name.start.addr() & 0xFF == AUTHORIZATION
-            })
-            .map(|header| unsafe { header.value.bytes() })
-    }
-
-    /// Whether [`Self::copy`] can copy these.
-    pub unsafe fn plain(&self) -> bool {
-        self.danger[0] == 0
-            && self.more[2] == 0
-            && (1..=MOST_HEADERS).contains(&self.length)
-            && unsafe { self.entries() }
-                .iter()
-                .all(|header| header.links[0] & 0xFF == 0)
-    }
-
-    /// The same headers in memory of their own, for Discord to take over.
-    pub unsafe fn copy(&self, heap: &Heap) -> Self {
-        unsafe {
-            let entries = (heap.alloc)(self.length * size_of::<Header>(), align_of::<Header>())
-                .cast::<c_void>()
-                .cast::<Header>();
-            if entries.is_null() {
-                std::process::abort();
-            }
-            for (at, header) in self.entries().iter().enumerate() {
-                let name = if header.name.methods.is_null() {
-                    std::ptr::read(&raw const header.name)
-                } else {
-                    header.name.share()
-                };
-                entries.add(at).write(Header {
-                    links: header.links,
-                    value: header.value.share(),
-                    sensitive: header.sensitive,
-                    name,
-                    hash: header.hash,
-                });
-            }
-            let slots = std::slice::from_raw_parts(self.slots, self.slot_count * SLOT);
-            Self {
-                danger: self.danger,
-                capacity: self.length,
-                entries,
-                length: self.length,
-                more: [0, align_of::<usize>(), 0],
-                // A slot is two `u16`s.
-                slots: heap.copy(slots, align_of::<u16>()),
-                slot_count: self.slot_count,
-                mask: self.mask,
-            }
-        }
     }
 }
 
@@ -352,9 +304,6 @@ pub struct Object {
     pub methods: *const usize,
 }
 
-/// Where a method table keeps the first method after drop, size and alignment.
-const FIRST_METHOD: usize = 3;
-
 /// A boxed future of Discord's, freed with it.
 pub struct Future(pub Object);
 
@@ -374,89 +323,302 @@ impl Drop for Future {
     }
 }
 
-/// What polling a sent request gives: nothing yet, an error, or a response.
+/// A response of the API, whole.
 #[repr(C)]
 pub struct Answer {
-    state: usize,
-    words: [usize; 34],
-    headers: Headers,
-    body_kind: usize,
-    body: Object,
-    rest: [usize; 6],
-    status: u16,
+    pub headers: Headers,
+    pub status: u16,
+    pub body: Shared,
 }
 
-const _: () = {
-    use crate::engine::find::http;
-    assert!(std::mem::offset_of!(Answer, headers) as u64 == http::HEADERS);
-    assert!(std::mem::offset_of!(Answer, body_kind) as u64 == http::STREAM);
-    assert!(std::mem::offset_of!(Answer, status) as u64 == http::STATUS);
+/// Why a request came to nothing: what the API said, or else what went wrong.
+#[repr(C)]
+pub struct Failure {
+    /// Whether the API gave a code, or beyond that another kind of failure.
+    kind: usize,
+    code: usize,
+    pub message: Buffer,
+    pub body: Json,
+    pub status: u16,
+}
+
+/// What polling a request gives.
+#[repr(C)]
+pub union Polled {
+    pub state: usize,
+    pub answer: ManuallyDrop<Answer>,
+    pub failed: ManuallyDrop<Failed>,
+}
+
+#[repr(C)]
+pub struct Failed {
+    state: usize,
+    pub failure: Failure,
+}
+
+pub const WAITING: usize = usize::MAX - 1;
+pub const FAILED: usize = usize::MAX;
+
+const _: () = assert!(size_of::<Polled>() == 0x88);
+const _: () = assert!(std::mem::offset_of!(Failed, failure) == 8);
+const _: () = assert!(std::mem::offset_of!(Failure, status) == 0x70);
+
+impl Failure {
+    /// Whether this is what the API answered, with a status and a body.
+    pub fn answered(&self) -> bool {
+        self.kind < 2
+    }
+}
+
+/// A `serde_json::Value`: its kind, unless it is an object, which starts with a
+/// `Vec`'s capacity instead.
+#[repr(C)]
+pub struct Json([usize; 9]);
+
+/// Discord's functions for its JSON objects.
+#[derive(Clone, Copy)]
+pub struct Objects {
+    pub new: unsafe extern "C" fn(*mut Json) -> *mut Json,
+    /// Gives where it put the value, and the value that was there.
+    pub insert: unsafe extern "C" fn(
+        *mut [usize; 10],
+        *mut Json,
+        *const Buffer,
+        *const Json,
+    ) -> *mut c_void,
+}
+
+const KIND: usize = 1 << (usize::BITS - 1);
+/// A key and its value, then the key's hash.
+#[repr(C)]
+struct Entry {
+    key: Buffer,
+    value: Json,
+    hash: usize,
+}
+const _: () = assert!(size_of::<Entry>() == 0x68);
+
+impl Json {
+    /// `value` in Discord's memory, for Discord's own function to drop.
+    pub fn new(value: &serde_json::Value, heap: &Heap, objects: &Objects) -> Self {
+        use serde_json::Value;
+        let of = |kind: usize, rest: [usize; 3]| {
+            let mut words = [0; 9];
+            words[0] = KIND | kind;
+            words[1..4].copy_from_slice(&rest);
+            Self(words)
+        };
+        match value {
+            Value::Null => of(0, [0; 3]),
+            Value::Bool(value) => of(1, [usize::from(*value), 0, 0]),
+            Value::Number(number) => {
+                let (kind, bits) = if let Some(number) = number.as_u64() {
+                    (0, number)
+                } else if let Some(number) = number.as_i64() {
+                    (1, number.cast_unsigned())
+                } else {
+                    (2, number.as_f64().unwrap_or(0.0).to_bits())
+                };
+                of(2, [kind, bits as usize, 0])
+            }
+            Value::String(text) => {
+                let text = heap.text(text.as_bytes());
+                of(
+                    3,
+                    [text.capacity, text.start.expose_provenance(), text.length],
+                )
+            }
+            Value::Array(values) => {
+                let start = heap.room::<Self>(values.len());
+                for (at, value) in values.iter().enumerate() {
+                    // SAFETY: the buffer has room for each.
+                    unsafe { start.add(at).write(Self::new(value, heap, objects)) };
+                }
+                of(4, [values.len(), start.expose_provenance(), values.len()])
+            }
+            Value::Object(entries) => {
+                let mut object = Self([0; 9]);
+                // SAFETY: Discord's functions fill the object, and take the key
+                // and the value over. No key comes twice, so none is replaced.
+                unsafe {
+                    (objects.new)(&raw mut object);
+                    for (key, value) in entries {
+                        let key = heap.text(key.as_bytes());
+                        let value = Self::new(value, heap, objects);
+                        (objects.insert)(
+                            &mut [0; 10],
+                            &raw mut object,
+                            &raw const key,
+                            &raw const value,
+                        );
+                    }
+                }
+                object
+            }
+        }
+    }
+
+    /// What this says.
+    ///
+    /// # Safety
+    /// It is a live value of Discord's.
+    pub unsafe fn read(&self) -> serde_json::Value {
+        use serde_json::Value;
+        let [kind, first, second, third, ..] = self.0;
+        // SAFETY: each kind keeps what `new` writes for it, and an object starts
+        // with a `Vec` of its entries.
+        unsafe {
+            match kind.checked_sub(KIND) {
+                Some(1) => Value::Bool(first & 0xFF != 0),
+                Some(2) => match first {
+                    0 => Value::from(second as u64),
+                    1 => Value::from(second.cast_signed() as i64),
+                    _ => Value::from(f64::from_bits(second as u64)),
+                },
+                Some(3) => Value::String(text(second, third)),
+                Some(4) => list::<Self>(second, third)
+                    .iter()
+                    .map(|one| one.read())
+                    .collect(),
+                None => list::<Entry>(first, second)
+                    .iter()
+                    .map(|one| (text(one.key.start.addr(), one.key.length), one.value.read()))
+                    .collect(),
+                _ => Value::Null,
+            }
+        }
+    }
+}
+
+unsafe fn list<'a, T>(start: usize, length: usize) -> &'a [T] {
+    if length == 0 {
+        return &[];
+    }
+    unsafe { std::slice::from_raw_parts(std::ptr::with_exposed_provenance(start), length) }
+}
+
+unsafe fn text(start: usize, length: usize) -> String {
+    String::from_utf8_lossy(unsafe { list(start, length) }).into_owned()
+}
+
+/// `fmt(&value, &mut Formatter) -> bool`, true if it fails.
+pub type ShowFn = unsafe extern "C" fn(*const Failure, *mut Formatter) -> bool;
+
+/// A `core::fmt::Formatter` that asks for nothing special.
+#[repr(C)]
+pub struct Formatter {
+    out: *mut String,
+    methods: &'static WriteMethods,
+    options: usize,
+}
+
+/// The method table of a `dyn fmt::Write`.
+#[repr(C)]
+struct WriteMethods {
+    drop: usize,
+    size: usize,
+    align: usize,
+    text: unsafe extern "C" fn(*mut String, *const u8, usize) -> bool,
+    letter: unsafe extern "C" fn(*mut String, u32) -> bool,
+    formatted: unsafe extern "C" fn(*mut String, *const c_void, *const c_void) -> bool,
+}
+
+static TO_STRING: WriteMethods = WriteMethods {
+    drop: 0,
+    size: size_of::<String>(),
+    align: align_of::<String>(),
+    text: write_text,
+    letter: write_letter,
+    formatted: write_formatted,
 };
 
-pub enum State {
-    Waiting,
-    Failed,
-    Response,
+unsafe extern "C" fn write_text(out: *mut String, start: *const u8, length: usize) -> bool {
+    // SAFETY: a `str` to add to the string being written.
+    unsafe { (*out).push_str(&text(start.expose_provenance(), length)) };
+    false
 }
 
-impl Answer {
-    pub fn state(&self) -> State {
-        match self.state {
-            usize::MAX => State::Waiting,
-            2 => State::Failed,
-            _ => State::Response,
-        }
-    }
-
-    /// The response's body, a stream of chunks, unless it is of another kind.
-    pub fn body(&self) -> Option<Object> {
-        (self.body_kind == 1 && !self.body.data.is_null() && !self.body.methods.is_null())
-            .then_some(self.body)
-    }
-
-    /// Of a response.
-    pub fn status(&self) -> u16 {
-        self.status
-    }
-
-    /// Of a response.
-    pub fn headers(&self) -> &Headers {
-        &self.headers
-    }
+unsafe extern "C" fn write_letter(out: *mut String, letter: u32) -> bool {
+    unsafe { (*out).extend(char::from_u32(letter)) };
+    false
 }
 
-pub enum Chunk {
-    Waiting,
-    Added,
-    End,
-    Failed,
+/// Never needed: what formats goes by the two above.
+unsafe extern "C" fn write_formatted(_: *mut String, _: *const c_void, _: *const c_void) -> bool {
+    true
 }
 
-/// Adds the next chunk of `stream` to `body`.
+/// What `failure` says of itself, as Discord puts it.
 ///
 /// # Safety
-/// `stream` is a live body and `context` the one its task is polled with.
-pub unsafe fn next_chunk(stream: Object, context: *mut c_void, body: &mut Vec<u8>) -> Chunk {
-    #[repr(C)]
-    struct Next {
-        state: usize,
-        chunk: Shared,
+/// `show` is Discord's own function for it.
+pub unsafe fn explain(show: ShowFn, failure: &Failure) -> String {
+    /// Filled with spaces, of no set width, and not aligned.
+    const PLAIN: usize = 0xE000_0020;
+    let mut out = String::new();
+    let mut formatter = Formatter {
+        out: &raw mut out,
+        methods: &TO_STRING,
+        options: PLAIN,
+    };
+    let failed = unsafe { show(failure, &raw mut formatter) };
+    if failed || out.is_empty() {
+        return "the request failed".into();
     }
-    type PollFn = unsafe extern "C" fn(*mut Next, *mut c_void, *mut c_void) -> *mut Next;
-    let mut next = MaybeUninit::<Next>::uninit();
-    unsafe {
-        let poll = stream.methods.add(FIRST_METHOD).read();
-        std::mem::transmute::<usize, PollFn>(poll)(next.as_mut_ptr(), stream.data, context);
-        let next = next.as_ptr();
-        match (*next).state {
-            0 => {
-                body.extend_from_slice((*next).chunk.bytes());
-                (*next).chunk.release();
-                Chunk::Added
-            }
-            2 => Chunk::End,
-            usize::MAX => Chunk::Waiting,
-            _ => Chunk::Failed,
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::alloc::{Layout, alloc, dealloc};
+
+    unsafe extern "C" fn take(size: usize, align: usize) -> *mut u8 {
+        unsafe { alloc(Layout::from_size_align(size, align).unwrap()) }
+    }
+
+    unsafe extern "C" fn free(at: *mut u8, size: usize, align: usize) {
+        unsafe { dealloc(at, Layout::from_size_align(size, align).unwrap()) }
+    }
+
+    unsafe extern "C" fn new(out: *mut Json) -> *mut Json {
+        let words = [0, align_of::<Entry>(), 0, 0, 0, 0, 0, 0, 0];
+        unsafe { out.write(Json(words)) };
+        out
+    }
+
+    /// Keeps the entries where Discord's objects do, in a new buffer each time.
+    unsafe extern "C" fn insert(
+        _: *mut [usize; 10],
+        object: *mut Json,
+        key: *const Buffer,
+        value: *const Json,
+    ) -> *mut c_void {
+        let heap = Heap { alloc: take, free };
+        unsafe {
+            let words = &mut (*object).0;
+            let length = words[2];
+            let entries = heap.room::<Entry>(length + 1);
+            let old = std::ptr::with_exposed_provenance::<Entry>(words[1]);
+            entries.copy_from_nonoverlapping(old, length);
+            entries.add(length).write(Entry {
+                key: key.read(),
+                value: value.read(),
+                hash: 0,
+            });
+            words[..3].copy_from_slice(&[length + 1, entries.expose_provenance(), length + 1]);
         }
+        std::ptr::null_mut()
+    }
+
+    #[test]
+    fn json_comes_back_as_it_went() {
+        let value = serde_json::json!({
+            "none": null, "yes": true, "no": false, "text": "a \u{1F600}", "empty": "",
+            "numbers": [0, u64::MAX, -5, 1.5], "nested": { "list": [[], {}] },
+        });
+        let heap = Heap { alloc: take, free };
+        let json = Json::new(&value, &heap, &Objects { new, insert });
+        assert_eq!(unsafe { json.read() }, value);
     }
 }
