@@ -1,0 +1,104 @@
+//! Messages that were on screen stay when they are deleted, in red, and show what they said before an edit.
+//! Nothing is written to disk.
+mod events;
+mod log;
+mod look;
+mod menu;
+mod page;
+mod settings;
+#[cfg(test)]
+mod tests;
+mod time;
+
+use crate::{
+    api::{
+        self,
+        deleted::{self, Keeper},
+        flux,
+        menus::{self, Menu},
+        messages::{self},
+        texts,
+    },
+    plugins::{Controls, Plugin},
+    ui::kit,
+};
+use events::{learn, logged};
+use log::log;
+use look::{above, highlighted, look};
+use menu::{channel_items, items};
+use page::draw;
+use settings::SETTINGS;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+const NAME: &str = "MessageLogger";
+
+pub const PLUGIN: Plugin = Plugin {
+    name: NAME,
+    description: "Temporarily logs deleted and edited messages.",
+    required: false,
+    start: Some(start),
+    controls: Some(&Controls {
+        ready: || READY.load(Ordering::Acquire),
+        enabled: || SETTINGS.get().enabled,
+        switch: || SETTINGS.change(|settings| settings.enabled = !settings.enabled),
+        settings: Some(|_| kit::open(NAME)),
+    }),
+    page: Some(draw),
+};
+
+static READY: AtomicBool = AtomicBool::new(false);
+
+fn start() -> Result<(), String> {
+    api::install()?;
+    if !deleted::ready() {
+        return Err("deleted messages cannot be kept on this build".into());
+    }
+    if !texts::ready() {
+        eprintln!("[waveycord] Edits cannot be shown on this build.");
+    }
+    flux::intercept(|event| {
+        learn(event);
+        flux::Action::Pass
+    });
+    deleted::keep(Keeper { wants, kept });
+    messages::restyle(look);
+    texts::above(above);
+    // `messageLogger.css`: a deleted message has no buttons.
+    texts::without_buttons(|id| SETTINGS.get().enabled && highlighted(&log(), id));
+    menus::patch(Menu::Message, items);
+    for menu in [Menu::Channel, Menu::GroupDm, Menu::Dm] {
+        menus::patch(menu, channel_items);
+    }
+    READY.store(true, Ordering::Release);
+    Ok(())
+}
+
+/// Whether to keep the message `id` if it is deleted: one that was on screen, and not
+/// only there for the user.
+fn wants(_channel: u64, id: u64) -> bool {
+    const EPHEMERAL: u64 = 1 << 6;
+    let settings = SETTINGS.get().clone();
+    settings.enabled
+        && settings.log_deletes
+        && log().seen.get(&id).is_some_and(|message| {
+            let flags = message["flags"].as_u64().unwrap_or_default();
+            flags & EPHEMERAL == 0 && logged(message, &settings)
+        })
+}
+
+/// Has a message that was deleted drawn as such.
+fn kept(_channel: u64, id: u64) {
+    let mut log = log();
+    let Some(message) = log.seen.get(&id).cloned() else {
+        return;
+    };
+    if log.deleted.insert(id) {
+        messages::changed(id);
+        // Not on this thread, which may be in the middle of the gateway's work.
+        std::thread::spawn(move || {
+            if let Err(error) = flux::dispatch("MESSAGE_UPDATE", &message) {
+                eprintln!("[waveycord] A deleted message shows as such later: {error}");
+            }
+        });
+    }
+}

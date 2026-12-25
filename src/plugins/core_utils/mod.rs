@@ -1,4 +1,4 @@
-use super::Plugin;
+use crate::plugins::Plugin;
 
 pub const PLUGIN: Plugin = Plugin {
     name: "CoreUtils",

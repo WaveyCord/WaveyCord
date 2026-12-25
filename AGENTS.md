@@ -20,6 +20,14 @@
 - `STATUS.md` has what is known to work. Update it when a plugin is added, changed or
   tried. Only what someone tried in a running Discord counts as working.
 
+## Small files
+
+- Every plugin has a folder of its own in `src/plugins`. Its `mod.rs` has the plugin
+  itself and how it starts; the rest goes in files by what they do, such as
+  `settings.rs`, `page.rs`, and `tests.rs`.
+- The same goes for everything else: once a file does more than one thing, or gets longer
+  than about 300 lines, make it a folder and split it. Tables of data may be longer.
+
 ## Where things come from
 
 - Never write in the code where something was copied or ported from: no project or
