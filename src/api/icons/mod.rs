@@ -28,6 +28,13 @@ pub(crate) fn icon(name: &str) -> Option<u16> {
     u16::try_from(at).ok()
 }
 
+/// The same for the toolbar over a message, the menus and the chat bar. Discord crashed when
+/// that toolbar had one of ours, so these get the Mana icon that comes closest.
+pub(crate) fn mana_icon(name: &str) -> Option<u16> {
+    let ours = SHAPES.iter().find(|shape| shape.name == name);
+    icon(ours.map_or(name, |shape| shape.stand_in))
+}
+
 pub(super) fn install(found: Icons) -> Result<(), String> {
     let Icons { mut names, table } = found;
     let ours = table.and_then(|table| {

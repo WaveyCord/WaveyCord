@@ -19,6 +19,7 @@
 - Never guess a patch, always read the phoenix binary and use accurate patches, so they work.
 - `STATUS.md` has what is known to work. Update it when a plugin is added, changed or
   tried. Only what someone tried in a running Discord counts as working.
+- Never assume. always verify something. do not write code until you have collected enough evidence from the binary that that's how it works.
 
 ## Small files
 
@@ -51,3 +52,5 @@
 - If a part cannot be matched on Discord's native client, leave it out and say so in
   the README. Do not swap in something else without asking.
 - Compare the result with Vencord point by point before calling a port done.
+
+

@@ -111,7 +111,7 @@ pub(super) fn icon_button(
 ) -> Option<Button> {
     let controls = SYMBOLS.get()?.controls.as_ref()?;
     let looks = controls.looks.as_ref()?;
-    let icon = crate::api::icon(name)?;
+    let icon = crate::api::mana_icon(name)?;
     let mut button = Button([0; layout::SCRATCH]);
     // SAFETY: as for `button`, which this one starts out as.
     unsafe {

@@ -1,4 +1,6 @@
 pub mod api;
+#[cfg(target_os = "linux")]
+mod crash;
 pub mod elf;
 pub mod engine;
 mod guard;

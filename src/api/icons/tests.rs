@@ -9,6 +9,7 @@ fn shapes_are_square_drawings_with_names_of_their_own() {
         let view = view.split('"').next().unwrap().split(' ');
         let view = view.map(|n| n.parse::<f32>().unwrap()).collect::<Vec<_>>();
         assert_eq!((view.len(), view[2]), (4, view[3]), "{}", shape.name);
+        assert!(!shape.stand_in.starts_with("waveycord"));
         assert!(shape.drawing.contains("fill=\"black\""));
     }
 }

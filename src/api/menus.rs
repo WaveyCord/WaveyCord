@@ -293,7 +293,7 @@ unsafe fn native(makers: &Makers, target: Target, item: Item) -> Scratch {
             usize,
             unsafe extern "C" fn(*mut Scratch, *mut Scratch, *const u8, usize) -> *mut Scratch,
         >(makers.with_id)(&mut named, &mut built, item.id.as_ptr(), item.id.len());
-        if let Some(icon) = item.icon.and_then(super::icon) {
+        if let Some(icon) = item.icon.and_then(super::mana_icon) {
             let mut before = std::mem::replace(&mut named, Scratch::new());
             std::mem::transmute::<usize, With<u16>>(makers.with_icon)(
                 &mut named,

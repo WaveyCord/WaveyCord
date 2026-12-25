@@ -3,7 +3,7 @@
 //! Discord has a function for each button there, which gives an element or nothing.
 //! That of the emoji button gives ours along with its own.
 use super::{
-    App, icon,
+    App, mana_icon,
     messages::{self, ViewId},
 };
 use crate::{
@@ -95,7 +95,7 @@ unsafe fn add(out: *mut AnyElement, window: *mut c_void, app: *mut c_void) {
     let looks = buttons
         .into_iter()
         .filter_map(|button| Some((button, (button.look)()?)))
-        .filter(|(_, look)| icon(look.icon).is_some())
+        .filter(|(_, look)| mana_icon(look.icon).is_some())
         .collect::<Vec<_>>();
     if looks.is_empty() {
         return;

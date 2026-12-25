@@ -71,7 +71,7 @@ pub(super) unsafe extern "C" fn react_detour(node: Node, shown: usize, cx: Conte
     let message = get(id);
     let buttons = list(&BUTTONS).into_iter().filter_map(|button| {
         let look = (button.look)(message.as_ref()?)?;
-        Some((button, crate::api::icon(look.icon)?, look.label))
+        Some((button, crate::api::mana_icon(look.icon)?, look.label))
     });
     let buttons = buttons.filter(|_| guard::allowed(guard::Part::Toolbar));
     for (button, icon, label) in buttons {

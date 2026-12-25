@@ -106,6 +106,8 @@ fn begin() -> io::Result<()> {
         fs::write(&list, format!("{version}\n{}", lines.collect::<String>()))?;
     }
     let _ = OFF.set(off);
+    #[cfg(target_os = "linux")]
+    crate::crash::start(&own.join("last-crash.txt"));
 
     let file = fs::File::options()
         .read(true)

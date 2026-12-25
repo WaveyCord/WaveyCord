@@ -22,6 +22,13 @@ enough. Update this table whenever a plugin is tried or changed.
 | ReadAllNotificationsButton | ✅ Works | Tried December 25, 2026. Its new gray look has not been tried |
 | Translate | ✅ Works | Tried December 25, 2026. Missing: the chat bar button opening its window, turning green, and shift or right click |
 
+## Icons
+
+Vencord's exact icons show after names and next to translations. The toolbar over a
+message, the menus and the chat bar have Discord's closest ones instead: on December 25,
+2026 Discord crashed right after that toolbar got ours, and why is not known yet. If it
+crashes like that again, `~/.config/waveycord-mod/last-crash.txt` has where.
+
 ## MessageLogger
 
 | Part | Status | Notes |

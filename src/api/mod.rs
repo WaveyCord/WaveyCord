@@ -64,7 +64,7 @@ impl App {
     }
 }
 
-pub(crate) use icons::icon;
+pub(crate) use icons::{icon, mana_icon};
 
 fn panicked<T>(_: Box<dyn Any + Send>) -> Result<T, String> {
     Err("lookup panicked".to_owned())
