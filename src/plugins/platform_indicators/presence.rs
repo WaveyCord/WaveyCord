@@ -17,6 +17,8 @@ pub(super) type Platforms = BTreeMap<String, String>;
 pub(super) struct Known {
     pub(in crate::plugins) platforms: HashMap<u64, Platforms>,
     pub(in crate::plugins) own: Option<u64>,
+    /// The id of this client's own session.
+    pub(in crate::plugins) session: Option<String>,
 }
 
 pub(super) static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Mutex::default);
@@ -51,6 +53,7 @@ pub(super) fn hear(event: &Event<'_>) {
     let mut known = known();
     if event.name == "READY" {
         known.own = id(&data["user"]["id"]);
+        known.session = data["session_id"].as_str().map(str::to_owned);
     }
     if own && let Some(user) = known.own {
         let list = if data.is_array() {
@@ -58,7 +61,7 @@ pub(super) fn hear(event: &Event<'_>) {
         } else {
             &data["sessions"]
         };
-        found.push((user, sessions(list)));
+        found.push((user, sessions(list, known.session.as_deref())));
     }
     // Once each, so the terminal tells how far this gets.
     static HEARD: AtomicBool = AtomicBool::new(false);
@@ -107,8 +110,10 @@ pub(super) fn presences(data: &Value, found: &mut Vec<(u64, Platforms)>) {
     }
 }
 
-/// The user's own platforms: of two sessions on one, the more present counts.
-pub(super) fn sessions(list: &Value) -> Platforms {
+/// The user's own platforms: of two sessions on one, the more present counts. This one is
+/// `this`, which is on a desktop whatever Discord makes of it, also while invisible.
+pub(super) fn sessions(list: &Value, this: Option<&str>) -> Platforms {
+    const DESKTOP: &str = "desktop";
     let presence = |status: &str| match status {
         "online" => 2,
         "idle" => 1,
@@ -119,11 +124,18 @@ pub(super) fn sessions(list: &Value) -> Platforms {
         .into_iter()
         .flatten()
         .filter_map(|session| {
-            let client = session["client_info"]["client"].as_str()?;
+            let own = this.is_some() && session["session_id"].as_str() == this;
+            let client = session["client_info"]["client"].as_str();
+            let client = if own { DESKTOP } else { client? };
             let status = session["status"].as_str()?;
             (client != "unknown").then(|| (client.to_owned(), status.to_owned()))
         })
         .collect::<Vec<_>>();
     list.sort_by_key(|(_, status)| presence(status));
-    list.into_iter().collect()
+    let mut platforms = list.into_iter().collect::<Platforms>();
+    if this.is_some() {
+        let invisible = || "invisible".to_owned();
+        platforms.entry(DESKTOP.into()).or_insert_with(invisible);
+    }
+    platforms
 }

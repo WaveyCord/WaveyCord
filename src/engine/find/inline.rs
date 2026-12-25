@@ -24,6 +24,10 @@ pub struct Inline {
     pub muted: u16,
 }
 
+/// How a text button starts: with which look it has, a `u32`. This one goes by the color
+/// after it, as `0xRRGGBBAA`.
+pub const EXACT: u32 = 5;
+
 /// Mana's `Icon`, as what adds one to a box fills it in.
 pub mod icon {
     /// Which it has of the ways to have an id: none, all bits set.
@@ -48,6 +52,13 @@ pub fn find(index: &Index, styled: usize, muted: usize, title: u32) -> Result<In
     let link_into_any = into_any(index, b"mana_gpui::components::button::TextButton")?;
     if !filled(index, icon_into_any) {
         return Err("an icon is filled in differently".into());
+    }
+    let draws = index.naming("components/button.rs").into_iter();
+    if !draws
+        .into_iter()
+        .any(|draw| exact(index, &index.code(draw)))
+    {
+        return Err("a text button's color is chosen differently".into());
     }
     let size = copied(&index.code(link_into_any)).ok_or("a text button's size not found")?;
 
@@ -114,6 +125,44 @@ pub fn find(index: &Index, styled: usize, muted: usize, title: u32) -> Result<In
         link_text,
         link_into_any,
         muted: style.ok_or("the style of muted text not found")?,
+    })
+}
+
+/// Whether `code` reads a look and a color, replaces the color by one of the theme's for
+/// most looks, but goes past that for [`EXACT`].
+fn exact(index: &Index, code: &[Instruction]) -> bool {
+    /// How far the table of looks may be from where they are read.
+    const NEAR: usize = 48;
+    let loads = |one: &Instruction, at: u64| {
+        one.mnemonic() == Mnemonic::Mov
+            && one.op0_register().is_gpr32()
+            && one.op1_kind() == OpKind::Memory
+            && one.memory_index() == Register::None
+            && one.memory_displacement64() == at
+    };
+    code.windows(2).enumerate().any(|(at, two)| {
+        if !loads(&two[0], 0) || !loads(&two[1], 4) || two[0].memory_base() != two[1].memory_base()
+        {
+            return false;
+        }
+        let color = two[1].op0_register();
+        let near = &code[at + 2..code.len().min(at + NEAR)];
+        let replaced = near
+            .windows(2)
+            .find(|two| two[0].op0_register() == color && two[0].memory_index() != Register::None);
+        let Some(past) = replaced.map(|two| two[1].ip() as usize) else {
+            return false;
+        };
+        let tables = near
+            .iter()
+            .filter(|one| one.mnemonic() == Mnemonic::Lea && one.is_ip_rel_memory_operand());
+        tables.into_iter().any(|one| {
+            let table = one.ip_rel_memory_address() as usize;
+            let entry = index.image.read(table + EXACT as usize * 4, 4);
+            let entry = entry.and_then(|entry| entry.try_into().ok());
+            let to = entry.map(|entry| i32::from_le_bytes(entry) as isize);
+            to.is_some_and(|to| table.wrapping_add_signed(to) == past)
+        })
     })
 }
 

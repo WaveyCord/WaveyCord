@@ -5,6 +5,7 @@ use super::{
     strings::SharedString,
     symbols::{ComponentFn, SYMBOLS},
 };
+use crate::engine::find::inline::EXACT;
 use crate::{
     engine::find::{
         inline,
@@ -177,11 +178,21 @@ pub(super) fn icon(symbols: &Symbols, name: &str, size: f32, color: u32) -> Opti
     Some(out)
 }
 
-/// Mana's button that is only its label, in the style of muted text around it.
+/// How a text button looks.
+#[derive(Clone, Copy)]
+pub(super) enum Label {
+    /// As a link, in the style of muted text around it.
+    Link,
+    /// In 14 pixels and a color of its own, as `0xRRGGBBAA`.
+    Small(u32),
+}
+
+/// Mana's button that is only its label.
 pub(super) fn text_button(
     symbols: &Symbols,
     id: &'static str,
     label: &'static str,
+    look: Label,
     handler: &'static Handler,
 ) -> Option<AnyElement> {
     let inline = symbols.inline.as_ref()?;
@@ -208,6 +219,9 @@ pub(super) fn text_button(
             .add(inline.link_text)
             .cast::<u16>()
             .write_unaligned(inline.muted);
+        if let Label::Small(color) = look {
+            start.cast::<[u32; 2]>().write_unaligned([EXACT, color]);
+        }
         std::mem::transmute::<usize, ComponentFn>(inline.link_into_any)(
             &mut out,
             &mut button,

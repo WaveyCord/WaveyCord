@@ -1,7 +1,7 @@
 //! What goes in and around the rows of messages.
 use super::{
     boxes::{AnyElement, column, element, painted, push, push_any, styled},
-    buttons::{Look, dressed, holding, icon, icon_button, text_button},
+    buttons::{Label, Look, dressed, holding, icon, icon_button, text_button},
     kit,
     strings::keep,
     symbols::{AnyFn, SYMBOLS},
@@ -29,14 +29,18 @@ pub unsafe fn below(slot: *mut AnyElement, buttons: &[rail::Button]) {
     else {
         return;
     };
-    let mut all = styled(style, column(symbols), |pen| pen.align_items(ALIGN_CENTER));
+    let mut all = styled(style, column(symbols), |pen| {
+        pen.gap(0.25);
+        pen.align_items(ALIGN_CENTER);
+    });
     unsafe {
         let mut theirs = slot.read();
         push_any(symbols, &mut all, &raw mut theirs);
         for button in buttons {
             let click = button.click;
             let handler = kit::handler(kit::action(button.id, Rc::new(click)));
-            if let Some(mut made) = text_button(symbols, button.id, button.label, handler) {
+            let look = theme::color(button.color).map_or(Label::Link, Label::Small);
+            if let Some(mut made) = text_button(symbols, button.id, button.label, look, handler) {
                 push_any(symbols, &mut all, &raw mut made);
             }
         }
@@ -176,7 +180,7 @@ pub unsafe fn accessory(row: *mut c_void, message: u64, note: &Accessory) {
         let run = Rc::new(move |app: &App| press(message, app));
         let id = keep(&format!("waveycord-{}-{message}", link.label));
         let handler = kit::handler(kit::action(id, run));
-        if let Some(mut pressed) = text_button(symbols, id, link.label, handler) {
+        if let Some(mut pressed) = text_button(symbols, id, link.label, Label::Link, handler) {
             let mut line = styled(style, element(symbols), |pen| pen.align_items(ALIGN_CENTER));
             line = push(symbols, line, muted(symbols, link.around[0]));
             unsafe { push_any(symbols, &mut line, &raw mut pressed) };

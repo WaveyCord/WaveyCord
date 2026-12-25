@@ -11,16 +11,16 @@ enough. Update this table whenever a plugin is tried or changed.
 
 | Plugin | Status | Notes |
 | --- | --- | --- |
-| AlwaysTrust | ⬜ Not tried | |
+| AlwaysTrust | ✅ Works | Tried December 25, 2026 |
 | AnonymiseFileNames | ✅ Works | Tried December 25, 2026, its settings too |
 | ClearURLs | ✅ Works | Tried December 25, 2026 |
 | CoreUtils | ✅ Works | Tried December 25, 2026 |
 | GifProviderSwitcher | ❌ Broken | Discord's server ignores the provider and always gives Klipy's GIFs, seen December 25, 2026 |
-| HideMedia | ⬜ Not tried | |
-| MessageLogger | 🟡 Partly | See below |
-| PlatformIndicators | 🔧 Fixed, try again | Showed nothing after names without a badge. Only in messages so far. Missing: the member list, profile badges, the names of platforms when hovering, and coloring Discord's own mobile indicator |
-| ReadAllNotificationsButton | ⬜ Not tried | Marks everything as read on Discord's server too. The label has the color of a link, not gray as it should |
-| Translate | 🟡 Partly | Works: translating messages. Not tried: the note as Vencord has it, with its icon and a Dismiss link that reacts to hovering. Missing: the chat bar button opening Vencord's window, turning green, and shift or right click |
+| HideMedia | ✅ Works | Tried December 25, 2026 |
+| MessageLogger | ✅ Works | Tried December 25, 2026, but for what is missing below |
+| PlatformIndicators | 🟡 Partly | Works: after names in messages. Not tried: your own while invisible. Missing: the member list, profile badges, the names of platforms when hovering, and coloring Discord's own mobile indicator |
+| ReadAllNotificationsButton | ✅ Works | Tried December 25, 2026. Its new gray look has not been tried |
+| Translate | ✅ Works | Tried December 25, 2026. Missing: the chat bar button opening its window, turning green, and shift or right click |
 
 ## MessageLogger
 

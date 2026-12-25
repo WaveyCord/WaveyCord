@@ -25,8 +25,20 @@ fn the_more_present_of_two_sessions_counts() {
         session("mobile", "idle"),
         session("unknown", "online"),
     ]);
-    let platforms = sessions(&list);
+    let platforms = sessions(&list, None);
     assert_eq!(platforms["desktop"], "online");
     assert_eq!(platforms["mobile"], "idle");
     assert_eq!(platforms.len(), 2);
+}
+
+#[test]
+fn this_client_is_on_a_desktop_even_when_invisible() {
+    let list = json!([
+        { "session_id": "a", "status": "invisible", "client_info": { "client": "unknown" } },
+        { "session_id": "b", "status": "idle", "client_info": { "client": "web" } },
+    ]);
+    let platforms = sessions(&list, Some("a"));
+    assert_eq!(platforms["desktop"], "invisible");
+    assert_eq!(platforms["web"], "idle");
+    assert_eq!(sessions(&json!([]), Some("a"))["desktop"], "invisible");
 }

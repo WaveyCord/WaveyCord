@@ -14,6 +14,8 @@ use std::sync::{OnceLock, PoisonError, RwLock};
 pub struct Button {
     pub id: &'static str,
     pub label: &'static str,
+    /// A color of the theme, without `--`.
+    pub color: &'static str,
     /// Whether it is there for now.
     pub shown: fn() -> bool,
     pub click: fn(&App),

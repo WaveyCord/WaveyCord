@@ -37,6 +37,7 @@ fn start() -> Result<(), String> {
     rail::add(rail::Button {
         id: "waveycord-read-all",
         label: "Read All",
+        color: "interactive-icon-default",
         shown: || {
             let shown = SETTINGS.get().enabled && read::ready();
             if shown {
