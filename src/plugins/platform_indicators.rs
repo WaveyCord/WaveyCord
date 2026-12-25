@@ -16,7 +16,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, HashMap},
-    sync::{LazyLock, Mutex, MutexGuard, PoisonError},
+    sync::{
+        LazyLock, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 const NAME: &str = "PlatformIndicators";
@@ -29,7 +32,10 @@ pub const PLUGIN: Plugin = Plugin {
     controls: Some(&Controls {
         ready: decorations::ready,
         enabled: || SETTINGS.get().enabled,
-        switch: || SETTINGS.change(|settings| settings.enabled = !settings.enabled),
+        switch: || {
+            SETTINGS.change(|settings| settings.enabled = !settings.enabled);
+            decorations::everywhere(shows());
+        },
         settings: Some(|_| kit::open(NAME)),
     }),
     page: Some(draw),
@@ -75,19 +81,21 @@ fn start() -> Result<(), String> {
         Action::Pass
     });
     decorations::add(|message| {
-        let shows = {
-            let settings = SETTINGS.get();
-            settings.enabled && settings.messages
-        };
         let author = &message.json["author"];
-        if !shows || author["bot"] == true {
+        if !shows() || author["bot"] == true {
             return Vec::new();
         }
         let known = known();
         let platforms = id(&author["id"]).and_then(|id| known.platforms.get(&id));
         platforms.map(signs).unwrap_or_default()
     });
+    decorations::everywhere(shows());
     Ok(())
+}
+
+fn shows() -> bool {
+    let settings = SETTINGS.get();
+    settings.enabled && settings.messages
 }
 
 /// Vencord's icons, in the sizes that it has them in and the color of each status.
@@ -145,6 +153,12 @@ fn hear(event: &Event<'_>) {
             &data["sessions"]
         };
         found.push((user, sessions(list)));
+    }
+    // Once each, so the terminal tells how far this gets.
+    static HEARD: AtomicBool = AtomicBool::new(false);
+    if !found.is_empty() && !HEARD.swap(true, Ordering::Relaxed) {
+        let (count, name) = (found.len(), event.name);
+        eprintln!("[waveycord] {NAME}: {name} told of {count} statuses.");
     }
     let mut changed = Vec::new();
     for (user, platforms) in found {
@@ -217,6 +231,7 @@ fn draw(page: &mut Page) {
         now.messages,
         |app| {
             SETTINGS.change(|settings| settings.messages = !settings.messages);
+            decorations::everywhere(shows());
             app.redraw_messages();
         },
     );

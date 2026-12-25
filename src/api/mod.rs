@@ -132,7 +132,7 @@ pub fn install() -> Result<(), String> {
             });
             let (messages, nodes) = messages?;
             let shared = messages.id + find::message::COUNTED;
-            let header = find::header::find(&index, shared, elements.div_into_any);
+            let header = find::header::find(&index, messages.row, shared, elements.div_into_any);
             messages::install(messages)?;
             views::install(nodes);
             for (name, result) in [

@@ -223,6 +223,22 @@ pub unsafe fn words(writes: &[(usize, usize)]) -> Result<(), String> {
     Ok(())
 }
 
+/// Changes the byte at `at`, which is `from`, to `to`.
+///
+/// # Safety
+/// The program runs well with either, and no other thread is running it.
+pub unsafe fn byte(at: usize, from: u8, to: u8) -> Result<(), String> {
+    use std::os::unix::fs::FileExt;
+    // SAFETY: the caller's word that this is mapped code.
+    if unsafe { (at as *const u8).read_volatile() } != from {
+        return Err(format!("the byte at {at:#x} is another one"));
+    }
+    // Written through the kernel, the page never has to stop being code.
+    let memory = std::fs::File::options().write(true).open("/proc/self/mem");
+    let written = memory.and_then(|memory| memory.write_all_at(&[to], at as u64));
+    written.map_err(|error| format!("{at:#x} cannot be written: {error}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

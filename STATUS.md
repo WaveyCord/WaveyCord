@@ -18,7 +18,7 @@ enough. Update this table whenever a plugin is tried or changed.
 | GifProviderSwitcher | ❌ Broken | Discord's server ignores the provider and always gives Klipy's GIFs, seen December 25, 2026 |
 | HideMedia | ⬜ Not tried | |
 | MessageLogger | 🟡 Partly | See below |
-| PlatformIndicators | ⬜ Not tried | Only in messages so far. Missing: the member list, profile badges, the names of platforms when hovering, and coloring Discord's own mobile indicator |
+| PlatformIndicators | 🔧 Fixed, try again | Showed nothing after names without a badge. Only in messages so far. Missing: the member list, profile badges, the names of platforms when hovering, and coloring Discord's own mobile indicator |
 | Translate | 🟡 Partly | Works: translating messages. Not tried: the note as Vencord has it, with its icon and a Dismiss link that reacts to hovering. Missing: the chat bar button opening Vencord's window, turning green, and shift or right click |
 
 ## MessageLogger

@@ -1,6 +1,6 @@
 //! What draws the name line of a message: the name, the role icon and the badges.
 use crate::engine::{index::Index, one};
-use iced_x86::{Mnemonic, OpKind, Register};
+use iced_x86::{Code, Instruction, Mnemonic, OpKind, Register};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug)]
@@ -9,10 +9,16 @@ pub struct Header {
     pub draw: usize,
     /// Where the line keeps its message, an `Arc`.
     pub message: usize,
+    /// The short jump to making this for an author with the last of its parts. One
+    /// without any skips it, unless this always jumps.
+    pub any: usize,
 }
 
-/// `id` is where an `Arc` of a message has its id, its counts included.
-pub fn find(index: &Index, id: usize, into_any: usize) -> Result<Header, String> {
+/// `jne` and `jmp`, by a byte.
+pub const JUMPS: [u8; 2] = [0x75, 0xEB];
+
+/// `row` is what builds a message. `id` is where an `Arc` of a message has its id, its counts included.
+pub fn find(index: &Index, row: usize, id: usize, into_any: usize) -> Result<Header, String> {
     let icons = index.users(b"author-role-icon");
     let icons = icons.into_iter().collect::<BTreeSet<_>>();
     let lines = index.users(b"leaderboard-badge").into_iter();
@@ -49,5 +55,52 @@ pub fn find(index: &Index, id: usize, into_any: usize) -> Result<Header, String>
     Ok(Header {
         draw,
         message: one(found, "the message of a name line")?,
+        any: any(&index.code(row), &parts(&code, line))?,
     })
+}
+
+/// Where the line keeps whether it has each of its parts, which it asks one by one.
+fn parts(code: &[Instruction], line: Register) -> Vec<u64> {
+    let asks = code.iter().filter(|one| {
+        one.mnemonic() == Mnemonic::Cmp
+            && one.memory_base() == line
+            && one.memory_size().size() == 1
+            && one.immediate(1) == 1
+    });
+    asks.map(|one| one.memory_displacement64()).collect()
+}
+
+/// The row fills in the `parts` after it jumped there for any of them, or else went on
+/// to have nothing: `jne some; xor eax, eax; jmp past; some:`.
+fn any(row: &[Instruction], parts: &[u64]) -> Result<usize, String> {
+    /// How far apart the jump and the parts may be.
+    const NEAR: usize = 80;
+    let found = row.windows(4).enumerate().filter(|(at, four)| {
+        let [some, nothing, past, next] = four else {
+            return false;
+        };
+        let fills = |part: &u64| {
+            let after = row[*at..].iter().take(NEAR);
+            let mut stores = after.filter(|one| {
+                one.op0_kind() == OpKind::Memory
+                    && one.memory_size().size() == 1
+                    && one.memory_displacement64() == *part
+            });
+            stores.next().is_some()
+        };
+        let others = row[at.saturating_sub(12)..*at].iter();
+        let others = others
+            .filter(|one| one.code() == Code::Jne_rel8_64 && one.near_branch_target() == next.ip());
+        some.code() == Code::Jne_rel8_64
+            && some.near_branch_target() == next.ip()
+            && nothing.mnemonic() == Mnemonic::Xor
+            && nothing.op0_register() == Register::EAX
+            && nothing.op1_register() == Register::EAX
+            && past.mnemonic() == Mnemonic::Jmp
+            && others.count() >= 3
+            && parts.len() >= 3
+            && parts.iter().all(fills)
+    });
+    let found = found.map(|(_, four)| four[0].ip() as usize).collect();
+    one(found, "what skips the name line of most messages")
 }

@@ -68,7 +68,7 @@ mod tests {
         let nodes = super::node::find(&index, color).unwrap();
         let messages = super::message::find(&index, &nodes).unwrap();
         let shared = messages.id + 16;
-        let header = super::header::find(&index, shared, ui.div_into_any).unwrap();
+        let header = super::header::find(&index, messages.row, shared, ui.div_into_any).unwrap();
         println!("{header:x?}");
         let menus = super::menus::find(&index).unwrap();
         let emojis = super::content::emojis(&index).unwrap();
