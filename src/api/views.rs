@@ -201,6 +201,12 @@ unsafe fn decide<const KIND: usize>(view: *const u8, original: &Original) -> Dra
     draw
 }
 
+/// A node with nothing in it, once those can be made.
+pub(super) fn empty() -> Option<Node> {
+    // SAFETY: Discord's own, which takes nothing.
+    EMPTY.get().map(|empty| unsafe { empty() })
+}
+
 /// A node with `line` in Discord's own small muted text.
 unsafe fn text_node(line: &'static str) -> Node {
     /// Discord's text style for descriptions.

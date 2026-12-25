@@ -24,6 +24,8 @@ pub enum Menu {
     Message,
     Channel,
     GroupDm,
+    /// A DM with one person.
+    Dm,
 }
 
 /// What a menu was opened on.
@@ -80,6 +82,7 @@ const CLICKS: usize = 256;
 
 static MENUS: OnceLock<Menus> = OnceLock::new();
 static MESSAGE: OnceLock<BuildFn> = OnceLock::new();
+static DM: OnceLock<BuildFn> = OnceLock::new();
 static TARGETS: [OnceLock<BuildFn>; 2] = [const { OnceLock::new() }; 2];
 static ROWS: OnceLock<BuildFn> = OnceLock::new();
 static PATCHES: RwLock<Vec<(Menu, Patch)>> = RwLock::new(Vec::new());
@@ -131,6 +134,7 @@ pub fn install(found: Menus) -> Result<(), String> {
     };
     let _ = MESSAGE.set(hook(found.message, message_detour)?);
     let _ = ROWS.set(hook(found.rows, rows_detour)?);
+    let _ = DM.set(hook(found.dm, dm_detour)?);
     let detours = [target_detour::<0> as BuildFn, target_detour::<1>];
     for ((target, detour), slot) in found.targets.into_iter().zip(detours).zip(&TARGETS) {
         let _ = slot.set(hook(target, detour)?);
@@ -164,6 +168,28 @@ unsafe extern "C" fn message_detour(
         id,
     };
     let _ = std::panic::catch_unwind(|| unsafe { add(&menus.items, out.cast(), target) });
+    result
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe extern "C" fn dm_detour(
+    out: *mut c_void,
+    id: usize,
+    a2: usize,
+    a3: usize,
+    a4: usize,
+    a5: usize,
+    a6: usize,
+    a7: usize,
+    scale: f32,
+) -> *mut c_void {
+    let result = unsafe { DM.wait()(out, id, a2, a3, a4, a5, a6, a7, scale) };
+    let target = Target {
+        menu: Menu::Dm,
+        id: id as u64,
+    };
+    let makers = &MENUS.wait().items;
+    let _ = std::panic::catch_unwind(|| unsafe { add(makers, out.cast(), target) });
     result
 }
 

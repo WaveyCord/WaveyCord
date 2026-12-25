@@ -6,8 +6,10 @@ pub mod host;
 mod native;
 mod patches;
 pub mod plugins;
+mod storage;
 mod style;
 mod ui;
+mod web;
 
 #[used]
 #[cfg_attr(target_os = "linux", unsafe(link_section = ".init_array"))]

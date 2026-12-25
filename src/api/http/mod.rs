@@ -4,7 +4,8 @@
 //! with. Every request then goes through one transport, where [`intercept`] sees
 //! it before it leaves.
 mod client;
-pub(super) mod memory;
+mod hold;
+pub(crate) mod memory;
 
 use crate::engine::{find::http::Http, hook};
 use client::{REQUESTS, RequestFn, Requests};
@@ -77,15 +78,18 @@ pub enum Action {
         path: Option<String>,
         body: Option<Vec<u8>>,
     },
+    /// It waits, without holding up others, for what this decides on a thread of
+    /// its own.
+    Wait(Box<dyn FnOnce() -> Action + Send>),
 }
 
 pub type Intercept = fn(&Outgoing<'_>) -> Action;
 
 static INTERCEPTS: RwLock<Vec<Intercept>> = RwLock::new(Vec::new());
 
-/// Has `intercept` decide on every request of Discord's. The first that does not
-/// let it pass wins. It runs on Discord's network threads, so it must be quick.
-/// Requests from [`send`] come by too.
+/// Has `intercept` decide on every request of Discord's, as those before it left
+/// it, until one blocks it. It runs on Discord's network threads, so it must be
+/// quick. Requests from [`send`] come by too.
 pub fn intercept(intercept: Intercept) {
     INTERCEPTS
         .write()
@@ -168,30 +172,32 @@ unsafe extern "C" fn request_detour(call: *mut u8) -> Object {
 unsafe extern "C" fn send_detour(transport: *const c_void, request: *mut c_void) -> Object {
     if !request.is_null() {
         // SAFETY: the live request Discord hands its transport.
-        let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
-            inspect(request.cast());
+        let held = catch_unwind(AssertUnwindSafe(|| unsafe {
+            inspect(transport, request.cast())
         }));
+        if let Ok(Some(held)) = held {
+            return held;
+        }
     }
     unsafe { SEND.wait()(transport, request) }
 }
 
-/// Shows `live` to the intercepts, and does what they decide.
+/// Shows `live` to the intercepts, and does what they decide. Where that is to wait,
+/// this takes it over and gives the future to go on with.
 ///
 /// # Safety
-/// It is what Discord hands its transport, before it is sent.
-unsafe fn inspect(live: *mut Raw) {
+/// Both are what Discord sends with, before it does.
+unsafe fn inspect(transport: *const c_void, live: *mut Raw) -> Option<Object> {
     let (action, url) = unsafe {
         let request = &*live;
-        let Ok(url) = std::str::from_utf8(request.url.bytes()) else {
-            return;
-        };
+        let url = std::str::from_utf8(request.url.bytes()).ok()?;
         let mut headers = request.headers.list();
         if api_path(url).is_some() {
             note(&headers);
         }
         let intercepts = INTERCEPTS.read().unwrap_or_else(PoisonError::into_inner);
         if intercepts.is_empty() {
-            return;
+            return None;
         }
         let method = match request.method[0] {
             1 => "GET",
@@ -213,15 +219,85 @@ unsafe fn inspect(live: *mut Raw) {
             headers: &headers,
             body,
         };
-        let action = intercepts
-            .iter()
-            .map(|intercept| intercept(&outgoing))
-            .find(|action| !matches!(action, Action::Pass))
-            .unwrap_or(Action::Pass);
+        let action = decide(&intercepts, &outgoing);
         // Owned, as the action may rewrite the URL it was read from.
         (action, url.to_owned())
     };
+    if let Action::Wait(decide) = action {
+        return unsafe { hold::hold(transport, live, url, decide) };
+    }
     unsafe { apply(action, &url, &mut *live) };
+    None
+}
+
+/// What `intercepts` make of `outgoing` together.
+fn decide(intercepts: &[Intercept], outgoing: &Outgoing<'_>) -> Action {
+    let mut left = intercepts;
+    while let Some((intercept, rest)) = left.split_first() {
+        match intercept(outgoing) {
+            Action::Pass => left = rest,
+            action => return go_on(action, rest, outgoing),
+        }
+    }
+    Action::Pass
+}
+
+/// Has the `rest` decide on what `action` makes of `outgoing`.
+fn go_on(action: Action, rest: &[Intercept], outgoing: &Outgoing<'_>) -> Action {
+    let (path, body) = match action {
+        Action::Pass => return decide(rest, outgoing),
+        Action::Block => return Action::Block,
+        Action::Change { path, body } => (path, body),
+        Action::Wait(wait) => {
+            let (method, url) = (outgoing.method.to_owned(), outgoing.url.to_owned());
+            let (headers, body) = (outgoing.headers.to_vec(), outgoing.body.to_vec());
+            let rest = rest.to_vec();
+            return Action::Wait(Box::new(move || {
+                let outgoing = Outgoing {
+                    method: &method,
+                    url: &url,
+                    headers: &headers,
+                    body: &body,
+                };
+                let mut action = go_on(wait(), &rest, &outgoing);
+                // This is the thread that waits.
+                while let Action::Wait(wait) = action {
+                    action = wait();
+                }
+                action
+            }));
+        }
+    };
+    let url = match (&path, outgoing.path()) {
+        (Some(path), Some(old)) => {
+            let base = outgoing.url.len() - old.len();
+            Some(outgoing.url[..base].to_owned() + path)
+        }
+        _ => None,
+    };
+    let next = Outgoing {
+        url: url.as_deref().unwrap_or(outgoing.url),
+        body: body.as_deref().unwrap_or(outgoing.body),
+        ..*outgoing
+    };
+    let later = decide(rest, &next);
+    merge(path, body, later)
+}
+
+/// `later` with what it leaves alone as changed before it.
+fn merge(path: Option<String>, body: Option<Vec<u8>>, later: Action) -> Action {
+    match later {
+        Action::Pass => Action::Change { path, body },
+        Action::Block => Action::Block,
+        Action::Change {
+            path: new_path,
+            body: new_body,
+        } => Action::Change {
+            path: new_path.or(path),
+            body: new_body.or(body),
+        },
+        Action::Wait(wait) => Action::Wait(Box::new(move || merge(path, body, wait()))),
+    }
 }
 
 /// Keeps the properties that Discord's client describes itself with.
@@ -243,7 +319,8 @@ fn note(headers: &[(String, String)]) {
 unsafe fn apply(action: Action, url: &str, request: &mut Raw) {
     let target = &mut request.url;
     let (path, body) = match action {
-        Action::Pass => return,
+        // What waited may not wait again.
+        Action::Pass | Action::Wait(_) => return,
         // The transport fails an empty URL before it connects.
         Action::Block => {
             target.length = 0;
@@ -300,6 +377,57 @@ mod tests {
         ] {
             assert_eq!(api_path(url), None, "{url}");
         }
+    }
+
+    #[test]
+    fn intercepts_build_on_each_other() {
+        fn add(outgoing: &Outgoing<'_>, text: &str) -> Action {
+            let body = [outgoing.body, text.as_bytes()].concat();
+            Action::Change {
+                path: None,
+                body: Some(body),
+            }
+        }
+        let first: Intercept = |outgoing| add(outgoing, "a");
+        let moves: Intercept = |_| Action::Change {
+            path: Some("/moved".into()),
+            body: None,
+        };
+        let waits: Intercept = |outgoing| {
+            let body = [outgoing.body, b"b"].concat();
+            Action::Wait(Box::new(move || Action::Change {
+                path: None,
+                body: Some(body),
+            }))
+        };
+        let last: Intercept = |outgoing| match outgoing.path() {
+            Some("/moved") => add(outgoing, "c"),
+            _ => Action::Block,
+        };
+        let request = Outgoing {
+            method: "POST",
+            url: "https://discord.com/api/v9/a",
+            headers: &[],
+            body: b"-",
+        };
+        let done = |intercepts: &[Intercept]| {
+            let mut action = decide(intercepts, &request);
+            while let Action::Wait(wait) = action {
+                action = wait();
+            }
+            match action {
+                Action::Change { path, body } => (path, body),
+                _ => (None, None),
+            }
+        };
+        let (path, body) = done(&[first, moves, waits, last]);
+        assert_eq!(path.as_deref(), Some("/moved"));
+        assert_eq!(body.as_deref(), Some(&b"-abc"[..]));
+        assert_eq!(done(&[first, waits, last]), (None, None));
+        assert!(matches!(
+            decide(&[|_| Action::Pass], &request),
+            Action::Pass
+        ));
     }
 
     #[test]

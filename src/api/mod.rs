@@ -3,6 +3,9 @@
 //! - [`views`] patches how any GPUI view draws.
 //! - [`menus`] adds items to Discord's own context menus.
 //! - [`messages`] adds buttons to the toolbar over a message, and text below it.
+//! - [`composer`] adds buttons to the chat bar.
+//! - [`deleted`] keeps messages that were deleted.
+//! - [`links`] leaves out warnings about links.
 //! - [`parts`] hides a message's emojis.
 //! - [`modal`] asks for text in Discord's own modal.
 //! - [`http`] sends REST requests through Discord's own client, and intercepts
@@ -10,12 +13,17 @@
 //! - [`flux`] intercepts and dispatches gateway events.
 //!
 //! A plugin calls [`install`] first, then registers what it needs.
+pub mod composer;
+pub mod deleted;
 pub mod flux;
 pub mod http;
+pub mod links;
 pub mod menus;
 pub mod messages;
 pub mod modal;
 pub mod parts;
+pub mod texts;
+pub mod theme;
 pub mod views;
 
 use crate::{
@@ -56,7 +64,7 @@ fn panicked<T>(_: Box<dyn Any + Send>) -> Result<T, String> {
 static ICONS: OnceLock<Vec<String>> = OnceLock::new();
 
 /// Discord's id for the Mana icon `name`.
-fn icon(name: &str) -> Option<u16> {
+pub(crate) fn icon(name: &str) -> Option<u16> {
     let at = ICONS.get()?.iter().position(|icon| icon == name)?;
     u16::try_from(at).ok()
 }
@@ -75,29 +83,51 @@ pub fn install() -> Result<(), String> {
             let (color, _) = ui::text_offsets().ok_or("text cannot be styled")?;
             let elements = ui::elements().ok_or("Discord's elements were not found")?;
             // Lookups only read, so they run side by side; hooks go in after.
-            let (messages, menus, modal, http, flux, emojis, stickers) =
-                std::thread::scope(|scope| {
-                    let menus = scope.spawn(|| find::menus::find(&index));
-                    let modal = scope.spawn(|| find::modal::find(&index, elements));
-                    let http = scope.spawn(|| find::http::find(&index));
-                    let flux = scope.spawn(|| flux::locate(&index));
-                    let emojis = scope.spawn(|| find::content::emojis(&index));
-                    let stickers = scope.spawn(|| find::content::stickers(&index));
-                    let nodes = find::node::find(&index, color);
-                    let messages = nodes.and_then(|nodes| {
-                        let messages = find::message::find(&index, &nodes)?;
-                        Ok((messages, nodes))
-                    });
-                    (
-                        messages,
-                        menus.join(),
-                        modal.join(),
-                        http.join(),
-                        flux.join(),
-                        emojis.join(),
-                        stickers.join(),
-                    )
+            let (
+                messages,
+                menus,
+                modal,
+                http,
+                flux,
+                emojis,
+                stickers,
+                bar,
+                links,
+                deleted,
+                theme,
+                texts,
+            ) = std::thread::scope(|scope| {
+                let menus = scope.spawn(|| find::menus::find(&index));
+                let modal = scope.spawn(|| find::modal::find(&index, elements));
+                let http = scope.spawn(|| find::http::find(&index));
+                let flux = scope.spawn(|| flux::locate(&index));
+                let emojis = scope.spawn(|| find::content::emojis(&index));
+                let stickers = scope.spawn(|| find::content::stickers(&index));
+                let deleted = scope.spawn(|| find::deleted::find(&index));
+                let texts = scope.spawn(|| find::texts::find(&index));
+                let theme = scope.spawn(|| find::theme::find(&index));
+                let links = scope.spawn(|| find::links::find(&index));
+                let bar = scope.spawn(|| find::content::emoji_button(&index));
+                let nodes = find::node::find(&index, color);
+                let messages = nodes.and_then(|nodes| {
+                    let messages = find::message::find(&index, &nodes)?;
+                    Ok((messages, nodes))
                 });
+                (
+                    messages,
+                    menus.join(),
+                    modal.join(),
+                    http.join(),
+                    flux.join(),
+                    emojis.join(),
+                    stickers.join(),
+                    bar.join(),
+                    links.join(),
+                    deleted.join(),
+                    theme.join(),
+                    texts.join(),
+                )
+            });
             let (messages, nodes) = messages?;
             messages::install(messages)?;
             views::install(nodes);
@@ -115,6 +145,10 @@ pub fn install() -> Result<(), String> {
                         .and_then(views::install_stickers),
                 ),
                 (
+                    "Chat bar buttons",
+                    bar.unwrap_or_else(panicked).and_then(composer::install),
+                ),
+                (
                     "Context menus",
                     menus.unwrap_or_else(panicked).and_then(menus::install),
                 ),
@@ -126,7 +160,23 @@ pub fn install() -> Result<(), String> {
                     "HTTP",
                     http.unwrap_or_else(panicked).and_then(http::install),
                 ),
-                // After HTTP, whose allocator it uses.
+                // After HTTP, whose allocator these use.
+                (
+                    "Link warnings",
+                    links.unwrap_or_else(panicked).and_then(links::install),
+                ),
+                (
+                    "Theme colors",
+                    theme.unwrap_or_else(panicked).and_then(theme::install),
+                ),
+                (
+                    "Earlier texts of messages",
+                    texts.unwrap_or_else(panicked).and_then(texts::install),
+                ),
+                (
+                    "Keeping deleted messages",
+                    deleted.unwrap_or_else(panicked).and_then(deleted::install),
+                ),
                 (
                     "Gateway events",
                     flux.unwrap_or_else(panicked)

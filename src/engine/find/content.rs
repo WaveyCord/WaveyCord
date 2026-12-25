@@ -212,6 +212,16 @@ fn images(index: &Index, renderer: usize) -> Result<[usize; 2], String> {
         .map_err(|found| format!("{} functions make an emoji's image", found.len()))
 }
 
+/// What draws the emoji button of the chat bar, as it does each of the others:
+/// `button(out, bar, state, window, context) -> out`, with nothing or an element.
+pub fn emoji_button(index: &Index) -> Result<usize, String> {
+    let labels = index.text(b"CHAT_INPUT_BUTTON_INSERT_EMOJI");
+    let users = index.referrers(labels);
+    let mut buttons = index.naming("chat/composer_buttons.rs");
+    buttons.retain(|button| users.contains(button) && !index.slots(*button).is_empty());
+    one(buttons, "the chat bar's emoji button")
+}
+
 /// The view that draws a message's stickers.
 pub fn stickers(index: &Index) -> Result<View, String> {
     let (_, id, _) = super::message::serializer(index)?;

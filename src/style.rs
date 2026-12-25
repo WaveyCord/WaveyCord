@@ -1,7 +1,6 @@
 //! Writes the styles of Discord's elements.
 pub use crate::engine::find::style::Style;
 
-pub const ALIGN_FLEX_START: u8 = 2;
 pub const ALIGN_CENTER: u8 = 4;
 pub const JUSTIFY_CENTER: u8 = 4;
 const ABSOLUTE: u8 = 1;
@@ -68,6 +67,10 @@ impl Pen<'_> {
         self.lengths(self.at.padding, 1, rems);
     }
 
+    pub fn padding_right(&self, rems: f32) {
+        self.lengths(self.at.padding + 8, 1, rems);
+    }
+
     /// At the parent's bottom, over what else is there.
     pub fn over_bottom(&self) {
         self.put(self.at.position, ABSOLUTE);
@@ -76,6 +79,10 @@ impl Pen<'_> {
 
     pub fn least_height(&self, rems: f32) {
         self.lengths(self.at.min_size + 8, 1, rems);
+    }
+
+    pub fn tall(&self, rems: f32) {
+        self.lengths(self.at.size + 8, 1, rems);
     }
 
     /// Has the text inside lean.

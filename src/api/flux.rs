@@ -35,6 +35,11 @@ impl Event<'_> {
     pub fn json(&self) -> Option<serde_json::Value> {
         serde_json::from_slice(self.data).ok()
     }
+
+    /// As much of its data as `T` has.
+    pub fn read<T: serde::de::DeserializeOwned>(&self) -> Option<T> {
+        serde_json::from_slice(self.data).ok()
+    }
 }
 
 /// What becomes of an event.

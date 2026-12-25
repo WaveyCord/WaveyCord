@@ -30,16 +30,22 @@ pub fn install() -> Result<(), String> {
         return Err(crate::engine::UNSUPPORTED.into());
     }
     let index = Index::new(Image::loaded()?)?;
-    let (found, elements) = std::thread::scope(|scope| {
+    let (found, elements, select) = std::thread::scope(|scope| {
         let elements = scope.spawn(|| find::ui::find(&index));
+        let select = scope.spawn(|| find::select::find(&index));
         let found = find::settings::find(&index);
         (
             found,
             elements.join().expect("looking up elements panicked"),
+            select.join().expect("looking up the dropdown panicked"),
         )
     });
     let found = found?;
     ui::initialize(elements?)?;
+    match select {
+        Ok(select) => ui::set_select(select),
+        Err(error) => eprintln!("[waveycord] Dropdowns unavailable on this build: {error}"),
+    }
     PAGE.store(found.page, Ordering::Release);
     OPEN.store(found.open, Ordering::Release);
     // SAFETY: Discord's threads have not started. Each detour has the ABI of the

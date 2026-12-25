@@ -12,6 +12,7 @@ use crate::guard;
 use crate::ui::{self, AnyElement, Button, Div, Handler, PressVtable, SharedString};
 use std::{
     cell::{Cell, RefCell},
+    collections::HashMap,
     ffi::c_void,
     sync::{
         OnceLock,
@@ -34,8 +35,10 @@ pub struct Prompt {
     /// What the field starts with.
     pub value: String,
     /// Takes the text once Save is pressed.
-    pub save: fn(&str, &App),
+    pub save: Save,
 }
+
+pub type Save = Box<dyn Fn(&str, &App)>;
 
 struct Symbols {
     found: Modals,
@@ -82,8 +85,8 @@ thread_local! {
     static FILL: Cell<bool> = const { Cell::new(false) };
     /// The dialog's field, made once and kept.
     static FIELD: Cell<Option<Entity>> = const { Cell::new(None) };
-    /// The search on our page, likewise.
-    static SEARCH: Cell<Option<Entity>> = const { Cell::new(None) };
+    /// The fields on our page, likewise, by their names.
+    static FIELDS: RefCell<HashMap<String, Entity>> = RefCell::default();
     /// The view of User Settings.
     static VIEW: Cell<Option<ViewId>> = const { Cell::new(None) };
     /// Whether the press being dispatched was on the dialog itself.
@@ -222,16 +225,42 @@ unsafe fn input(
     }
 }
 
-/// The search field on our page, and what is typed in it.
+/// The text field that is kept as `name`, and what is typed in it. It starts with
+/// `value`.
 ///
 /// # Safety
 /// `window` and `app` are null or live, on the render thread.
-pub unsafe fn search(window: *mut c_void, app: *mut c_void) -> Option<(AnyElement, String)> {
+pub unsafe fn kept_field(
+    name: &str,
+    value: &str,
+    window: *mut c_void,
+    app: *mut c_void,
+) -> Option<(AnyElement, String)> {
     let found = &SYMBOLS.get()?.found.field;
+    let known = FIELDS.with_borrow(|fields| fields.get(name).copied());
     unsafe {
-        let field = field(found, &SEARCH, window, app)?;
+        let field = match known {
+            Some(field) => field,
+            None => {
+                let field = make_field(found, window, app)?;
+                FIELDS.with_borrow_mut(|fields| fields.insert(name.to_owned(), field));
+                fill(found, &field, value, app);
+                field
+            }
+        };
         let typed = text(found, field, app)?;
         Some((show(found, &field), typed))
+    }
+}
+
+/// Puts `value` in the field that is kept as `name`, if there is one yet.
+///
+/// # Safety
+/// `app` is null or live, on the render thread.
+pub unsafe fn refill(name: &str, value: &str, app: *mut c_void) {
+    let field = FIELDS.with_borrow(|fields| fields.get(name).copied());
+    if let (Some(field), Some(symbols), false) = (field, SYMBOLS.get(), app.is_null()) {
+        unsafe { fill(&symbols.found.field, &field, value, app) };
     }
 }
 
@@ -243,11 +272,17 @@ unsafe fn field(
     window: *mut c_void,
     app: *mut c_void,
 ) -> Option<Entity> {
-    if window.is_null() || app.is_null() {
-        return None;
-    }
     if let Some(field) = slot.get() {
         return Some(field);
+    }
+    let field = unsafe { make_field(found, window, app)? };
+    slot.set(Some(field));
+    Some(field)
+}
+
+unsafe fn make_field(found: &Field, window: *mut c_void, app: *mut c_void) -> Option<Entity> {
+    if window.is_null() || app.is_null() {
+        return None;
     }
     let mut field = Entity {
         id: (0, 0),
@@ -259,7 +294,6 @@ unsafe fn field(
             std::mem::transmute(found.new);
         new(&mut field, app, window);
     }
-    slot.set(Some(field));
     Some(field)
 }
 
@@ -436,12 +470,13 @@ unsafe extern "C" fn save(
     else {
         return;
     };
-    let save = OPEN.with_borrow(|prompt| prompt.as_ref().map(|prompt| prompt.save));
+    let Some(prompt) = OPEN.take() else {
+        return;
+    };
     unsafe {
-        dismiss(app);
-        if let Some(save) = save {
-            save(&text, &App::new(app));
-        }
+        (prompt.save)(&text, &App::new(app));
+        messages::redraw(VIEW.get(), app);
+        ui::redraw(app);
     }
 }
 

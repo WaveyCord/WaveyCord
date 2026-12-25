@@ -39,6 +39,8 @@ pub struct Menus {
     pub message_id: usize,
     /// `build(out, id, ..)` of a channel's menu and of a group DM's.
     pub targets: [usize; 2],
+    /// `build(out, id, ..)` of a DM's menu, by the DM's channel, which gives its items.
+    pub dm: usize,
     /// `rows(out, &mut items, ..)`, which both hand their items to.
     pub rows: usize,
 }
@@ -84,6 +86,24 @@ pub fn find(index: &Index) -> Result<Menus, String> {
     if rows_of_channel != rows_of_group {
         return Err("menus of channels and groups end differently".into());
     }
+    // What takes the items of this one goes through them itself.
+    let direct = index.naming("/dm_menu.rs").into_iter().filter(|&build| {
+        let fills = index.calls(build).iter().any(|call| call.1 == grow);
+        let walks = |function: usize| {
+            index.code(function).iter().any(|one| {
+                one.mnemonic() == Mnemonic::Imul
+                    && one.op_count() == 3
+                    && one.try_immediate(2).is_ok_and(|by| by == size as u64)
+            })
+        };
+        fills
+            && super::calling(index, build).into_iter().any(|caller| {
+                let calls = index.calls(caller);
+                let mut pairs = calls.windows(2);
+                pairs.any(|two| two[0].1 == build && walks(two[1].1))
+            })
+    });
+    let dm = one(direct.collect(), "a DM's menu")?;
     Ok(Menus {
         items: Items {
             size,
@@ -96,6 +116,7 @@ pub fn find(index: &Index) -> Result<Menus, String> {
         message,
         message_id: message_id(index, message)?,
         targets: [channel, group],
+        dm,
         rows: rows_of_channel,
     })
 }

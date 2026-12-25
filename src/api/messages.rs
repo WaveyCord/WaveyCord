@@ -1,6 +1,9 @@
 //! Adds buttons to the toolbar over a hovered message, and text below messages.
 //! Bindings adapted from Sunbird (EUPL-1.2); see THIRD_PARTY.md.
-use super::App;
+use super::{
+    App,
+    theme::{self, Tint},
+};
 use crate::engine::{
     find::message::{COMMAND_MESSAGE, COUNTED, Messages},
     hook,
@@ -14,7 +17,7 @@ use std::{
     collections::{HashMap, HashSet},
     ffi::c_void,
     rc::Rc,
-    sync::{OnceLock, PoisonError, RwLock},
+    sync::{Mutex, OnceLock, PoisonError, RwLock},
 };
 
 type Node = *mut c_void;
@@ -70,6 +73,9 @@ const MAX_SEEN: usize = 512;
 /// Button presses kept, far more than one toolbar's.
 const MAX_PRESSES: usize = 4096;
 
+/// Messages to draw again, which only the render thread can do.
+static CHANGED: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+
 /// A message, as Discord's own serializer writes it.
 pub struct Message {
     pub id: u64,
@@ -93,11 +99,30 @@ pub struct Button {
     pub click: fn(&Message, &App),
 }
 
-/// A line of muted text below a message.
+/// Lines of muted text below a message.
 pub struct Accessory {
+    /// Kept with [`ui::keep`] where it is made up.
     pub text: &'static str,
+    /// The name of a Mana icon before the text.
+    pub icon: Option<&'static str>,
     pub place: Place,
+    pub italic: bool,
+    /// A line of its own below it.
+    pub link: Option<Link>,
+    /// Whether it is about to change, so the message draws again and again.
+    pub changing: bool,
 }
+
+/// A line with a link in it, in Discord's own look.
+pub struct Link {
+    /// What is before the link and after it.
+    pub around: [&'static str; 2],
+    pub label: &'static str,
+    pub press: Press,
+}
+
+/// Runs with the message's id.
+pub type Press = fn(u64, &App);
 
 /// Where a line of an [`Accessory`] goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,6 +141,17 @@ pub type Accessories = fn(&Message) -> Option<Accessory>;
 /// Whether a message goes without its components.
 pub type Strip = fn(&Message) -> bool;
 
+/// How a message looks other than usual.
+#[derive(Clone, Copy, Default)]
+pub struct Colors {
+    /// Colors of the theme to draw it with.
+    pub tint: Option<Tint>,
+    /// What to lay behind it, as `0xRRGGBBAA`.
+    pub background: Option<u32>,
+}
+pub type Restyle = fn(&Message) -> Colors;
+
+static LOOKS: RwLock<Vec<Restyle>> = RwLock::new(Vec::new());
 static BUTTONS: RwLock<Vec<Button>> = RwLock::new(Vec::new());
 static ACCESSORIES: RwLock<Vec<Accessories>> = RwLock::new(Vec::new());
 static STRIPS: RwLock<Vec<Strip>> = RwLock::new(Vec::new());
@@ -136,6 +172,11 @@ pub fn add_accessory(accessory: Accessories) {
     add(&ACCESSORIES, accessory);
 }
 
+/// Has the messages that `look` picks drawn in other colors.
+pub fn restyle(look: Restyle) {
+    add(&LOOKS, look);
+}
+
 pub fn strip_components(strip: Strip) {
     add(&STRIPS, strip);
 }
@@ -148,6 +189,11 @@ pub fn get(id: u64) -> Option<Rc<Message>> {
 /// The view that lately drew the message `id`.
 pub(super) fn view(id: u64) -> Option<ViewId> {
     SEEN.with_borrow(|seen| seen.get(&id)?.view)
+}
+
+/// The message whose row is being built, with all of it.
+pub(super) fn drawing() -> Option<Rc<Message>> {
+    DRAWING.with_borrow(Clone::clone)
 }
 
 /// The message whose row is being built.
@@ -179,6 +225,7 @@ thread_local! {
     static SEEN: RefCell<HashMap<u64, Seen>> = RefCell::default();
     /// The message whose row is being built.
     static ROW_OF: Cell<Option<u64>> = const { Cell::new(None) };
+    static DRAWING: RefCell<Option<Rc<Message>>> = const { RefCell::new(None) };
     /// The press of the button being built.
     static BUILDING: Cell<Option<u64>> = const { Cell::new(None) };
     /// What each press stands for: a message and a button's id.
@@ -230,6 +277,7 @@ unsafe extern "C" fn row_detour(
 ) -> *mut c_void {
     let read = std::panic::catch_unwind(|| unsafe { read_row(row, window as *const u8) });
     let read = read.ok().flatten();
+    unsafe { redraw_changed(window as *mut c_void, a9 as *mut c_void) };
     // The row draws no components while their vector is empty. Nothing is
     // dropped, and the length goes back right after.
     let saved = read
@@ -239,8 +287,18 @@ unsafe extern "C" fn row_detour(
         .map(|length| (length, unsafe { length.replace(0) }))
         .collect::<Vec<_>>();
     let outer = ROW_OF.replace(read.as_ref().map(|(message, _)| message.id));
-    let result = unsafe { ROW.wait()(out, row, a2, a3, a4, a5, a6, a7, window, a9, a10, f0) };
+    let looks = read.iter().flat_map(|(message, _)| {
+        let looks = list(&LOOKS).into_iter();
+        looks.map(|look| look(message)).collect::<Vec<_>>()
+    });
+    let looks = looks.collect::<Vec<_>>();
+    let tint = looks.iter().find_map(|look| look.tint);
+    let outer_drawn = DRAWING.replace(read.as_ref().map(|(message, _)| message.clone()));
+    let result = theme::with(tint, || unsafe {
+        ROW.wait()(out, row, a2, a3, a4, a5, a6, a7, window, a9, a10, f0)
+    });
     ROW_OF.set(outer);
+    DRAWING.set(outer_drawn);
     for (length, saved) in saved {
         unsafe { length.write(saved) };
     }
@@ -249,7 +307,13 @@ unsafe extern "C" fn row_detour(
             .iter()
             .filter_map(|accessory| accessory(&message))
         {
-            unsafe { ui::accessory(out, accessory.text, accessory.place) };
+            unsafe { ui::accessory(out, message.id, &accessory) };
+            if accessory.changing {
+                unsafe { next_frame(window as *mut c_void, a9 as *mut c_void) };
+            }
+        }
+        if let Some(color) = looks.iter().find_map(|look| look.background) {
+            unsafe { ui::behind(out, color) };
         }
     }
     result
@@ -327,6 +391,48 @@ unsafe fn json(found: &Messages, message: *const u8) -> Option<Vec<u8>> {
                 .then(|| std::slice::from_raw_parts(buffer.ptr, buffer.len).to_vec())
         }
     })
+}
+
+/// Has the view being drawn drawn again on the next frame.
+///
+/// # Safety
+/// Both are the live ones of the current render.
+pub unsafe fn next_frame(window: *mut c_void, app: *mut c_void) {
+    let Some(found) = FOUND.get().filter(|_| !window.is_null()) else {
+        return;
+    };
+    // SAFETY: a view named while one is drawn is drawn the next time the window
+    // is, which the second call sees to.
+    unsafe {
+        redraw(current_view(window.cast()), app);
+        std::mem::transmute::<usize, unsafe extern "C" fn(*mut c_void)>(found.animate)(window);
+    }
+}
+
+/// Has the message `id` drawn again soon. This may be called on any thread.
+pub fn changed(id: u64) {
+    let mut changed = CHANGED.lock().unwrap_or_else(PoisonError::into_inner);
+    changed.push(id);
+}
+
+/// Draws the messages that [`changed`] again.
+///
+/// # Safety
+/// Both are the live ones of the current render.
+unsafe fn redraw_changed(window: *mut c_void, app: *mut c_void) {
+    let changed = std::mem::take(&mut *CHANGED.lock().unwrap_or_else(PoisonError::into_inner));
+    if changed.is_empty() || window.is_null() {
+        return;
+    }
+    for id in changed {
+        unsafe { redraw(view(id), app) };
+    }
+    // SAFETY: as in [`next_frame`].
+    unsafe {
+        std::mem::transmute::<usize, unsafe extern "C" fn(*mut c_void)>(FOUND.wait().animate)(
+            window,
+        );
+    }
 }
 
 /// Draws every view that lately drew a message again.

@@ -1,0 +1,54 @@
+//! Requests to services that are not Discord's. None of Discord's own credentials or
+//! headers go with them.
+use std::{sync::LazyLock, time::Duration};
+
+pub struct Answer {
+    pub status: u16,
+    pub body: String,
+}
+
+impl Answer {
+    pub fn json(&self) -> Option<serde_json::Value> {
+        serde_json::from_str(&self.body).ok()
+    }
+}
+
+/// Only HTTPS, and never on to somewhere else, where a key would go along.
+static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
+    ureq::Agent::config_builder()
+        .https_only(true)
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .max_redirects_will_error(true)
+        .timeout_global(Some(Duration::from_secs(30)))
+        .build()
+        .into()
+});
+
+pub fn get(url: &str, query: &[(&str, &str)]) -> Result<Answer, String> {
+    let request = AGENT.get(url).query_pairs(query.iter().copied());
+    answer(request.call())
+}
+
+pub fn post(
+    url: &str,
+    headers: &[(&str, &str)],
+    body: &serde_json::Value,
+) -> Result<Answer, String> {
+    let mut request = AGENT.post(url).header("content-type", "application/json");
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    answer(request.send(body.to_string()))
+}
+
+fn answer(result: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Answer, String> {
+    let mut response = result.map_err(|error| error.to_string())?;
+    Ok(Answer {
+        status: response.status().as_u16(),
+        body: response
+            .body_mut()
+            .read_to_string()
+            .map_err(|error| error.to_string())?,
+    })
+}

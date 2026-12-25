@@ -1,15 +1,21 @@
 //! Finds what the client mod needs in Discord by what Discord does with it:
 //! the text and source files a function names, who calls it and with what.
 pub mod content;
+pub mod deleted;
 pub mod gateway;
 pub mod http;
 pub mod icons;
+pub mod inline;
+pub mod links;
 pub mod menus;
 pub mod message;
 pub mod modal;
 pub mod node;
+pub mod select;
 pub mod settings;
 pub mod style;
+pub mod texts;
+pub mod theme;
 pub mod ui;
 
 use super::index::Index;
@@ -52,7 +58,8 @@ mod tests {
         let ui = super::ui::find(&index).unwrap();
         assert!(ui.style.is_some());
         assert!(ui.listen.is_some());
-        assert!(ui.controls.is_some());
+        assert!(ui.inline.is_some());
+        assert!(ui.controls.as_ref().unwrap().looks.is_some());
         let modal = super::modal::find(&index, &ui).unwrap();
         assert!(modal.escape.is_some());
         let settings = super::settings::find(&index).unwrap();
@@ -62,6 +69,15 @@ mod tests {
         let menus = super::menus::find(&index).unwrap();
         let emojis = super::content::emojis(&index).unwrap();
         let stickers = super::content::stickers(&index).unwrap();
+        println!(
+            "emoji button {:x}",
+            super::content::emoji_button(&index).unwrap()
+        );
+        println!("{:x?}", super::select::find(&index).unwrap());
+        println!("{:x?}", super::links::find(&index).unwrap());
+        println!("{:x?}", super::texts::find(&index).unwrap());
+        println!("{:x?}", super::theme::find(&index).unwrap());
+        println!("{:x?}", super::deleted::find(&index).unwrap());
         let gateway = super::gateway::find(&index).unwrap();
         let icons = super::icons::find(&index).unwrap();
         assert!(!icons.is_empty());

@@ -33,7 +33,7 @@ impl Heap {
     }
 
     /// Memory for `count` of `T`.
-    fn room<T>(&self, count: usize) -> *mut T {
+    pub fn room<T>(&self, count: usize) -> *mut T {
         if count == 0 {
             return std::ptr::without_provenance_mut(align_of::<T>());
         }

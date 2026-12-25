@@ -26,6 +26,8 @@ pub struct Messages {
     pub notify: usize,
     /// Where a window has the views being drawn: a pointer, then a length.
     pub drawing: usize,
+    /// `animate(window)`, which has the window draw again on its next frame.
+    pub animate: usize,
 }
 
 /// The buttons over a hovered message. Each is made by one shared function, which
@@ -70,6 +72,7 @@ pub fn find(index: &Index, nodes: &Nodes) -> Result<Messages, String> {
         child: nodes.child,
         notify,
         drawing,
+        animate: animate(index, drawing)?,
     })
 }
 
@@ -163,6 +166,35 @@ fn redraw(index: &Index) -> Result<(usize, usize), String> {
         .max_by_key(|&function| index.callers(function).len())
         .ok_or("what draws a view again not found")?;
     Ok((notify, drawing))
+}
+
+/// What a video has its window draw again with, frame after frame. It sets two
+/// flags, tells the log which view asked, and ends in a call to the platform.
+fn animate(index: &Index, drawing: usize) -> Result<usize, String> {
+    let found = index.search(0x80..0x140, |code| {
+        let of_window = |one: &Instruction, at: usize| {
+            one.memory_base() == Register::RDI && one.memory_displacement64() as usize == at
+        };
+        let sets = |one: &&Instruction| {
+            one.mnemonic() == Mnemonic::Mov
+                && one.op0_kind() == OpKind::Memory
+                && one.memory_size().size() == 1
+                && one.try_immediate(1).ok() == Some(1)
+        };
+        code.iter().any(|one| of_window(one, drawing))
+            && code.iter().any(|one| of_window(one, drawing + 8))
+            && code.iter().filter(sets).count() == 2
+            && code
+                .iter()
+                .filter(sets)
+                .any(|one| one.memory_base() == Register::RDI)
+            && code.iter().any(|one| {
+                one.flow_control() == FlowControl::IndirectBranch
+                    && one.op0_kind() == OpKind::Memory
+                    && !one.is_ip_rel_memory_operand()
+            })
+    });
+    one(found, "what has a window draw its next frame")
 }
 
 fn toolbar(index: &Index, nodes: &Nodes) -> Result<Toolbar, String> {

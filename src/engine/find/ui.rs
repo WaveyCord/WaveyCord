@@ -1,6 +1,9 @@
 //! The builders of GPUI and Mana elements, found around the "upload logs" row of
 //! Discord's settings, which uses most of them in plain sight.
-use super::style::{self, Style};
+use super::{
+    inline::{self, Inline},
+    style::{self, Style},
+};
 use crate::engine::{
     index::Index,
     one,
@@ -42,6 +45,7 @@ pub struct Ui {
     pub listen: Option<Listen>,
     pub controls: Option<Controls>,
     pub paint: Option<Paint>,
+    pub inline: Option<Inline>,
 }
 
 /// How Discord paints a box, and some of its theme's colors, as `0xRRGGBBAA`. All are
@@ -79,7 +83,26 @@ pub struct Controls {
     pub child: usize,
     /// `SwitchIndicator::into_any(out, &mut switch, &Location) -> out`.
     pub switch_into_any: usize,
+    pub looks: Option<Looks>,
 }
+
+/// How a button keeps its looks.
+#[derive(Clone, Copy, Debug)]
+pub struct Looks {
+    /// `Button::icon_only(out, id, length, icon: u32, &label) -> out`.
+    pub icon_new: usize,
+    /// A byte each: which style it has, and which of three sizes.
+    pub style: usize,
+    pub size: usize,
+    /// Whether it has a background of its own, a `u32`, then the three colors of
+    /// that: at rest, hovered and pressed. Its border's come right after.
+    pub background: usize,
+    /// A `u32` for the size of its icon, out of Mana's own.
+    pub icon_size: usize,
+}
+
+/// From one `u32` that tells whether a button has colors of its own to the next.
+pub const COLORS: usize = 0x10;
 
 pub fn find(index: &Index) -> Result<Ui, String> {
     const LABEL: &[u8] = b"phoenix-upload-logs";
@@ -185,6 +208,9 @@ pub fn find(index: &Index) -> Result<Ui, String> {
         listen,
         controls: controls(index, &setters, action_row, div_child_div)
             .map_err(|error| kept("Buttons and switches", error))
+            .ok(),
+        inline: inline::find(index, text_title, text_muted, title)
+            .map_err(|error| kept("Icons and links in text", error))
             .ok(),
     })
 }
@@ -455,6 +481,30 @@ fn compares_hitbox(code: &[Instruction]) -> bool {
         })
 }
 
+/// Where `code` keeps a handler: `on_click` stores the boxed one, then the address of
+/// its methods.
+pub(super) fn handler(index: &Index, code: &[Instruction]) -> Option<usize> {
+    /// Where a handler's method table holds its call: past drop, size, align and
+    /// the two other ways to call it.
+    const CALL: usize = 0x28;
+    code.windows(2).find_map(|two| {
+        let methods = two[0].is_ip_rel_memory_operand()
+            && two[0].mnemonic() == Mnemonic::Lea
+            && index
+                .image
+                .word(two[0].ip_rel_memory_address() as usize + CALL)
+                .is_some_and(|call| index.image.is_code(call));
+        let stored = two[1].mnemonic() == Mnemonic::Mov
+            && two[1].op0_kind() == OpKind::Memory
+            && two[1].op1_kind() == OpKind::Register
+            && two[1].op1_register() == two[0].op0_register();
+        (methods && stored)
+            .then(|| two[1].memory_displacement64() as usize)
+            .and_then(|at| at.checked_sub(8))
+            .filter(|&at| at > 0 && at < SCRATCH)
+    })
+}
+
 /// The button is made right after its label is loaded, then set up by `setters`.
 fn controls(
     index: &Index,
@@ -463,32 +513,10 @@ fn controls(
     child_div: usize,
 ) -> Result<Controls, String> {
     const SWITCH: &[u8] = b"mana_gpui::components::switch::SwitchIndicator";
-    /// Where a handler's method table holds its call: past drop, size, align and
-    /// the two other ways to call it.
-    const CALL: usize = 0x28;
     let (&button_new, setters) = setters.split_first().ok_or("the row has no button")?;
-    // `on_click` stores the boxed handler, then the address of its methods.
-    let stores_handler = |callee: usize| {
-        index.code(callee).windows(2).find_map(|two| {
-            let methods = two[0].is_ip_rel_memory_operand()
-                && two[0].mnemonic() == Mnemonic::Lea
-                && index
-                    .image
-                    .word(two[0].ip_rel_memory_address() as usize + CALL)
-                    .is_some_and(|call| index.image.is_code(call));
-            let stored = two[1].mnemonic() == Mnemonic::Mov
-                && two[1].op0_kind() == OpKind::Memory
-                && two[1].op1_kind() == OpKind::Register
-                && two[1].op1_register() == two[0].op0_register();
-            (methods && stored)
-                .then(|| two[1].memory_displacement64() as usize)
-                .and_then(|at| at.checked_sub(8))
-                .filter(|&at| at > 0 && at < SCRATCH)
-        })
-    };
     let on_click = setters
         .iter()
-        .find_map(|&callee| stores_handler(callee))
+        .find_map(|&callee| handler(index, &index.code(callee)))
         .ok_or("nothing sets the button's handler")?;
     // A new button has none, so ours replaces nothing.
     let empty = index.code(button_new).iter().any(|one| {
@@ -522,5 +550,105 @@ fn controls(
         on_click,
         child: one(child, "what adds a button to a box")?,
         switch_into_any,
+        looks: looks(index, button_new),
+    })
+}
+
+/// Reads where a button keeps its looks off what `button_new` writes: no icon, that
+/// it is not only one, the first style, and the largest size.
+fn looks(index: &Index, button_new: usize) -> Option<Looks> {
+    const LARGEST: u64 = 2;
+    let mut held = BTreeMap::<Register, u64>::new();
+    let mut stores = Vec::new();
+    for one in index.code(button_new) {
+        if one.op_count() != 2 {
+            continue;
+        }
+        let value = match one.op1_kind() {
+            _ if one.mnemonic() == Mnemonic::Xor && one.op0_register() == one.op1_register() => {
+                Some(0)
+            }
+            OpKind::Register => held.get(&one.op1_register().full_register()).copied(),
+            OpKind::Memory => None,
+            _ => one.try_immediate(1).ok(),
+        };
+        if one.op0_kind() == OpKind::Register {
+            let to = one.op0_register().full_register();
+            match value {
+                Some(value) => held.insert(to, value),
+                None => held.remove(&to),
+            };
+        } else if one.op0_kind() == OpKind::Memory
+            && one.mnemonic() == Mnemonic::Mov
+            && let Some(value) = value
+        {
+            let size = one.memory_size().size();
+            let mask = u64::MAX >> (64 - 8 * size);
+            stores.push((one.memory_displacement64() as usize, size, value & mask));
+        }
+    }
+    let (icon, style, size) = stores.windows(4).find_map(|four| match *four {
+        [
+            (icon, 2, 0xFFFF),
+            (only, 1, 0),
+            (style, 1, 0),
+            (size, 1, LARGEST),
+        ] if only == icon + 2 => Some((icon, style, size)),
+        _ => None,
+    })?;
+    // Each kind of color is a flag, then room for three: nothing writes there.
+    let flag = |at: usize| stores.contains(&(at, 4, 0));
+    let empty = |at: usize| {
+        !stores
+            .iter()
+            .any(|(store, ..)| (at + 4..at + COLORS).contains(store))
+    };
+    let background = stores
+        .iter()
+        .map(|&(at, ..)| at)
+        .filter(|&at| (0..3).all(|kind| flag(at + kind * COLORS) && empty(at + kind * COLORS)))
+        .min()?;
+    // Two sizes are left open like this. The icon's is the later one.
+    let icon_size = stores
+        .iter()
+        .filter(|&&(at, size, value)| size == 4 && value == 0xFFFF_FFFF && at > background)
+        .map(|&(at, ..)| at)
+        .max()?;
+    // One with only an icon starts as any other, then has its icon put in.
+    const SMALL: usize = 0x600;
+    let puts_icon = |function: usize| {
+        if index.function(function).is_none_or(|own| own.len() > SMALL) {
+            return false;
+        }
+        let code = index.code(function);
+        code.windows(2).any(|two| {
+            let to = |one: &Instruction, at: usize, size: usize| {
+                one.mnemonic() == Mnemonic::Mov
+                    && one.op0_kind() == OpKind::Memory
+                    && one.memory_displacement64() as usize == at
+                    && one.memory_size().size() == size
+            };
+            to(&two[0], icon, 2)
+                && two[0].op1_kind() == OpKind::Register
+                && to(&two[1], icon + 2, 1)
+                && two[1].try_immediate(1).ok() == Some(1)
+        }) && code.iter().any(|one| {
+            one.mnemonic() == Mnemonic::Mov
+                && one.op1_register() == Register::ECX
+                && one.op0_kind() == OpKind::Register
+        })
+    };
+    let mut makers = super::calling(index, button_new);
+    makers.retain(|&function| puts_icon(function));
+    // There may be a copy for each crate that uses it.
+    let icon_new = makers
+        .into_iter()
+        .max_by_key(|&function| index.callers(function).len())?;
+    Some(Looks {
+        icon_new,
+        style,
+        size,
+        background,
+        icon_size,
     })
 }

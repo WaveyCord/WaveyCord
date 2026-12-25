@@ -9,7 +9,10 @@ license = "GPL-3.0-only"
 [dependencies]
 iced-x86 = { version = "1.21", default-features = false, features = ["std", "decoder", "block_encoder", "instr_info"] }
 libc = "0.2.191"
+regex = { version = "1.13", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
 
 [lib]
 crate-type = ["rlib", "cdylib"]
