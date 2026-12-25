@@ -1,4 +1,4 @@
-//! Shows what people are online from after their names.
+//! Shows what people are online from after their names and in their profiles.
 //!
 //! The client keeps where someone is online from in stores of its own. The same is in
 //! the gateway events that fill those, so it is read off them.
@@ -11,7 +11,7 @@ mod tests;
 
 use crate::{
     api::{
-        decorations,
+        badges, decorations,
         flux::{self, Action},
     },
     plugins::{Controls, Plugin},
@@ -57,5 +57,15 @@ fn start() -> Result<(), String> {
         platforms.map(signs).unwrap_or_default()
     });
     decorations::everywhere(shows());
+    badges::add(|person| {
+        if !settings::badges() {
+            return Vec::new();
+        }
+        known()
+            .platforms
+            .get(&person)
+            .map(signs)
+            .unwrap_or_default()
+    });
     Ok(())
 }

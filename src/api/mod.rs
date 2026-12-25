@@ -3,6 +3,7 @@
 //! - [`views`] patches how any GPUI view draws.
 //! - [`menus`] adds items to Discord's own context menus.
 //! - [`messages`] adds buttons to the toolbar over a message, and text below it.
+//! - [`badges`] adds badges to profiles.
 //! - [`composer`] adds buttons to the chat bar.
 //! - [`decorations`] adds icons after the name in a message.
 //! - [`deleted`] keeps messages that were deleted.
@@ -16,6 +17,7 @@
 //! - [`flux`] intercepts and dispatches gateway events.
 //!
 //! A plugin calls [`install`] first, then registers what it needs.
+pub mod badges;
 pub mod composer;
 pub mod decorations;
 pub mod deleted;
@@ -153,6 +155,10 @@ pub fn install() -> Result<(), String> {
                         .and_then(views::install_stickers),
                 ),
                 ("Icons after names", header.and_then(decorations::install)),
+                (
+                    "Badges in profiles",
+                    find::badges::find(&index).and_then(badges::install),
+                ),
                 (
                     "Server list buttons",
                     find::rail::find(&index, elements.div_into_any).and_then(rail::install),

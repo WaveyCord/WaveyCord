@@ -5,6 +5,15 @@ use crate::{api::decorations, ui::kit::Page};
 pub(super) fn draw(page: &mut Page) {
     let now = SETTINGS.get().clone();
     page.toggle(
+        "badges",
+        "Badges",
+        "Show indicators in user profiles, as badges",
+        now.badges,
+        |_| {
+            SETTINGS.change(|settings| settings.badges = !settings.badges);
+        },
+    );
+    page.toggle(
         "messages",
         "Messages",
         "Show indicators inside messages",

@@ -76,10 +76,10 @@ goes to the providers you choose. Keys are kept in
 `~/.config/waveycord-mod/translate/settings.json`, which only you can read. The button
 in the chat bar turns translating your own messages on, which fills it, and off.
 
-**PlatformIndicators** follows Vencord's plugin: icons after the name in a message tell
-what someone is online from, in the color of their status there. So far it leaves out the
-member list, profile badges, the platform's name when hovering an icon, and coloring
-Discord's own mobile indicator.
+**PlatformIndicators** follows Vencord's plugin: icons after the name in a message,
+and before the badges in a profile, tell what someone is online from, in the color of their
+status there. So far it leaves out the member list, the account popout at the bottom left,
+the platform's name when hovering an icon, and coloring Discord's own mobile indicator.
 
 **ReadAllNotificationsButton** follows Vencord's plugin: **Read All** below the button for
 direct messages marks everything in all your servers as read, as Discord's own **Mark As

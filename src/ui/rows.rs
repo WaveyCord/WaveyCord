@@ -53,6 +53,18 @@ pub unsafe fn below(slot: *mut AnyElement, buttons: &[rail::Button]) {
 /// # Safety
 /// `slot` holds a live element that was just made.
 pub unsafe fn signs_after(slot: *mut AnyElement, signs: &[Sign]) {
+    unsafe { signs_by(slot, signs, false) };
+}
+
+/// Puts `signs` before the element in `slot`, or there by themselves if it is empty.
+///
+/// # Safety
+/// `slot` holds a live element that was just made, or zeros.
+pub unsafe fn signs_before(slot: *mut AnyElement, signs: &[Sign]) {
+    unsafe { signs_by(slot, signs, true) };
+}
+
+unsafe fn signs_by(slot: *mut AnyElement, signs: &[Sign], before: bool) {
     let Some((symbols, style)) = SYMBOLS
         .get()
         .and_then(|symbols| Some((symbols, symbols.style.as_ref()?)))
@@ -75,9 +87,17 @@ pub unsafe fn signs_after(slot: *mut AnyElement, signs: &[Sign]) {
         pen.align_items(ALIGN_CENTER);
     });
     unsafe {
-        let mut theirs = slot.read();
-        push_any(symbols, &mut row, &raw mut theirs);
-        row = push(symbols, row, group);
+        let any = slot.cast::<usize>().read() != 0;
+        let mut theirs = std::mem::ManuallyDrop::new(slot.read());
+        if before {
+            row = push(symbols, row, group);
+            if any {
+                push_any(symbols, &mut row, &raw mut *theirs);
+            }
+        } else {
+            push_any(symbols, &mut row, &raw mut *theirs);
+            row = push(symbols, row, group);
+        }
         std::mem::transmute::<usize, AnyFn>(symbols.div_into_any)(slot.cast(), &mut row);
     }
 }

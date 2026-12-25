@@ -1,5 +1,6 @@
 //! Finds what the client mod needs in Discord by what Discord does with it:
 //! the text and source files a function names, who calls it and with what.
+pub mod badges;
 pub mod content;
 pub mod deleted;
 pub mod gateway;
@@ -72,6 +73,7 @@ mod tests {
         let shared = messages.id + 16;
         let header = super::header::find(&index, messages.row, shared, ui.div_into_any).unwrap();
         println!("{header:x?}");
+        println!("{:x?}", super::badges::find(&index).unwrap());
         println!("{:x?}", super::rail::find(&index, ui.div_into_any).unwrap());
         println!("{:x?}", super::read::find(&index).unwrap());
         let menus = super::menus::find(&index).unwrap();
