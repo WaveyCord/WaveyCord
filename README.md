@@ -76,6 +76,11 @@ goes to the providers you choose. Keys are kept in
 `~/.config/waveycord-mod/translate/settings.json`, which only you can read. The button
 in the chat bar turns translating your own messages on, which fills it, and off.
 
+**PlatformIndicators** follows Vencord's plugin: icons after the name in a message tell
+what someone is online from, in the color of their status there. So far it leaves out the
+member list, profile badges, the platform's name when hovering an icon, and coloring
+Discord's own mobile indicator.
+
 **AlwaysTrust** opens links to websites and downloads without Discord's warnings, each
 of which its settings can bring back. Sites that Discord knows to be dangerous, and
 links that open other apps, always ask.

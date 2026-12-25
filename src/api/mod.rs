@@ -4,6 +4,7 @@
 //! - [`menus`] adds items to Discord's own context menus.
 //! - [`messages`] adds buttons to the toolbar over a message, and text below it.
 //! - [`composer`] adds buttons to the chat bar.
+//! - [`decorations`] adds icons after the name in a message.
 //! - [`deleted`] keeps messages that were deleted.
 //! - [`links`] leaves out warnings about links.
 //! - [`parts`] hides a message's emojis.
@@ -14,6 +15,7 @@
 //!
 //! A plugin calls [`install`] first, then registers what it needs.
 pub mod composer;
+pub mod decorations;
 pub mod deleted;
 pub mod flux;
 pub mod http;
@@ -129,6 +131,8 @@ pub fn install() -> Result<(), String> {
                 )
             });
             let (messages, nodes) = messages?;
+            let shared = messages.id + find::message::COUNTED;
+            let header = find::header::find(&index, shared, elements.div_into_any);
             messages::install(messages)?;
             views::install(nodes);
             for (name, result) in [
@@ -144,6 +148,7 @@ pub fn install() -> Result<(), String> {
                         .unwrap_or_else(panicked)
                         .and_then(views::install_stickers),
                 ),
+                ("Icons after names", header.and_then(decorations::install)),
                 (
                     "Chat bar buttons",
                     bar.unwrap_or_else(panicked).and_then(composer::install),

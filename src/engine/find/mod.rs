@@ -3,6 +3,7 @@
 pub mod content;
 pub mod deleted;
 pub mod gateway;
+pub mod header;
 pub mod http;
 pub mod icons;
 pub mod inline;
@@ -66,6 +67,9 @@ mod tests {
         let color = ui.style.as_ref().unwrap().text_color;
         let nodes = super::node::find(&index, color).unwrap();
         let messages = super::message::find(&index, &nodes).unwrap();
+        let shared = messages.id + 16;
+        let header = super::header::find(&index, shared, ui.div_into_any).unwrap();
+        println!("{header:x?}");
         let menus = super::menus::find(&index).unwrap();
         let emojis = super::content::emojis(&index).unwrap();
         let stickers = super::content::stickers(&index).unwrap();

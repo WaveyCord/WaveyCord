@@ -2,6 +2,7 @@
 use crate::{
     api::{
         App, composer,
+        decorations::Sign,
         messages::{self, Accessory, Place},
         modal, theme,
     },
@@ -434,6 +435,40 @@ fn text_button(
         );
     }
     Some(out)
+}
+
+/// Puts `signs` after the element in `slot`, spaced as Vencord does after a name.
+///
+/// # Safety
+/// `slot` holds a live element that was just made.
+pub unsafe fn signs_after(slot: *mut AnyElement, signs: &[Sign]) {
+    let Some((symbols, style)) = SYMBOLS
+        .get()
+        .and_then(|symbols| Some((symbols, symbols.style.as_ref()?)))
+    else {
+        return;
+    };
+    let mut group = styled(style, element(symbols), |pen| {
+        pen.gap(0.125);
+        pen.align_items(ALIGN_CENTER);
+        pen.no_shrink();
+    });
+    let made = signs.iter().filter_map(|sign| unsafe {
+        icon(symbols, sign.icon, sign.size, theme::color(sign.color)?)
+    });
+    for mut made in made.collect::<Vec<_>>() {
+        unsafe { push_any(symbols, &mut group, &raw mut made) };
+    }
+    let mut row = styled(style, element(symbols), |pen| {
+        pen.gap(0.25);
+        pen.align_items(ALIGN_CENTER);
+    });
+    unsafe {
+        let mut theirs = slot.read();
+        push_any(symbols, &mut row, &raw mut theirs);
+        row = push(symbols, row, group);
+        std::mem::transmute::<usize, AnyFn>(symbols.div_into_any)(slot.cast(), &mut row);
+    }
 }
 
 /// A box that is as large as the `button` in it.
@@ -1087,7 +1122,7 @@ mod tests {
         assert_eq!(count(Filter::All, on), PLUGINS.len());
         assert_eq!(count(Filter::Enabled, on), 1);
         assert_eq!(count(Filter::Disabled, on), PLUGINS.len() - 1);
-        assert_eq!(count(Filter::Available, on), 8);
+        assert_eq!(count(Filter::Available, on), 9);
     }
 
     #[test]

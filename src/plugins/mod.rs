@@ -8,6 +8,7 @@ pub mod hide_media;
 mod message_logger;
 mod outgoing;
 mod planned;
+mod platform_indicators;
 pub mod translate;
 
 use crate::{api::App, ui::kit::Page};
@@ -57,6 +58,7 @@ pub static PLUGINS: LazyLock<Vec<Plugin>> = LazyLock::new(|| {
         gif_provider_switcher::PLUGIN,
         hide_media::PLUGIN,
         message_logger::PLUGIN,
+        platform_indicators::PLUGIN,
         translate::PLUGIN,
     ]
     .into_iter()
@@ -115,6 +117,7 @@ mod tests {
                 "GifProviderSwitcher",
                 "HideMedia",
                 "MessageLogger",
+                "PlatformIndicators",
                 "Translate",
             ]
         );

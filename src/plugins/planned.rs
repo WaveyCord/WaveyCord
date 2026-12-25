@@ -344,10 +344,6 @@ pub const PLANNED: &[(&str, &str)] = &[
         "Dont show the small guild icons in folders",
     ),
     (
-        "PlatformIndicators",
-        "Adds platform indicators (Desktop, Mobile, Web...) to users",
-    ),
-    (
         "PreviewMessage",
         "Lets you preview your message before sending it.",
     ),

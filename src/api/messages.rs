@@ -75,6 +75,8 @@ const MAX_PRESSES: usize = 4096;
 
 /// Messages to draw again, which only the render thread can do.
 static CHANGED: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+/// The users whose messages need to be drawn again.
+static CHANGED_BY: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 
 /// A message, as Discord's own serializer writes it.
 pub struct Message {
@@ -184,6 +186,15 @@ pub fn strip_components(strip: Strip) {
 /// The message `id`, if a row lately drew it.
 pub fn get(id: u64) -> Option<Rc<Message>> {
     SEEN.with_borrow(|seen| seen.get(&id)?.message.clone())
+}
+
+/// The id of a message that an element holds as an `Arc`.
+///
+/// # Safety
+/// `shared` is null or such an `Arc`.
+pub(super) unsafe fn shared_id(shared: *const c_void) -> Option<u64> {
+    let found = FOUND.get().filter(|_| !shared.is_null())?;
+    Some(unsafe { shared.byte_add(COUNTED + found.id).cast::<u64>().read() })
 }
 
 /// The view that lately drew the message `id`.
@@ -415,12 +426,34 @@ pub fn changed(id: u64) {
     changed.push(id);
 }
 
+/// Has the messages of `users` drawn again soon. This may be called on any thread.
+pub fn changed_by(users: Vec<u64>) {
+    /// Far more than have messages in view; past that, their next drawing has to do.
+    const MOST: usize = 4096;
+    let mut changed = CHANGED_BY.lock().unwrap_or_else(PoisonError::into_inner);
+    if changed.len() < MOST {
+        changed.extend(users);
+    }
+}
+
 /// Draws the messages that [`changed`] again.
 ///
 /// # Safety
 /// Both are the live ones of the current render.
 unsafe fn redraw_changed(window: *mut c_void, app: *mut c_void) {
-    let changed = std::mem::take(&mut *CHANGED.lock().unwrap_or_else(PoisonError::into_inner));
+    let mut changed = std::mem::take(&mut *CHANGED.lock().unwrap_or_else(PoisonError::into_inner));
+    let users = std::mem::take(&mut *CHANGED_BY.lock().unwrap_or_else(PoisonError::into_inner));
+    if !users.is_empty() {
+        let users = users.iter().map(u64::to_string).collect::<HashSet<_>>();
+        SEEN.with_borrow(|seen| {
+            let messages = seen.values().filter_map(|seen| seen.message.as_ref());
+            let theirs = messages.filter(|message| {
+                let author = message.json["author"]["id"].as_str();
+                author.is_some_and(|author| users.contains(author))
+            });
+            changed.extend(theirs.map(|message| message.id));
+        });
+    }
     if changed.is_empty() || window.is_null() {
         return;
     }
