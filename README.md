@@ -117,6 +117,7 @@ Plugins change Discord through `src/api`, on x86-64 Linux. A plugin calls
 | `api::views` | Patches how a GPUI view draws, wherever it was made |
 | `api::menus` | Adds items to the message, channel and group DM context menus |
 | `api::messages` | Adds toolbar buttons to messages, and text below them that may change and take presses |
+| `api::badges` | Adds and removes badges in profiles, as `addProfileBadge` and `removeProfileBadge` do in Vencord: with a position, who has it, and several at once |
 | `api::composer` | Adds buttons to the chat bar, before its emoji button |
 | `api::deleted` | Keeps deleted messages in Discord's own store |
 | `api::texts` | Shows earlier texts above a message's own, as Discord draws them, and hides its hover buttons |

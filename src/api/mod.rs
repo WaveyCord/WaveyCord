@@ -3,7 +3,7 @@
 //! - [`views`] patches how any GPUI view draws.
 //! - [`menus`] adds items to Discord's own context menus.
 //! - [`messages`] adds buttons to the toolbar over a message, and text below it.
-//! - [`badges`] adds badges to profiles.
+//! - [`badges`] adds badges to profiles, among Discord's own.
 //! - [`composer`] adds buttons to the chat bar.
 //! - [`decorations`] adds icons after the name in a message.
 //! - [`deleted`] keeps messages that were deleted.
@@ -142,6 +142,7 @@ pub fn install() -> Result<(), String> {
             let shared = messages.id + find::message::COUNTED;
             let header = find::header::find(&index, messages.row, shared, elements.div_into_any);
             messages::install(messages)?;
+            let drawn = find::badges::find(&index, &nodes);
             views::install(nodes);
             for (name, result) in [
                 (
@@ -161,10 +162,7 @@ pub fn install() -> Result<(), String> {
                     "Icons as large as the zoom",
                     find::scale::find(&index).map(ui::set_scale),
                 ),
-                (
-                    "Badges in profiles",
-                    find::badges::find(&index).and_then(badges::install),
-                ),
+                ("Badges in profiles", drawn.and_then(badges::install)),
                 (
                     "Phones in any color",
                     find::mobile::find(&index).and_then(mobile::install),

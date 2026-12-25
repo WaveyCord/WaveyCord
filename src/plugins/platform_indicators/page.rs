@@ -11,6 +11,7 @@ pub(super) fn draw(page: &mut Page) {
         now.badges,
         |_| {
             SETTINGS.change(|settings| settings.badges = !settings.badges);
+            super::show_badges();
         },
     );
     page.toggle(

@@ -43,6 +43,12 @@ impl Nodes {
     pub fn adds_child(&self, index: &Index, builder: usize) -> bool {
         added(index, builder) == Some(0) && body(index, builder).1 == body(index, self.child).1
     }
+
+    /// Whether `builder` ends in adding something to a node as [`Self::child`] does.
+    pub fn takes_over(&self, index: &Index, builder: usize) -> bool {
+        let adds = body(index, self.child).1.pop();
+        adds.is_some() && body(index, builder).1.pop() == adds
+    }
 }
 
 /// `text_color` is where a style keeps its text's color.

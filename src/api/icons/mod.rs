@@ -28,6 +28,12 @@ pub(crate) fn icon(name: &str) -> Option<u16> {
     u16::try_from(at).ok()
 }
 
+/// What Discord asks for the drawing of one of our own icons by.
+pub(crate) fn path(name: &str) -> Option<&'static str> {
+    let ours = SHAPES.iter().find(|shape| shape.name == name);
+    ours.map(|shape| shape.path)
+}
+
 /// The same for the toolbar over a message, the menus and the chat bar. Discord crashed when
 /// that toolbar had one of ours, so these get the Mana icon that comes closest.
 pub(crate) fn mana_icon(name: &str) -> Option<u16> {

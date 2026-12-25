@@ -75,7 +75,7 @@ mod tests {
         let shared = messages.id + 16;
         let header = super::header::find(&index, messages.row, shared, ui.div_into_any).unwrap();
         println!("{header:x?}");
-        println!("{:x?}", super::badges::find(&index).unwrap());
+        println!("{:x?}", super::badges::find(&index, &nodes).unwrap());
         println!("{:x?}", super::mobile::find(&index).unwrap());
         println!("{:x?}", super::scale::find(&index).unwrap());
         println!("{:x?}", super::rail::find(&index, ui.div_into_any).unwrap());

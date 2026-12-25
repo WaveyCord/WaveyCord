@@ -11,7 +11,8 @@ mod tests;
 
 use crate::{
     api::{
-        badges, decorations,
+        badges::{self, Position, ProfileBadge},
+        decorations,
         flux::{self, Action},
         mobile,
     },
@@ -36,11 +37,32 @@ pub const PLUGIN: Plugin = Plugin {
         switch: || {
             SETTINGS.change(|settings| settings.enabled = !settings.enabled);
             decorations::everywhere(shows());
+            show_badges();
         },
         settings: Some(|_| kit::open(NAME)),
     }),
     page: Some(draw),
 };
+
+static BADGE: ProfileBadge = ProfileBadge {
+    id: "platform-indicator",
+    position: Position::Start,
+    should_show: |_| true,
+    get_badges: |user| {
+        let known = known();
+        let platforms = known.platforms.get(&user.user_id);
+        platforms.map(signs).unwrap_or_default()
+    },
+};
+
+/// Adds the badges to profiles or takes them away, as the settings say.
+fn show_badges() {
+    if settings::badges() {
+        badges::add_profile_badge(&BADGE);
+    } else {
+        badges::remove_profile_badge(&BADGE);
+    }
+}
 
 fn start() -> Result<(), String> {
     crate::api::install()?;
@@ -58,16 +80,7 @@ fn start() -> Result<(), String> {
         platforms.map(signs).unwrap_or_default()
     });
     decorations::everywhere(shows());
-    badges::add(|person| {
-        if !settings::badges() {
-            return Vec::new();
-        }
-        known()
-            .platforms
-            .get(&person)
-            .map(signs)
-            .unwrap_or_default()
-    });
+    show_badges();
     mobile::add(|person| settings::colors_mobile() && known().on_phone(person));
     Ok(())
 }

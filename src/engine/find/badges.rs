@@ -1,6 +1,8 @@
 //! What draws the badges next to someone's name in their profile.
+use super::{calling, node::Nodes};
 use crate::engine::{index::Index, one};
-use iced_x86::{Instruction, Mnemonic, Register};
+use iced_x86::{Instruction, Mnemonic, OpKind, Register};
+use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Badges {
@@ -9,9 +11,30 @@ pub struct Badges {
     pub draw: usize,
     /// How far after its `panel` the id of the person is.
     pub person: usize,
+    /// `row(name, length, &mut looks, _, _) -> node` of the box and the badges in it.
+    pub row: usize,
+    /// Where the looks of a row have its badges, a `Vec` of nodes.
+    pub badges: usize,
+    pub drawing: Drawing,
 }
 
-pub fn find(index: &Index) -> Result<Badges, String> {
+/// What puts a drawing, by the path it is asked for by, in a node.
+#[derive(Clone, Copy, Debug)]
+pub struct Drawing {
+    /// `make(out, path, length, size: f32) -> out`, before the zoom.
+    pub make: usize,
+    /// `put(node, &drawing) -> node`.
+    pub put: usize,
+}
+
+impl Drawing {
+    /// Large enough for one.
+    pub const SIZE: usize = 0x38;
+    /// Whether it has a color, a `u32`, and then the color as `0xRRGGBBAA`.
+    pub const COLOR: usize = 0x8;
+}
+
+pub fn find(index: &Index, nodes: &Nodes) -> Result<Badges, String> {
     /// The panel keeps both among what it was opened with.
     const NEAR: u64 = 0x200;
     let code = index.code(one(index.users(b"badge-row-target"), "a profile's names")?);
@@ -57,8 +80,95 @@ pub fn find(index: &Index) -> Result<Badges, String> {
         });
         people.extend(held.map(|held| (held.memory_displacement64() - panel) as usize));
     }
+    let (row, badges) = row(index)?;
     Ok(Badges {
         draw,
         person: one(people, "whose profile it is")?,
+        row,
+        badges,
+        drawing: drawing(index, nodes)?,
+    })
+}
+
+/// The crate that draws a profile's badges has a row of its own, two calls down.
+fn row(index: &Index) -> Result<(usize, usize), String> {
+    let rows = index.users(b"badges-margin");
+    let below = index.naming("nav/profile_badge_row.rs").into_iter();
+    let below = below.flat_map(|start| index.calls(start));
+    let below = below.flat_map(|(_, callee)| index.calls(callee));
+    let found = below.map(|(_, callee)| callee);
+    let found = found.filter(|callee| rows.contains(callee)).collect();
+    let row = one(found, "the row of a profile's badges")?;
+
+    // It moves the badges out of its looks: how many, then the rest.
+    let code = index.code(row);
+    let looks = code
+        .iter()
+        .find(|one| one.mnemonic() == Mnemonic::Mov && one.op1_register() == Register::RDX)
+        .map(|one| one.op0_register())
+        .ok_or("a badge row has no looks")?;
+    let reads = |one: &Instruction, mnemonic, size| {
+        one.mnemonic() == mnemonic
+            && one.op1_kind() == OpKind::Memory
+            && one.memory_base() == looks
+            && one.memory_size().size() == size
+    };
+    let mut found = Vec::new();
+    for (at, one) in code.iter().enumerate() {
+        if !reads(one, Mnemonic::Mov, 8) {
+            continue;
+        }
+        let near = &code[at + 1..code.len().min(at + 5)];
+        found.extend(
+            near.iter()
+                .filter(|rest| {
+                    reads(rest, Mnemonic::Movups, 16)
+                        && rest.memory_displacement64() + 0x10 == one.memory_displacement64()
+                })
+                .map(|rest| rest.memory_displacement64() as usize),
+        );
+    }
+    Ok((row, one(found, "the badges in a row")?))
+}
+
+fn drawing(index: &Index, nodes: &Nodes) -> Result<Drawing, String> {
+    // A new one has no color yet, and the path and size it was given.
+    let makes = index.search(0x40..0x60, |code| {
+        let stores = |at, size, value| {
+            code.iter().any(|one| {
+                one.mnemonic() == Mnemonic::Mov
+                    && one.op0_kind() == OpKind::Memory
+                    && one.memory_displacement64() == at
+                    && one.memory_size().size() == size
+                    && one.try_immediate(1).ok() == Some(value)
+            })
+        };
+        let sized = code.iter().any(|one| {
+            one.mnemonic() == Mnemonic::Movss
+                && one.op0_kind() == OpKind::Memory
+                && one.memory_displacement64() == 0x28
+        });
+        sized
+            && stores(Drawing::COLOR as u64, 4, 0)
+            && stores(0x30, 2, 0)
+            && stores(0x32, 1, 2)
+            && code.iter().any(|one| one.mnemonic() == Mnemonic::Call)
+    });
+    let make = one(makes, "what makes a drawing")?;
+    // Whatever puts it in a node first moves it to memory of its own.
+    let users = calling(index, make).into_iter();
+    let users = users.flat_map(|user| index.calls(user));
+    let puts = users.map(|(_, callee)| callee).collect::<BTreeSet<_>>();
+    let puts = puts.into_iter().filter(|&put| {
+        index.function(put).is_some_and(|own| own.len() < 0x180)
+            && nodes.takes_over(index, put)
+            && index.code(put).iter().any(|one| {
+                one.op0_register() == Register::EDI
+                    && one.try_immediate(1).ok() == Some(Drawing::SIZE as u64)
+            })
+    });
+    Ok(Drawing {
+        make,
+        put: one(puts.collect(), "what puts a drawing in a node")?,
     })
 }
