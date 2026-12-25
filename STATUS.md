@@ -38,3 +38,17 @@ enough. Update this table whenever a plugin is tried or changed.
 | Edit history window | Missing | |
 | Collapse Deleted | Missing | |
 | Gray images on deleted messages | Missing | |
+
+## Being ported
+
+**ReadAllNotificationsButton** is not in WaveyCord yet. What was found in Discord 2.0.102220:
+
+- Vencord has a "Read All" text button right below the home button, and acknowledges every
+  unread server channel in bulk, which Discord's server keeps.
+- One function draws each item of the server list by its number, and the home button is
+  the first kind of item. The one that uses the text `rail-home` is it. Whether an item
+  may be taller than Discord made it is still to be checked.
+- `TextButton` is the same Mana component that Translate's Dismiss uses.
+- Discord marks whole servers as read itself, in `ops/read_states.rs`, by its action
+  `nav::MarkGuildRead` and the inbox's `mark_all_read`. Using that keeps its permission
+  checks and tells the server.
