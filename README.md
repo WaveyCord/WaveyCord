@@ -49,7 +49,8 @@ work; the others are definitions in `src/plugins/planned.rs` with a dimmed switc
 but CoreUtils and HideMedia are off until you turn them on.
 
 **CoreUtils** (Experiments in Vencord) is the required working plugin. It exposes all locally gated
-settings pages, including Experiments, Build Overrides, and Developer Options.
+settings pages, including Experiments, Build Overrides, and Developer Options. Vencord's
+warning is at the top of Experiments.
 Waveycord shares the Phoenix Dev page slot, retaining its original native
 controls below the plugin catalog.
 

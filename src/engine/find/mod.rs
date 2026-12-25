@@ -3,6 +3,7 @@
 pub mod badges;
 pub mod content;
 pub mod deleted;
+pub mod experiments;
 pub mod gateway;
 pub mod header;
 pub mod http;
@@ -77,6 +78,7 @@ mod tests {
         println!("{header:x?}");
         println!("{:x?}", super::badges::find(&index, &nodes).unwrap());
         println!("{:x?}", super::mobile::find(&index).unwrap());
+        println!("Page {:x}", super::experiments::find(&index).unwrap());
         println!("{:x?}", super::scale::find(&index).unwrap());
         println!("{:x?}", super::rail::find(&index, ui.div_into_any).unwrap());
         println!("{:x?}", super::read::find(&index).unwrap());

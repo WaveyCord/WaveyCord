@@ -42,6 +42,43 @@ impl Style {
     }
 }
 
+impl Style {
+    /// Of a style itself, which nodes give.
+    ///
+    /// # Safety
+    /// `style` is a live style of Discord's.
+    pub unsafe fn refine(&self, style: *mut u8) -> Option<Pen<'_>> {
+        (!style.is_null()).then_some(Pen {
+            at: self,
+            ptr: style,
+        })
+    }
+}
+
+/// `color`, as `0xRRGGBBAA`, by hue, saturation, lightness and opacity, each up to 1.
+fn hsla(color: u32) -> [f32; 4] {
+    let [r, g, b, a] = color.to_be_bytes().map(|part| f32::from(part) / 255.0);
+    let (most, least) = (r.max(g).max(b), r.min(g).min(b));
+    let (sum, range) = (most + least, most - least);
+    let lightness = sum / 2.0;
+    if range == 0.0 {
+        return [0.0, 0.0, lightness, a];
+    }
+    let saturation = if lightness < 0.5 {
+        range / sum
+    } else {
+        range / (2.0 - sum)
+    };
+    let sixth = if most == r {
+        ((g - b) / range).rem_euclid(6.0)
+    } else if most == g {
+        (b - r) / range + 2.0
+    } else {
+        (r - g) / range + 4.0
+    };
+    [sixth / 6.0, saturation, lightness, a]
+}
+
 impl Pen<'_> {
     // Every offset was size-checked against the field it names.
     fn put<T>(&self, at: usize, value: T) {
@@ -65,6 +102,10 @@ impl Pen<'_> {
 
     pub fn padding_top(&self, rems: f32) {
         self.lengths(self.at.padding, 1, rems);
+    }
+
+    pub fn padding_bottom(&self, rems: f32) {
+        self.lengths(self.at.padding + 2 * 8, 1, rems);
     }
 
     pub fn padding_right(&self, rems: f32) {
@@ -106,6 +147,20 @@ impl Pen<'_> {
         }
     }
 
+    /// One color, as `0xRRGGBBAA`.
+    pub fn background(&self, color: u32) {
+        // One color, that color, then what only gradients have.
+        self.put(self.at.background, 0u64);
+        self.put(self.at.background + 8, hsla(color));
+        self.put(self.at.background + 8 + 16, [0u64; 6]);
+    }
+
+    /// As `0xRRGGBBAA`.
+    pub fn border_color(&self, color: u32) {
+        self.put(self.at.border_color, 1u32);
+        self.put(self.at.border_color + 4, hsla(color));
+    }
+
     pub fn rounded(&self, rems: f32) {
         self.lengths(self.at.corner_radii, 4, rems);
     }
@@ -145,5 +200,27 @@ impl Pen<'_> {
 
     pub fn justify_content(&self, value: u8) {
         self.put(self.at.justify_content, value);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::hsla;
+
+    #[test]
+    fn colors_are_told_by_their_hue() {
+        let near = |color, expected: [f32; 4]| {
+            let found = hsla(color);
+            let close = found
+                .iter()
+                .zip(expected)
+                .all(|(a, b)| (a - b).abs() < 0.005);
+            assert!(close, "{color:x}: {found:?}");
+        };
+        near(0xFF00_00FF, [0.0, 1.0, 0.5, 1.0]);
+        near(0x00FF_00FF, [1.0 / 3.0, 1.0, 0.5, 1.0]);
+        near(0x0000_FF80, [2.0 / 3.0, 1.0, 0.5, 0.502]);
+        near(0x8080_80FF, [0.0, 0.0, 0.502, 1.0]);
+        near(0xE782_8430, [0.997, 0.678, 0.708, 0.188]);
     }
 }

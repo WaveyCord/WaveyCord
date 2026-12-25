@@ -30,9 +30,10 @@ pub enum Part {
     Names,
     Rail,
     Badges,
+    Experiments,
 }
 
-const PARTS: [Part; 12] = [
+const PARTS: [Part; 13] = [
     Part::Page,
     Part::Modal,
     Part::Menus,
@@ -45,6 +46,7 @@ const PARTS: [Part; 12] = [
     Part::Names,
     Part::Rail,
     Part::Badges,
+    Part::Experiments,
 ];
 
 /// How long after we changed something a crash is put down to it.

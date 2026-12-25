@@ -15,6 +15,7 @@
 //! - [`modal`] asks for text in Discord's own modal.
 //! - [`http`] sends REST requests through Discord's own client, and intercepts
 //!   the client's.
+//! - [`experiments`] warns at the top of the page of experiments.
 //! - [`flux`] intercepts and dispatches gateway events.
 //!
 //! A plugin calls [`install`] first, then registers what it needs.
@@ -22,6 +23,7 @@ pub mod badges;
 pub mod composer;
 pub mod decorations;
 pub mod deleted;
+pub mod experiments;
 pub mod flux;
 pub mod http;
 mod icons;
@@ -158,6 +160,10 @@ pub fn install() -> Result<(), String> {
                         .and_then(views::install_stickers),
                 ),
                 ("Icons after names", header.and_then(decorations::install)),
+                (
+                    "The warning about experiments",
+                    find::experiments::find(&index).and_then(experiments::install),
+                ),
                 (
                     "Icons as large as the zoom",
                     find::scale::find(&index).map(ui::set_scale),

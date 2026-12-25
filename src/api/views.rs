@@ -4,12 +4,14 @@
 //! view's method table has two entries that draw it, as one node or as a list,
 //! which every copy of the view goes through whoever made it and however long it
 //! was kept. A patch replaces both entries of one kind of view.
+use super::theme;
 use crate::engine::{
     find::node::{self, DRAW, Nodes},
     hook,
 };
 use crate::{
     guard,
+    style::Pen,
     ui::{self, SharedString},
 };
 use std::{
@@ -20,12 +22,13 @@ use std::{
     },
 };
 
-type Node = *mut c_void;
+pub(super) type Node = *mut c_void;
 /// `draw(&view, &context) -> node`.
 type OneFn = unsafe extern "C" fn(*const u8, *const c_void) -> Node;
 /// `draw_all(out, &view, &context) -> out`.
 type ManyFn = unsafe extern "C" fn(*mut [usize; 3], *const u8, *const c_void) -> *mut [usize; 3];
 type StyleFn = unsafe extern "C" fn(*const Node) -> *mut u8;
+type ChildFn = unsafe extern "C" fn(Node, Node) -> Node;
 type EmptyFn = unsafe extern "C" fn() -> Node;
 /// `list(out, node) -> out`, a `Vec` holding `node`.
 type ListFn = unsafe extern "C" fn(*mut [usize; 3], Node) -> *mut [usize; 3];
@@ -81,6 +84,7 @@ static EMPTY: OnceLock<EmptyFn> = OnceLock::new();
 static LAYOUT: OnceLock<(StyleFn, usize)> = OnceLock::new();
 static LIST: OnceLock<ListFn> = OnceLock::new();
 static TEXT: OnceLock<Text> = OnceLock::new();
+static CHILD: OnceLock<ChildFn> = OnceLock::new();
 static PATCHES: RwLock<Vec<(View, Patch)>> = RwLock::new(Vec::new());
 
 /// Has `patch` decide each time a `view` draws. The first to change it wins.
@@ -94,6 +98,7 @@ pub fn patch(view: View, patch: Patch) {
 /// Points the method tables at our entries, before Discord's threads start.
 pub fn install(found: Nodes) {
     let _ = EMPTY.set(unsafe { std::mem::transmute::<usize, EmptyFn>(found.empty) });
+    let _ = CHILD.set(unsafe { std::mem::transmute::<usize, ChildFn>(found.child) });
     let _ = LIST.set(unsafe { std::mem::transmute::<usize, ListFn>(found.list) });
     if let Some(display) = ui::display_offset() {
         let style = unsafe { std::mem::transmute::<usize, StyleFn>(found.style) };
@@ -205,6 +210,58 @@ unsafe fn decide<const KIND: usize>(view: *const u8, original: &Original) -> Dra
 pub(super) fn empty() -> Option<Node> {
     // SAFETY: Discord's own, which takes nothing.
     EMPTY.get().map(|empty| unsafe { empty() })
+}
+
+/// `parent` with `child` as its last.
+///
+/// # Safety
+/// Both are live nodes, which this takes over, after [`empty`] gave one.
+pub(super) unsafe fn child(parent: Node, child: Node) -> Node {
+    unsafe { CHILD.wait()(parent, child) }
+}
+
+/// `node` with what `write` does to its style.
+///
+/// # Safety
+/// It is a live node, which this takes over.
+pub(super) unsafe fn refined(node: Node, write: impl FnOnce(&Pen)) -> Option<Node> {
+    let (style, _) = LAYOUT.get()?;
+    let at = ui::elements()?.style.as_ref()?;
+    write(&unsafe { at.refine(style(&raw const node)) }?);
+    Some(node)
+}
+
+/// How words look.
+#[derive(Clone, Copy)]
+pub(super) enum Typography {
+    /// As a heading.
+    Title,
+    /// 14 pixels large.
+    Body,
+}
+
+/// A node with `line` in the color of most text.
+///
+/// # Safety
+/// On the render thread, while Discord draws something.
+pub(super) unsafe fn words(line: &'static str, typography: Typography) -> Option<Node> {
+    const BODY: u32 = 0xF;
+    const WHITE: u32 = 0xFFFF_FFFF;
+    type With<T> = unsafe extern "C" fn(Node, T) -> Node;
+    let text = TEXT.get()?;
+    let number = match typography {
+        Typography::Title => ui::elements()?.title,
+        Typography::Body => BODY,
+    };
+    // SAFETY: each builder takes the live node over and gives a live one, and the static
+    // string owns nothing.
+    unsafe {
+        let color = theme::color("text-default").unwrap_or(WHITE);
+        let node = std::mem::transmute::<usize, With<u32>>(text.typography)(empty()?, number);
+        let node = std::mem::transmute::<usize, With<u32>>(text.color)(node, color);
+        let push = std::mem::transmute::<usize, With<*const SharedString>>(text.push);
+        Some(push(node, &SharedString::new(line)))
+    }
 }
 
 /// A node with `line` in Discord's own small muted text.
