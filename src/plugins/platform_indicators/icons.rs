@@ -6,11 +6,11 @@ use crate::api::decorations::Sign;
 pub(super) fn signs(platforms: &Platforms) -> Vec<Sign> {
     let sign = |(platform, status): (&String, &String)| {
         let (icon, size) = match platform.as_str() {
-            "web" => ("GlobeEarth", 20.0),
-            "mobile" => ("MobilePhone", 17.0),
-            "embedded" => ("GameController", 20.0),
-            "vr" => ("VrHeadset", 20.0),
-            _ => ("Screen", 20.0),
+            "web" => ("waveycord-web", 20.0),
+            "mobile" => ("waveycord-mobile", 17.0),
+            "embedded" => ("waveycord-console", 20.0),
+            "vr" => ("waveycord-vr", 20.0),
+            _ => ("waveycord-desktop", 20.0),
         };
         let color = match status.as_str() {
             "online" => "icon-status-online",

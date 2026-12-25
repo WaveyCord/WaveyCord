@@ -30,6 +30,7 @@ Translate is ported from Vencord's plugin and from
 GPL-3.0-or-later: its language lists (Copyright (c) Vendicated and contributors) and the
 prompts for AI models are theirs. ClearURLs uses the rules that the ClearURLs project
 publishes.
+The icons in `src/api/icons/shapes` are the shapes of Vencord's own.
 The layout of the plugin page is modelled on Vencord's Plugins page.
 
 ## Authors of the original plugins

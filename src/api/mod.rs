@@ -21,6 +21,7 @@ pub mod decorations;
 pub mod deleted;
 pub mod flux;
 pub mod http;
+mod icons;
 pub mod links;
 pub mod menus;
 pub mod messages;
@@ -63,16 +64,10 @@ impl App {
     }
 }
 
+pub(crate) use icons::icon;
+
 fn panicked<T>(_: Box<dyn Any + Send>) -> Result<T, String> {
     Err("lookup panicked".to_owned())
-}
-
-static ICONS: OnceLock<Vec<String>> = OnceLock::new();
-
-/// Discord's id for the Mana icon `name`.
-pub(crate) fn icon(name: &str) -> Option<u16> {
-    let at = ICONS.get()?.iter().position(|icon| icon == name)?;
-    u16::try_from(at).ok()
 }
 
 /// Hooks Discord for every API, once. Only what plugins cannot do without
@@ -85,7 +80,9 @@ pub fn install() -> Result<(), String> {
                 return Err(crate::engine::UNSUPPORTED.into());
             }
             let index = Index::new(Image::loaded()?)?;
-            let _ = ICONS.set(find::icons::find(&index)?);
+            if let Err(error) = icons::install(find::icons::find(&index)?) {
+                eprintln!("[waveycord] Our own icons are missing on this build: {error}");
+            }
             let (color, _) = ui::text_offsets().ok_or("text cannot be styled")?;
             let elements = ui::elements().ok_or("Discord's elements were not found")?;
             // Lookups only read, so they run side by side; hooks go in after.

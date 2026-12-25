@@ -88,14 +88,15 @@ mod tests {
         println!("{:x?}", super::deleted::find(&index).unwrap());
         let gateway = super::gateway::find(&index).unwrap();
         let icons = super::icons::find(&index).unwrap();
-        assert!(!icons.is_empty());
+        assert!(!icons.names.is_empty());
+        println!("{:x?}", icons.table.unwrap());
         println!("{http:x?}\n{ui:x?}\n{modal:x?}\n{settings:x?}\n{nodes:x?}");
         println!("{messages:x?}\n{menus:x?}\n{emojis:x?}\n{stickers:x?}");
         println!(
             "gateway: {:x}, {} streams; {} icons",
             gateway.register,
             gateway.streams.len(),
-            icons.len()
+            icons.names.len()
         );
         println!("{:?}", started.elapsed());
     }

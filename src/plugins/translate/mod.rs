@@ -25,8 +25,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 const NAME: &str = "Translate";
 
-/// Mana's icon of two scripts.
-const ICON: &str = "Language";
+const ICON: &str = "waveycord-translate";
 
 pub const PLUGIN: Plugin = Plugin {
     name: NAME,

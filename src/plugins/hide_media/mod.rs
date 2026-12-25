@@ -22,6 +22,10 @@ use media::with_media;
 use state::{MAX_CHOICES, hidden, save, shown_on, state};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+/// The icons for showing media and for hiding it.
+const VISIBLE: &str = "waveycord-image-visible";
+const INVISIBLE: &str = "waveycord-image-invisible";
+
 pub const PLUGIN: Plugin = Plugin {
     name: "HideMedia",
     description: "Hide attachments, embeds, stickers and emojis for individual messages via hover button",
@@ -82,7 +86,7 @@ fn start() -> Result<(), String> {
         look: |message| {
             let hidden = shown_on(message.id)?;
             Some(Look {
-                icon: if hidden { "Eye" } else { "EyeSlash" },
+                icon: if hidden { VISIBLE } else { INVISIBLE },
                 label: label(hidden),
             })
         },
@@ -92,7 +96,7 @@ fn start() -> Result<(), String> {
         let item = shown_on(target.id).map(|hidden| Item {
             id: "waveycord-hide-media",
             label: label(hidden),
-            icon: Some(if hidden { "Eye" } else { "EyeSlash" }),
+            icon: Some(if hidden { VISIBLE } else { INVISIBLE }),
             danger: false,
             click: |target: Target, app| toggle(target.id, app),
         });
