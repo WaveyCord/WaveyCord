@@ -1,50 +1,72 @@
 //! The plugins, after Vencord's: those that work, and those still to come.
+mod always_trust;
+mod anonymise_file_names;
+mod clear_urls;
 mod core_utils;
+mod gif_provider_switcher;
 pub mod hide_media;
+mod message_logger;
+mod outgoing;
 mod planned;
+pub mod translate;
 
+use crate::{api::App, ui::kit::Page};
 use std::sync::LazyLock;
 
 pub struct Plugin {
     /// As in Vencord.
     pub name: &'static str,
     pub description: &'static str,
-    /// The authors of Vencord's plugin.
-    pub authors: &'static [&'static str],
     pub required: bool,
     /// Starts it, unless it is still to be written.
     pub start: Option<fn() -> Result<(), String>>,
+    pub controls: Option<&'static Controls>,
+    /// Draws its own settings page, which `kit::open` opens.
+    pub page: Option<fn(&mut Page)>,
 }
 
-/// Credited beside the original authors, for the native version.
-const WAVEYCORD: &str = "WaveyCord";
+/// What the plugins page does with a plugin that can be turned off.
+pub struct Controls {
+    /// Whether it started.
+    pub ready: fn() -> bool,
+    pub enabled: fn() -> bool,
+    pub switch: fn(),
+    /// Opens its settings, if it has any.
+    pub settings: Option<fn(&App)>,
+}
+
+/// Who made the plugins. The authors of Vencord's that they follow are credited in
+/// THIRD_PARTY.md.
+pub const CREDIT: &str = "by Claude Opus 5.6, maintained by Wavy";
 
 /// Every plugin, sorted by name.
 pub static PLUGINS: LazyLock<Vec<Plugin>> = LazyLock::new(|| {
-    let planned = planned::PLANNED
-        .iter()
-        .map(|&(name, description, authors)| Plugin {
-            name,
-            description,
-            authors,
-            required: false,
-            start: None,
-        });
-    let mut plugins = [core_utils::PLUGIN, hide_media::PLUGIN]
-        .into_iter()
-        .chain(planned)
-        .collect::<Vec<_>>();
+    let planned = planned::PLANNED.iter().map(|&(name, description)| Plugin {
+        name,
+        description,
+        required: false,
+        start: None,
+        controls: None,
+        page: None,
+    });
+    let mut plugins = [
+        always_trust::PLUGIN,
+        anonymise_file_names::PLUGIN,
+        clear_urls::PLUGIN,
+        core_utils::PLUGIN,
+        gif_provider_switcher::PLUGIN,
+        hide_media::PLUGIN,
+        message_logger::PLUGIN,
+        translate::PLUGIN,
+    ]
+    .into_iter()
+    .chain(planned)
+    .collect::<Vec<_>>();
     plugins.sort_by_key(|plugin| plugin.name.to_lowercase());
     plugins
 });
 
 impl Plugin {
-    pub fn author_names(&self) -> String {
-        let mut names = self.authors.to_vec();
-        names.push(WAVEYCORD);
-        names.join(", ")
-    }
-
     /// Whether `search`, in lowercase, finds it as it would in Vencord: by name, by
     /// the capitals of its name, or by description.
     pub fn found_by(&self, search: &str) -> bool {
@@ -64,11 +86,11 @@ mod tests {
     }
 
     #[test]
-    fn original_authors_come_before_ours() {
-        assert_eq!(named("HideMedia").author_names(), "V, c0nnorgg, WaveyCord");
-        for plugin in PLUGINS.iter() {
-            assert!(!plugin.authors.is_empty(), "{}", plugin.name);
-            assert!(plugin.author_names().ends_with(", WaveyCord"));
+    fn every_written_plugin_has_a_status() {
+        let table = include_str!("../../STATUS.md");
+        for plugin in PLUGINS.iter().filter(|plugin| plugin.start.is_some()) {
+            let row = format!("| {} |", plugin.name);
+            assert!(table.contains(&row), "{} is not in STATUS.md", plugin.name);
         }
     }
 
@@ -83,7 +105,19 @@ mod tests {
         }
         let working = PLUGINS.iter().filter(|plugin| plugin.start.is_some());
         let working = working.map(|plugin| plugin.name).collect::<Vec<_>>();
-        assert_eq!(working, ["CoreUtils", "HideMedia"]);
+        assert_eq!(
+            working,
+            [
+                "AlwaysTrust",
+                "AnonymiseFileNames",
+                "ClearURLs",
+                "CoreUtils",
+                "GifProviderSwitcher",
+                "HideMedia",
+                "MessageLogger",
+                "Translate",
+            ]
+        );
     }
 
     #[test]

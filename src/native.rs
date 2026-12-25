@@ -30,7 +30,9 @@ pub extern "C" fn initialize() {
         crate::guard::start();
     }
     let mut prepared = true;
-    for plugin in PLUGINS.iter() {
+    // The required ones first, as they find what the others draw with.
+    let (required, others): (Vec<_>, Vec<_>) = PLUGINS.iter().partition(|plugin| plugin.required);
+    for plugin in required.into_iter().chain(others) {
         let Some(start) = plugin.start else { continue };
         eprintln!("[waveycord] Loading {}...", plugin.name);
         match std::panic::catch_unwind(start) {

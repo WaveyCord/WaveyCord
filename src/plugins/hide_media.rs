@@ -1,7 +1,7 @@
 //! A native take on Vencord's HideMedia (GPL-3.0-or-later): hides the
 //! attachments, embeds, stickers and emojis of chosen messages, and of messages
 //! that contain a keyword.
-use super::Plugin;
+use super::{Controls, Plugin};
 use crate::api::{
     self, App,
     menus::{self, Item, Menu, Target},
@@ -10,11 +10,11 @@ use crate::api::{
     parts::{self, Part},
     views::{self, Draw, View},
 };
+use crate::storage;
 use std::{
     cell::RefCell,
     collections::{BTreeMap, HashMap},
-    env, fs, io,
-    path::PathBuf,
+    io,
     rc::{Rc, Weak},
     sync::{
         LazyLock, Mutex, MutexGuard, PoisonError,
@@ -25,9 +25,15 @@ use std::{
 pub const PLUGIN: Plugin = Plugin {
     name: "HideMedia",
     description: "Hide attachments, embeds, stickers and emojis for individual messages via hover button",
-    authors: &["V", "c0nnorgg"],
     required: false,
     start: Some(start),
+    controls: Some(&Controls {
+        ready,
+        enabled,
+        switch,
+        settings: Some(edit_keywords),
+    }),
+    page: None,
 };
 
 /// What Vencord shows in place of hidden media.
@@ -108,7 +114,11 @@ fn start() -> Result<(), String> {
             with_media(message.id, |media| !media.attachments && !media.embeds) == Some(true);
         (alone && hidden(message.id)).then(|| Accessory {
             text: NOTE,
+            icon: None,
             place: place(message),
+            italic: true,
+            link: None,
+            changing: false,
         })
     });
     messages::add_button(Button {
@@ -343,10 +353,10 @@ pub fn edit_keywords(app: &App) {
             description: "Media is hidden in messages containing these words. Separate them \
                           with commas, and end one with * to match longer words too.",
             value: keywords(),
-            save: |text, app| {
+            save: Box::new(|text, app| {
                 set_keywords(text);
                 app.redraw_messages();
-            },
+            }),
         },
         app,
     );
@@ -405,11 +415,7 @@ fn matches(text: &str, keyword: &str) -> bool {
 
 impl State {
     fn load() -> Self {
-        let read = |name: &str| {
-            directory()
-                .and_then(|directory| fs::read_to_string(directory.join(name)))
-                .unwrap_or_default()
-        };
+        let read = |name: &str| storage::read(FILES, name).unwrap_or_default();
         Self {
             enabled: read("switch.txt").trim() != "off",
             keywords: parse(&read("keywords.txt")),
@@ -449,24 +455,11 @@ fn state() -> MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn directory() -> io::Result<PathBuf> {
-    let base = match env::var_os("XDG_CONFIG_HOME") {
-        Some(path) => PathBuf::from(path),
-        None => {
-            PathBuf::from(env::var_os("HOME").ok_or_else(|| io::Error::other("HOME is not set"))?)
-                .join(".config")
-        }
-    };
-    Ok(base.join("waveycord-mod/hide-media"))
-}
+/// Where the plugin keeps its files.
+const FILES: &str = "hide-media";
 
-/// Replaces file `name` whole, so a crash cannot leave half of it.
 fn save(name: &str, contents: &str) -> io::Result<()> {
-    let directory = directory()?;
-    fs::create_dir_all(&directory)?;
-    let partial = directory.join(format!("{name}.partial"));
-    fs::write(&partial, contents)?;
-    fs::rename(partial, directory.join(name))
+    storage::save(FILES, name, contents)
 }
 
 #[cfg(test)]
