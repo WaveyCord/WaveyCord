@@ -13,6 +13,7 @@ use crate::{
     api::{
         badges, decorations,
         flux::{self, Action},
+        mobile,
     },
     plugins::{Controls, Plugin},
     ui::kit,
@@ -67,5 +68,6 @@ fn start() -> Result<(), String> {
             .map(signs)
             .unwrap_or_default()
     });
+    mobile::add(|person| settings::colors_mobile() && known().on_phone(person));
     Ok(())
 }

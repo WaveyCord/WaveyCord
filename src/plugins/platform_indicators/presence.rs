@@ -21,6 +21,24 @@ pub(super) struct Known {
     pub(in crate::plugins) session: Option<String>,
 }
 
+impl Known {
+    /// Whether someone is on a phone, with any status, and not online elsewhere. Discord
+    /// never draws this client's own status as a phone.
+    pub(super) fn on_phone(&self, person: u64) -> bool {
+        let online = |platforms: &Platforms, platform| {
+            platforms
+                .get(platform)
+                .is_some_and(|status| status == "online")
+        };
+        self.own != Some(person)
+            && self.platforms.get(&person).is_some_and(|platforms| {
+                platforms.contains_key("mobile")
+                    && !online(platforms, "desktop")
+                    && !online(platforms, "vr")
+            })
+    }
+}
+
 pub(super) static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Mutex::default);
 
 pub(super) fn known() -> MutexGuard<'static, Known> {

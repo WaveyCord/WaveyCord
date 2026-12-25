@@ -11,6 +11,7 @@ pub mod inline;
 pub mod links;
 pub mod menus;
 pub mod message;
+pub mod mobile;
 pub mod modal;
 pub mod node;
 pub mod rail;
@@ -74,6 +75,7 @@ mod tests {
         let header = super::header::find(&index, messages.row, shared, ui.div_into_any).unwrap();
         println!("{header:x?}");
         println!("{:x?}", super::badges::find(&index).unwrap());
+        println!("{:x?}", super::mobile::find(&index).unwrap());
         println!("{:x?}", super::rail::find(&index, ui.div_into_any).unwrap());
         println!("{:x?}", super::read::find(&index).unwrap());
         let menus = super::menus::find(&index).unwrap();

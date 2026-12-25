@@ -11,6 +11,7 @@
 //! - [`parts`] hides a message's emojis.
 //! - [`rail`] adds buttons to the server list.
 //! - [`read`] marks servers as read.
+//! - [`mobile`] tells whose status is drawn as a phone.
 //! - [`modal`] asks for text in Discord's own modal.
 //! - [`http`] sends REST requests through Discord's own client, and intercepts
 //!   the client's.
@@ -27,6 +28,7 @@ mod icons;
 pub mod links;
 pub mod menus;
 pub mod messages;
+pub mod mobile;
 pub mod modal;
 pub mod parts;
 pub mod rail;
@@ -158,6 +160,10 @@ pub fn install() -> Result<(), String> {
                 (
                     "Badges in profiles",
                     find::badges::find(&index).and_then(badges::install),
+                ),
+                (
+                    "Phones in any color",
+                    find::mobile::find(&index).and_then(mobile::install),
                 ),
                 (
                     "Server list buttons",

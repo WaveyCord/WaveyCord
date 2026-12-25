@@ -1,4 +1,4 @@
-use super::presence::{Platforms, presences, sessions};
+use super::presence::{Known, Platforms, presences, sessions};
 use serde_json::json;
 
 #[test]
@@ -41,4 +41,23 @@ fn this_client_is_on_a_desktop_even_when_invisible() {
     assert_eq!(platforms["desktop"], "invisible");
     assert_eq!(platforms["web"], "idle");
     assert_eq!(sessions(&json!([]), Some("a"))["desktop"], "invisible");
+}
+
+#[test]
+fn a_phone_counts_with_any_status_unless_online_on_a_desktop() {
+    let mut known = Known::default();
+    let mut on = |person, list: &[(&str, &str)]| {
+        let list = list
+            .iter()
+            .map(|(on, status)| (on.to_string(), status.to_string()));
+        known.platforms.insert(person, list.collect());
+    };
+    on(1, &[("mobile", "idle")]);
+    on(2, &[("mobile", "dnd"), ("desktop", "dnd")]);
+    on(3, &[("mobile", "online"), ("desktop", "online")]);
+    on(4, &[("desktop", "idle")]);
+    on(5, &[("mobile", "idle")]);
+    known.own = Some(5);
+    let phones = (1..=6).filter(|&person| known.on_phone(person));
+    assert_eq!(phones.collect::<Vec<_>>(), [1, 2]);
 }

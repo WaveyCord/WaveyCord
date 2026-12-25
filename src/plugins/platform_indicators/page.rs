@@ -24,4 +24,16 @@ pub(super) fn draw(page: &mut Page) {
             app.redraw_messages();
         },
     );
+    page.toggle(
+        "color-mobile-indicator",
+        "Color Mobile Indicator",
+        "Whether to make the mobile indicator match the color of the user status.",
+        now.color_mobile_indicator,
+        |app| {
+            SETTINGS.change(|settings| {
+                settings.color_mobile_indicator = !settings.color_mobile_indicator;
+            });
+            app.redraw_messages();
+        },
+    );
 }

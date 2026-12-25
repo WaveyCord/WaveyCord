@@ -10,6 +10,7 @@ pub(super) struct Settings {
     pub(in crate::plugins) enabled: bool,
     pub(in crate::plugins) badges: bool,
     pub(in crate::plugins) messages: bool,
+    pub(in crate::plugins) color_mobile_indicator: bool,
 }
 
 impl Default for Settings {
@@ -18,6 +19,7 @@ impl Default for Settings {
             enabled: false,
             badges: true,
             messages: true,
+            color_mobile_indicator: true,
         }
     }
 }
@@ -25,6 +27,11 @@ impl Default for Settings {
 pub(super) fn badges() -> bool {
     let settings = SETTINGS.get();
     settings.enabled && settings.badges
+}
+
+pub(super) fn colors_mobile() -> bool {
+    let settings = SETTINGS.get();
+    settings.enabled && settings.color_mobile_indicator
 }
 
 pub(super) fn shows() -> bool {
