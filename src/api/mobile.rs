@@ -7,9 +7,12 @@ pub type OnPhone = fn(u64) -> bool;
 
 /// `online(store, id) -> bool`.
 type OnlineFn = unsafe extern "C" fn(usize, u64) -> bool;
+/// `dot(out, &size, status, mobile, typing) -> out`.
+type DotFn = unsafe extern "C" fn(usize, usize, u8, bool, bool) -> usize;
 
 static ASKED: RwLock<Vec<OnPhone>> = RwLock::new(Vec::new());
 static ONLINE: OnceLock<OnlineFn> = OnceLock::new();
+static DOT: OnceLock<DotFn> = OnceLock::new();
 
 pub fn add(on_phone: OnPhone) {
     ASKED
@@ -28,6 +31,8 @@ pub(super) fn install(found: Mobile) -> Result<(), String> {
         }
         let original = hook::entry(found.online, online_detour as *const () as usize)?;
         let _ = ONLINE.set(std::mem::transmute::<usize, OnlineFn>(original));
+        let original = hook::entry(found.dot, dot_detour as *const () as usize)?;
+        let _ = DOT.set(std::mem::transmute::<usize, DotFn>(original));
     }
     Ok(())
 }
@@ -41,4 +46,17 @@ unsafe extern "C" fn online_detour(store: usize, person: u64) -> bool {
         asked.iter().any(|on_phone| on_phone(person))
     })
     .unwrap_or(false)
+}
+
+/// Draws a phone as for someone online, holes included. The color is not up to this.
+unsafe extern "C" fn dot_detour(
+    out: usize,
+    size: usize,
+    status: u8,
+    mobile: bool,
+    typing: bool,
+) -> usize {
+    const ONLINE: u8 = 0;
+    let status = if mobile && !typing { ONLINE } else { status };
+    unsafe { DOT.wait()(out, size, status, mobile, typing) }
 }

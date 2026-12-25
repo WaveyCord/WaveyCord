@@ -158,6 +158,10 @@ pub fn install() -> Result<(), String> {
                 ),
                 ("Icons after names", header.and_then(decorations::install)),
                 (
+                    "Icons as large as the zoom",
+                    find::scale::find(&index).map(ui::set_scale),
+                ),
+                (
                     "Badges in profiles",
                     find::badges::find(&index).and_then(badges::install),
                 ),

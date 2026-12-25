@@ -18,4 +18,4 @@ pub use handlers::{Handler, PressVtable, pressed};
 pub use page::{redraw, render};
 pub use rows::{accessory, behind, below, beside, signs_after, signs_before};
 pub use strings::{SharedString, keep};
-pub use symbols::{display_offset, elements, initialize, set_select, text_offsets};
+pub use symbols::{display_offset, elements, initialize, set_scale, set_select, text_offsets};

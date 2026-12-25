@@ -9,7 +9,10 @@ pub struct Mobile {
     pub online: usize,
     /// The bytes that ask for the status to be online: where, what is there, and what is
     /// there to not ask.
-    pub asks: [(usize, u8, u8); 3],
+    pub asks: [(usize, u8, u8); 2],
+    /// `dot(out, &size, status, mobile, typing) -> out` of the shape in an avatar's corner,
+    /// and of the holes in it, which are those of the status unless someone is online.
+    pub dot: usize,
 }
 
 pub fn find(index: &Index) -> Result<Mobile, String> {
@@ -21,7 +24,8 @@ pub fn find(index: &Index) -> Result<Mobile, String> {
     dots.dedup_by_key(|&mut (_, callee)| callee);
     let dots = dots
         .into_iter()
-        .filter_map(|(_, callee)| dot(&index.code(callee)));
+        .map(|(_, callee)| callee)
+        .filter(|&callee| dot(&index.code(callee)));
     let nodes = index
         .search(0x1000..0x4000, |code| node(code).is_some())
         .into_iter()
@@ -30,9 +34,9 @@ pub fn find(index: &Index) -> Result<Mobile, String> {
         online: one(online, "who is online on a phone")?,
         asks: [
             shape(&code).ok_or("could not find an avatar's status")?,
-            one(dots.collect(), "the dot of a status")?,
             one(nodes.collect(), "the status in a list")?,
         ],
+        dot: one(dots.collect(), "the dot of a status")?,
     })
 }
 
@@ -97,23 +101,18 @@ fn shape(code: &[Instruction]) -> Option<(usize, u8, u8)> {
 }
 
 /// `test status, status; sete tall`, which then is only kept for a phone.
-fn dot(code: &[Instruction]) -> Option<(usize, u8, u8)> {
-    /// `sete` and `setae`, by a byte. The latter is always so after a `test`.
-    const SETS: [u8; 2] = [0x94, 0x93];
-    let (at, set) = code
-        .iter()
-        .enumerate()
-        .take(14)
-        .find(|(_, one)| one.mnemonic() == Mnemonic::Sete)?;
-    let test = code[..at].last()?;
-    let keeps = |one: &Instruction| {
-        one.mnemonic() == Mnemonic::And && one.op0_register() == set.op0_register()
+fn dot(code: &[Instruction]) -> bool {
+    let sets = |one: &Instruction| one.mnemonic() == Mnemonic::Sete;
+    let Some(at) = code.iter().take(14).position(sets) else {
+        return false;
     };
-    let asks = test.mnemonic() == Mnemonic::Test && test.op0_register() == test.op1_register();
-    (asks && code.iter().any(keeps)).then(|| {
-        let [from, to] = SETS;
-        (set.next_ip() as usize - 2, from, to)
-    })
+    let tests = code[..at].last().is_some_and(|test| {
+        test.mnemonic() == Mnemonic::Test && test.op0_register() == test.op1_register()
+    });
+    tests
+        && code.iter().any(|one| {
+            one.mnemonic() == Mnemonic::And && one.op0_register() == code[at].op0_register()
+        })
 }
 
 /// `xor drawn, drawn; test status, status; cmove drawn, shape`, after the shape became one.

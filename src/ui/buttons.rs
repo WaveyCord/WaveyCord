@@ -3,7 +3,7 @@ use super::{
     boxes::{AnyElement, Div, element, push_any, styled},
     handlers::Handler,
     strings::SharedString,
-    symbols::{ComponentFn, SYMBOLS},
+    symbols::{ComponentFn, SYMBOLS, scale},
 };
 use crate::engine::find::inline::EXACT;
 use crate::{
@@ -141,7 +141,7 @@ pub(super) fn icon_button(
     Some(dressed(looks, button, Look::Bare))
 }
 
-/// The Mana icon `name`, `size` pixels large and in `color`, as `0xRRGGBBAA`.
+/// The Mana icon `name`, `size` pixels large before the zoom and in `color`, as `0xRRGGBBAA`.
 pub(super) fn icon(symbols: &Symbols, name: &str, size: f32, color: u32) -> Option<AnyElement> {
     use inline::icon as at;
     let make = symbols.inline.as_ref()?.icon_into_any;
@@ -161,7 +161,10 @@ pub(super) fn icon(symbols: &Symbols, name: &str, size: f32, color: u32) -> Opti
             .add(at::SIZE)
             .cast::<u32>()
             .write_unaligned(at::CUSTOM);
-        start.add(at::SIZE + 4).cast::<f32>().write_unaligned(size);
+        start
+            .add(at::SIZE + 4)
+            .cast::<f32>()
+            .write_unaligned(size * scale());
         start.add(at::EXTRA).write(0xff);
         start
             .add(at::SCALE)

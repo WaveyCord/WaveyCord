@@ -16,6 +16,7 @@ pub mod modal;
 pub mod node;
 pub mod rail;
 pub mod read;
+pub mod scale;
 pub mod select;
 pub mod settings;
 pub mod style;
@@ -76,6 +77,7 @@ mod tests {
         println!("{header:x?}");
         println!("{:x?}", super::badges::find(&index).unwrap());
         println!("{:x?}", super::mobile::find(&index).unwrap());
+        println!("{:x?}", super::scale::find(&index).unwrap());
         println!("{:x?}", super::rail::find(&index, ui.div_into_any).unwrap());
         println!("{:x?}", super::read::find(&index).unwrap());
         let menus = super::menus::find(&index).unwrap();

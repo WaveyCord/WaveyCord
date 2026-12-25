@@ -4,7 +4,7 @@ use super::{
     buttons::Button,
     strings::SharedString,
 };
-use crate::engine::find::{select::Select, ui::Ui as Symbols};
+use crate::engine::find::{scale::Scale, select::Select, ui::Ui as Symbols};
 use std::{ffi::c_void, sync::OnceLock};
 
 pub(super) type NewFn = unsafe extern "C" fn(*mut Div, *const c_void) -> *mut Div;
@@ -25,6 +25,27 @@ pub(super) type AnyFn = unsafe extern "C" fn(*mut c_void, *mut Div) -> *mut c_vo
 pub(super) static SYMBOLS: OnceLock<Symbols> = OnceLock::new();
 
 pub(super) static SELECT: OnceLock<Select> = OnceLock::new();
+
+static SCALE: OnceLock<Scale> = OnceLock::new();
+
+pub fn set_scale(found: Scale) {
+    let _ = SCALE.set(found);
+}
+
+/// How large Discord draws things at the zoom chosen in its settings, where 1 is as they
+/// were designed.
+///
+/// # Safety
+/// On Discord's render thread.
+pub(super) unsafe fn scale() -> f32 {
+    type ReadFn = unsafe extern "C" fn(usize) -> f32;
+    // SAFETY: Discord's own reader, given the key that it gives it itself.
+    let read = SCALE
+        .get()
+        .map(|found| unsafe { std::mem::transmute::<usize, ReadFn>(found.read)(found.key) });
+    read.filter(|scale| (0.25..=8.0).contains(scale))
+        .unwrap_or(1.0)
+}
 
 /// Before the page is drawn.
 pub fn set_select(found: Select) {
