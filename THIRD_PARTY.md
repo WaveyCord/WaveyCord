@@ -4,7 +4,7 @@ All binary discovery, analysis, and hooking (`src/engine`), as well as HTTP
 request handling (`src/api/http`), are Waveycord's own; Waveycord no longer
 depends on the `phoenix-hook` or `phoenix-sigs` crates.
 
-Native runtime bindings in `src/ui.rs`, `src/patches/settings.rs`, and
+Native runtime bindings in `src/ui`, `src/patches/settings.rs`, and
 `src/api/{messages,menus,modal,flux}.rs` were originally adapted from
 [sunbird-tools/sunbird](https://github.com/sunbird-tools/sunbird)
 (`bce75ed94b862a1ddd5fa1db0b7343bd4e681302`, EUPL-1.2) — specifically its

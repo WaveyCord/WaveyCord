@@ -63,7 +63,7 @@ fn start() -> Result<(), String> {
     deleted::keep(Keeper { wants, kept });
     messages::restyle(look);
     texts::above(above);
-    // `messageLogger.css`: a deleted message has no buttons.
+    // A deleted message has no buttons.
     texts::without_buttons(|id| SETTINGS.get().enabled && highlighted(&log(), id));
     menus::patch(Menu::Message, items);
     for menu in [Menu::Channel, Menu::GroupDm, Menu::Dm] {

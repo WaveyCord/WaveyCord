@@ -1,6 +1,21 @@
 //! What a plugin's own settings page is put together with, all of it Discord's.
-use super::*;
+use super::{
+    boxes::{AnyElement, Div, column, element, painted, push, push_child, styled},
+    buttons::{Look, button, dressed, holding, switch},
+    handlers::{ACTION_PRESS, Handler, listen},
+    page::{PAGE, redraw},
+    strings::{SharedString, keep},
+    symbols::SELECT,
+    wording::words,
+};
 use crate::api::http::memory::HEAP;
+use crate::{
+    api::{App, messages, modal},
+    engine::find::ui::{self as layout, Ui as Symbols},
+    plugins::{PLUGINS, Plugin},
+    style::{ALIGN_CENTER, Style},
+};
+use std::{cell::Cell, ffi::c_void, rc::Rc};
 use std::{cell::RefCell, collections::HashMap};
 
 /// What a button or a press does.

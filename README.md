@@ -133,7 +133,7 @@ requests with, so Discord adds the headers, waits out rate limits and asks for a
 captcha when one is due. Any status counts as an answer; an error means there was
 none. It fails until Discord is connected.
 
-`src/plugins/hide_media.rs` uses `views`, `menus`, `messages`, `parts` and `modal`. User, server and folder menus are not
+`src/plugins/hide_media` uses `views`, `menus`, `messages`, `parts` and `modal`. User, server and folder menus are not
 supported yet. A new kind of view needs its method table located in
 `src/api/views.rs`.
 
