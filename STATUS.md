@@ -33,7 +33,7 @@ enough. Update this table whenever a plugin is tried or changed.
 | Red overlay | ⬜ Not tried | |
 | No hover buttons on deleted messages | ✅ Works | Tried December 25, 2026 |
 | Remove Message History, deleted | ✅ Works | Tried December 25, 2026 |
-| Remove Message History, edited | 🔧 Fixed, try again | It crashed Discord, as did every menu item that draws a message again |
+| Remove Message History, edited | ✅ Works | Tried December 25, 2026 |
 | Toggle Deleted Highlight | ⬜ Not tried | |
 | Clear Message Log | 🔧 Fixed, try again | Removes messages in the same way |
 | Edit history window | Missing | |
