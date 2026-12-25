@@ -359,10 +359,6 @@ pub const PLANNED: &[(&str, &str)] = &[
         "Replaces \"Minified React Error\" with the actual error.",
     ),
     (
-        "ReadAllNotificationsButton",
-        "Read all server notifications with a single button click!",
-    ),
-    (
         "RelationshipNotifier",
         "Notifies you when a friend, group chat, or server removes you.",
     ),

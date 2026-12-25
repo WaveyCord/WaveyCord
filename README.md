@@ -81,6 +81,10 @@ what someone is online from, in the color of their status there. So far it leave
 member list, profile badges, the platform's name when hovering an icon, and coloring
 Discord's own mobile indicator.
 
+**ReadAllNotificationsButton** follows Vencord's plugin: **Read All** below the button for
+direct messages marks everything in all your servers as read, as Discord's own **Mark As
+Read** does for one. Discord keeps that, so it stays read on your other devices.
+
 **AlwaysTrust** opens links to websites and downloads without Discord's warnings, each
 of which its settings can bring back. Sites that Discord knows to be dangerous, and
 links that open other apps, always ask.

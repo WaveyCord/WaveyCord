@@ -12,7 +12,7 @@ fn filters_show_what_they_say() {
     assert_eq!(count(Filter::All, on), PLUGINS.len());
     assert_eq!(count(Filter::Enabled, on), 1);
     assert_eq!(count(Filter::Disabled, on), PLUGINS.len() - 1);
-    assert_eq!(count(Filter::Available, on), 9);
+    assert_eq!(count(Filter::Available, on), 10);
 }
 
 #[test]

@@ -16,6 +16,6 @@ pub use boxes::{AnyElement, Div, backdrop, cover, full_column, push_child};
 pub use buttons::{Button, button};
 pub use handlers::{Handler, PressVtable, pressed};
 pub use page::{redraw, render};
-pub use rows::{accessory, behind, beside, signs_after};
+pub use rows::{accessory, behind, below, beside, signs_after};
 pub use strings::{SharedString, keep};
 pub use symbols::{display_offset, elements, initialize, set_select, text_offsets};

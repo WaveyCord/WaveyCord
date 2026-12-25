@@ -9,6 +9,7 @@ mod message_logger;
 mod outgoing;
 mod planned;
 mod platform_indicators;
+mod read_all_notifications_button;
 pub mod status;
 pub mod translate;
 
@@ -58,6 +59,7 @@ pub static PLUGINS: LazyLock<Vec<Plugin>> = LazyLock::new(|| {
         hide_media::PLUGIN,
         message_logger::PLUGIN,
         platform_indicators::PLUGIN,
+        read_all_notifications_button::PLUGIN,
         translate::PLUGIN,
     ]
     .into_iter()
@@ -119,6 +121,7 @@ mod tests {
                 "HideMedia",
                 "MessageLogger",
                 "PlatformIndicators",
+                "ReadAllNotificationsButton",
                 "Translate",
             ]
         );

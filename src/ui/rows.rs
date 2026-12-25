@@ -12,11 +12,37 @@ use crate::{
         App, composer,
         decorations::Sign,
         messages::{Accessory, Place},
-        theme,
+        rail, theme,
     },
     style::ALIGN_CENTER,
 };
 use std::{ffi::c_void, rc::Rc};
+
+/// Puts `buttons` below the element in `slot`.
+///
+/// # Safety
+/// `slot` holds a live element that was just made.
+pub unsafe fn below(slot: *mut AnyElement, buttons: &[rail::Button]) {
+    let Some((symbols, style)) = SYMBOLS
+        .get()
+        .and_then(|symbols| Some((symbols, symbols.style.as_ref()?)))
+    else {
+        return;
+    };
+    let mut all = styled(style, column(symbols), |pen| pen.align_items(ALIGN_CENTER));
+    unsafe {
+        let mut theirs = slot.read();
+        push_any(symbols, &mut all, &raw mut theirs);
+        for button in buttons {
+            let click = button.click;
+            let handler = kit::handler(kit::action(button.id, Rc::new(click)));
+            if let Some(mut made) = text_button(symbols, button.id, button.label, handler) {
+                push_any(symbols, &mut all, &raw mut made);
+            }
+        }
+        std::mem::transmute::<usize, AnyFn>(symbols.div_into_any)(slot.cast(), &mut all);
+    }
+}
 
 /// Puts `signs` after the element in `slot`.
 ///

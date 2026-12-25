@@ -12,6 +12,8 @@ pub mod menus;
 pub mod message;
 pub mod modal;
 pub mod node;
+pub mod rail;
+pub mod read;
 pub mod select;
 pub mod settings;
 pub mod style;
@@ -70,6 +72,8 @@ mod tests {
         let shared = messages.id + 16;
         let header = super::header::find(&index, messages.row, shared, ui.div_into_any).unwrap();
         println!("{header:x?}");
+        println!("{:x?}", super::rail::find(&index, ui.div_into_any).unwrap());
+        println!("{:x?}", super::read::find(&index).unwrap());
         let menus = super::menus::find(&index).unwrap();
         let emojis = super::content::emojis(&index).unwrap();
         let stickers = super::content::stickers(&index).unwrap();

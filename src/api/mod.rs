@@ -8,6 +8,8 @@
 //! - [`deleted`] keeps messages that were deleted.
 //! - [`links`] leaves out warnings about links.
 //! - [`parts`] hides a message's emojis.
+//! - [`rail`] adds buttons to the server list.
+//! - [`read`] marks servers as read.
 //! - [`modal`] asks for text in Discord's own modal.
 //! - [`http`] sends REST requests through Discord's own client, and intercepts
 //!   the client's.
@@ -24,6 +26,8 @@ pub mod menus;
 pub mod messages;
 pub mod modal;
 pub mod parts;
+pub mod rail;
+pub mod read;
 pub mod texts;
 pub mod theme;
 pub mod views;
@@ -98,6 +102,7 @@ pub fn install() -> Result<(), String> {
                 deleted,
                 theme,
                 texts,
+                read,
             ) = std::thread::scope(|scope| {
                 let menus = scope.spawn(|| find::menus::find(&index));
                 let modal = scope.spawn(|| find::modal::find(&index, elements));
@@ -107,6 +112,7 @@ pub fn install() -> Result<(), String> {
                 let stickers = scope.spawn(|| find::content::stickers(&index));
                 let deleted = scope.spawn(|| find::deleted::find(&index));
                 let texts = scope.spawn(|| find::texts::find(&index));
+                let read = scope.spawn(|| find::read::find(&index));
                 let theme = scope.spawn(|| find::theme::find(&index));
                 let links = scope.spawn(|| find::links::find(&index));
                 let bar = scope.spawn(|| find::content::emoji_button(&index));
@@ -128,6 +134,7 @@ pub fn install() -> Result<(), String> {
                     deleted.join(),
                     theme.join(),
                     texts.join(),
+                    read.join(),
                 )
             });
             let (messages, nodes) = messages?;
@@ -149,6 +156,14 @@ pub fn install() -> Result<(), String> {
                         .and_then(views::install_stickers),
                 ),
                 ("Icons after names", header.and_then(decorations::install)),
+                (
+                    "Server list buttons",
+                    find::rail::find(&index, elements.div_into_any).and_then(rail::install),
+                ),
+                (
+                    "Marking servers as read",
+                    read.unwrap_or_else(panicked).and_then(self::read::install),
+                ),
                 (
                     "Chat bar buttons",
                     bar.unwrap_or_else(panicked).and_then(composer::install),
