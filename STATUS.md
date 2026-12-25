@@ -25,7 +25,7 @@ enough. Update this table whenever a plugin is tried or changed.
 ## Icons
 
 Vencord's exact icons show after names and next to translations. The toolbar over a
-message, the menus and the chat bar have Discord's closest ones instead: on December 25,
+message, the menus and the chat bar have Discord's closest ones instead, which works: on December 25,
 2026 Discord crashed right after that toolbar got ours, and why is not known yet. If it
 crashes like that again, `~/.config/waveycord-mod/last-crash.txt` has where.
 
