@@ -1,5 +1,4 @@
 //! Adds buttons to the toolbar over a hovered message, and text below messages.
-//! Bindings adapted from Sunbird (EUPL-1.2); see THIRD_PARTY.md.
 use super::{
     App,
     theme::{self, Tint},

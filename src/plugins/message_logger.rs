@@ -1,5 +1,4 @@
-//! Vencord's MessageLogger (GPL-3.0-or-later) for the native client: messages that were on
-//! screen stay when they are deleted, in red, and show what they said before an edit.
+//! Messages that were on screen stay when they are deleted, in red, and show what they said before an edit.
 //! Nothing is written to disk.
 use super::{Controls, Plugin};
 use crate::{
@@ -286,9 +285,9 @@ fn learn(event: &flux::Event<'_>) {
     }
 }
 
-/// Vencord's `shouldIgnore`, without whether deletes or edits are logged at all.
+/// Whether a message is not to be logged by what it is and where.
 fn ignored(message: &Value, settings: &Settings, places: &HashMap<String, [String; 2]>) -> bool {
-    /// As in Vencord, any id in the text counts, however they are kept apart.
+    /// Any id in the text counts, however they are kept apart.
     fn lists(list: &str, id: &str) -> bool {
         !id.is_empty() && list.contains(id)
     }
@@ -346,8 +345,7 @@ fn highlighted(log: &Log, id: u64) -> bool {
     log.deleted.contains(&id) && !log.plain.contains(&id)
 }
 
-/// Remembers a message that is about to be drawn, and has a deleted one look as Vencord's
-/// stylesheets have it.
+/// Remembers a message that is about to be drawn, and has a deleted one stand out.
 fn look(message: &Message) -> Colors {
     let settings = SETTINGS.get().clone();
     if !settings.enabled {
@@ -658,7 +656,7 @@ mod tests {
     }
 
     #[test]
-    fn what_vencord_ignores_is_ignored() {
+    fn what_is_to_be_ignored_is_ignored() {
         let places = HashMap::from([("7".to_owned(), ["9".to_owned(), "8".to_owned()])]);
         let message = json!({ "author": { "id": "5", "bot": true }, "channel_id": "7" });
         let ignored = |set: fn(&mut Settings)| {

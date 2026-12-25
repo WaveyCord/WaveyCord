@@ -1,4 +1,4 @@
-//! The plugin's settings, in the order of Vencord's and on Discord's own elements.
+//! The plugin's settings, on Discord's own elements.
 use super::{
     ai,
     languages::Languages,

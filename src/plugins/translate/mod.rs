@@ -1,6 +1,4 @@
-//! A native take on Vencord's Translate (GPL-3.0-or-later), with the AI models, the
-//! Mixed mode and the progress of <https://github.com/Equicord/Equicord/pull/1453>:
-//! translates messages below them, and the user's own as they are sent.
+//! Translates messages below them, and the user's own as they are sent.
 mod ai;
 mod languages;
 mod page;
@@ -187,7 +185,6 @@ fn note(message: &Message) -> Option<Accessory> {
     }
     let shown = shown();
     let state = shown.get(&message.id)?;
-    // Laid out and worded as in Vencord, which has no progress or failures here.
     let (text, around) = match state {
         Shown::Progress(status) => (status, None),
         Shown::Failed(error) => (error, Some(["(", ")"])),
@@ -245,7 +242,7 @@ fn outgoing(request: &Outgoing<'_>) -> Action {
                     body: Some(body.to_string().into_bytes()),
                 }
             }
-            // It leaves as it was written, as it does in Vencord.
+            // It leaves as it was written.
             Err(error) => {
                 eprintln!("[waveycord] A message was sent untranslated: {error}");
                 Action::Pass

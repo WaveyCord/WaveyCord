@@ -27,7 +27,9 @@ MessageLogger's stylesheets, none of their code is included:
 the plugins that work are written natively, and the others are not written yet.
 Translate is ported from Vencord's plugin and from
 [Equicord#1453](https://github.com/Equicord/Equicord/pull/1453), both
-GPL-3.0-or-later: its language lists and the prompts for AI models are theirs.
+GPL-3.0-or-later: its language lists (Copyright (c) Vendicated and contributors) and the
+prompts for AI models are theirs. ClearURLs uses the rules that the ClearURLs project
+publishes.
 The layout of the plugin page is modelled on Vencord's Plugins page.
 
 ## Authors of the original plugins

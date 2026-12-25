@@ -1,4 +1,4 @@
-//! A native take on Vencord's AnonymiseFileNames (GPL-3.0-or-later).
+//! Gives uploaded files other names.
 use super::{Controls, Plugin, outgoing};
 use crate::{
     api::http::{self, Action, Outgoing},

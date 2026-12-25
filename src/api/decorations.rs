@@ -1,4 +1,4 @@
-//! Adds icons after the name in a message, after Vencord's `MessageDecorations`.
+//! Adds icons after the name in a message.
 use super::messages::{self, Message};
 use crate::{
     engine::{

@@ -214,7 +214,7 @@ unsafe fn drawn_before(
     size: f32,
     last: u32,
 ) -> Vec<Node> {
-    /// Vencord's stylesheet: `brightness(80%)` in dark themes, and in light ones this.
+    /// How bright they are in dark themes, and in light ones.
     const DARK: f32 = 0.8;
     const LIGHT: f32 = 0.5;
     /// Sets the ids of what is drawn for one message apart. No id of Discord's gets here.

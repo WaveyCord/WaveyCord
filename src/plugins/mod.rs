@@ -1,4 +1,4 @@
-//! The plugins, after Vencord's: those that work, and those still to come.
+//! The plugins: those that work, and those still to come.
 mod always_trust;
 mod anonymise_file_names;
 mod clear_urls;
@@ -9,13 +9,13 @@ mod message_logger;
 mod outgoing;
 mod planned;
 mod platform_indicators;
+pub mod status;
 pub mod translate;
 
 use crate::{api::App, ui::kit::Page};
 use std::sync::LazyLock;
 
 pub struct Plugin {
-    /// As in Vencord.
     pub name: &'static str,
     pub description: &'static str,
     pub required: bool,
@@ -36,8 +36,7 @@ pub struct Controls {
     pub settings: Option<fn(&App)>,
 }
 
-/// Who made the plugins. The authors of Vencord's that they follow are credited in
-/// THIRD_PARTY.md.
+/// Who made the plugins.
 pub const CREDIT: &str = "by Claude Opus 5.6, maintained by Wavy";
 
 /// Every plugin, sorted by name.
@@ -69,7 +68,7 @@ pub static PLUGINS: LazyLock<Vec<Plugin>> = LazyLock::new(|| {
 });
 
 impl Plugin {
-    /// Whether `search`, in lowercase, finds it as it would in Vencord: by name, by
+    /// Whether `search`, in lowercase, finds it: by name, by
     /// the capitals of its name, or by description.
     pub fn found_by(&self, search: &str) -> bool {
         let capitals = self.name.chars().filter(char::is_ascii_uppercase);
@@ -89,10 +88,12 @@ mod tests {
 
     #[test]
     fn every_written_plugin_has_a_status() {
-        let table = include_str!("../../STATUS.md");
         for plugin in PLUGINS.iter().filter(|plugin| plugin.start.is_some()) {
-            let row = format!("| {} |", plugin.name);
-            assert!(table.contains(&row), "{} is not in STATUS.md", plugin.name);
+            assert!(
+                status::of(plugin.name).is_some(),
+                "{} has no status in STATUS.md",
+                plugin.name
+            );
         }
     }
 

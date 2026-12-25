@@ -4,8 +4,7 @@
 //! [`dispatch`] hands the client an event as if its gateway had sent it, so all of
 //! the client takes part. [`intercept`] stands between the client and what
 //! listens to events: notifications, sounds and other features. The stores have
-//! read an event by then, so dropping one does not undo it there. Bindings
-//! adapted from Sunbird (EUPL-1.2); see THIRD_PARTY.md.
+//! read an event by then, so dropping one does not undo it there.
 use super::http::memory::{Buffer, HEAP};
 use crate::engine::{
     find::gateway::{self, Gateway as Found, ON_DISPATCH_SLOT, TEXT_TAG},

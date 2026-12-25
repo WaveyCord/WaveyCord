@@ -1,4 +1,4 @@
-//! A native take on Vencord's GifProviderSwitcher (GPL-3.0-or-later).
+//! Asks another provider for GIFs.
 use super::{Controls, Plugin};
 use crate::{
     api::http::{self, Action, Outgoing},

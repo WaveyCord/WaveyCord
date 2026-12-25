@@ -1,4 +1,4 @@
-//! A native take on Vencord's AlwaysTrust (GPL-3.0-or-later).
+//! Opens links and downloads without Discord's warnings.
 use super::{Controls, Plugin};
 use crate::{
     api::links::{self, Warning},

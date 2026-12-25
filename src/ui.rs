@@ -11,7 +11,10 @@ use crate::{
         select::Select,
         ui::{self as layout, Looks, Ui as Symbols},
     },
-    plugins::{self, CREDIT, PLUGINS, Plugin},
+    plugins::{
+        self, CREDIT, PLUGINS, Plugin,
+        status::{self, Status},
+    },
     style::{ALIGN_CENTER, JUSTIFY_CENTER, Pen, Style},
 };
 pub mod kit;
@@ -287,8 +290,7 @@ enum Look {
     Bare = 8,
 }
 
-/// Gives `button` a look, the middle one of Mana's three sizes, and an icon of 24 pixels,
-/// as Vencord's are.
+/// Gives `button` a look, the middle one of Mana's three sizes, and an icon of 24 pixels.
 fn dressed(looks: &Looks, mut button: Button, look: Look) -> Button {
     const MIDDLE: u8 = 1;
     const ICON: u32 = 3;
@@ -437,7 +439,7 @@ fn text_button(
     Some(out)
 }
 
-/// Puts `signs` after the element in `slot`, spaced as Vencord does after a name.
+/// Puts `signs` after the element in `slot`.
 ///
 /// # Safety
 /// `slot` holds a live element that was just made.
@@ -907,7 +909,6 @@ enum Filter {
 impl Filter {
     const ALL: [Self; 4] = [Self::All, Self::Enabled, Self::Disabled, Self::Available];
 
-    /// Vencord's name for it, where it has one.
     fn label(self) -> &'static str {
         match self {
             Self::All => "Show All",
@@ -958,8 +959,8 @@ fn plugin_card(symbols: &Symbols, style: &Style, plugin: &Plugin) -> Div {
     }
     let title = styled(style, column(symbols), |pen| pen.share());
     let title = push(symbols, title, text(symbols, plugin.name, CREDIT));
-    // The gear's button is larger than its icon, which leaves the 16 pixels between that
-    // and the switch that Vencord has.
+    // The gear's button is larger than its icon, which leaves 16 pixels between that
+    // and the switch.
     let mut header = styled(style, element(symbols), |pen| {
         pen.gap(0.75);
         pen.align_items(ALIGN_CENTER);
@@ -1014,7 +1015,33 @@ fn grid(symbols: &Symbols, style: &Style, required: bool, search: &str) -> Div {
     grid
 }
 
-/// Vencord's page: how plugins work, a search, the plugins, then those that are
+/// How many plugins there are, and which of them are how far.
+fn progress(symbols: &Symbols, style: &Style) -> Div {
+    let written = |plugin: &&Plugin| plugin.start.is_some();
+    let count = PLUGINS.iter().filter(written).count();
+    let title = keep(&format!("{count} of {} plugins ported", PLUGINS.len()));
+    let mut card = push(
+        symbols,
+        card(symbols, style),
+        text(
+            symbols,
+            title,
+            "Working means that someone tried it in Discord.",
+        ),
+    );
+    for status in Status::ALL {
+        let of = |plugin: &&Plugin| status::of(plugin.name) == Some(status);
+        let names = PLUGINS.iter().filter(written).filter(of);
+        let names = names.map(|plugin| plugin.name).collect::<Vec<_>>();
+        if !names.is_empty() {
+            let title = keep(&format!("{}: {}", status.label(), names.len()));
+            card = push(symbols, card, text(symbols, title, keep(&names.join(", "))));
+        }
+    }
+    card
+}
+
+/// The page: how plugins work, how far they are, a search, the plugins, then those that are
 /// required.
 fn catalog(
     symbols: &Symbols,
@@ -1031,6 +1058,8 @@ fn catalog(
          switch are still to come.",
     );
     root = push(symbols, root, push(symbols, card(symbols, style), about));
+    root = heading(root, "Progress");
+    root = push(symbols, root, progress(symbols, style));
     root = heading(root, "Filters");
     let mut search = String::new();
     let mut row = styled(style, element(symbols), |pen| {

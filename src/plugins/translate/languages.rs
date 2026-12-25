@@ -1,7 +1,4 @@
 //! The languages of each translator: its code for one, and what it is called.
-//!
-//! From Vencord's Translate plugin, Copyright (c) Vendicated and contributors,
-//! GPL-3.0-or-later.
 pub type Languages = &'static [(&'static str, &'static str)];
 
 /// Google's, which the AI models go by too. The first has the language detected.

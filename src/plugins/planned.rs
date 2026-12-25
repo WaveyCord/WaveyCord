@@ -1,5 +1,4 @@
-//! Vencord's plugins that are still to be written, by name and
-//! description. From Vencord (GPL-3.0-or-later); see THIRD_PARTY.md for its authors.
+//! The plugins that are still to be written, by name and description.
 //!
 //! Left out are its own internals, and what only its web, browser, developer or
 //! Vesktop versions have.

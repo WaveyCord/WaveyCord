@@ -115,7 +115,7 @@ fn by_model(
 }
 
 fn google(text: &str, from: &str, to: &str) -> Result<Translation, String> {
-    /// The one Vencord's plugin has.
+    /// A public one, which goes with every request.
     const KEY: &str = "AIzaSyDLEeFI5OtFBwYBIoK_jj5m32rZK5CkCXA";
     let answer = web::get(
         "https://translate-pa.googleapis.com/v1/translate",

@@ -20,6 +20,14 @@
 - `STATUS.md` has what is known to work. Update it when a plugin is added, changed or
   tried. Only what someone tried in a running Discord counts as working.
 
+## Where things come from
+
+- Never write in the code where something was copied or ported from: no project or
+  author names, links, licenses or source file paths, also not in comments. A comment
+  says what the code does.
+- Keep that in `THIRD_PARTY.md`, and only there. Credits and copyright notices that a
+  license asks for must be in it before the code goes in.
+
 ## Porting Vencord plugins: 1-to-1
 
 - A plugin that Vencord has is ported 1-to-1. Its UI must be exactly the same: what

@@ -1,5 +1,4 @@
-//! A native take on Vencord's ClearURLs (GPL-3.0-or-later), with the rules that the
-//! ClearURLs project publishes.
+//! Takes tracking out of links in messages as they are sent, by published rules.
 use super::{Controls, Plugin, outgoing};
 use crate::{
     api::http::{self, Action, Outgoing},

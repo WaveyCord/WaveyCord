@@ -1,5 +1,4 @@
-//! A native take on Vencord's HideMedia (GPL-3.0-or-later): hides the
-//! attachments, embeds, stickers and emojis of chosen messages, and of messages
+//! Hides the attachments, embeds, stickers and emojis of chosen messages, and of messages
 //! that contain a keyword.
 use super::{Controls, Plugin};
 use crate::api::{
@@ -36,7 +35,7 @@ pub const PLUGIN: Plugin = Plugin {
     page: None,
 };
 
-/// What Vencord shows in place of hidden media.
+/// What shows in place of hidden media.
 const NOTE: &str = "Media Hidden";
 /// The most messages whose shown or hidden state is remembered.
 const MAX_CHOICES: usize = 5000;

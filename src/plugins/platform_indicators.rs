@@ -1,4 +1,4 @@
-//! A native take on Vencord's PlatformIndicators (GPL-3.0-or-later).
+//! Shows what people are online from after their names.
 //!
 //! The client keeps where someone is online from in stores of its own. The same is in
 //! the gateway events that fill those, so it is read off them.
@@ -98,7 +98,7 @@ fn shows() -> bool {
     settings.enabled && settings.messages
 }
 
-/// Vencord's icons, in the sizes that it has them in and the color of each status.
+/// An icon for each platform, in the color of the status there.
 fn signs(platforms: &Platforms) -> Vec<Sign> {
     let sign = |(platform, status): (&String, &String)| {
         let (icon, size) = match platform.as_str() {

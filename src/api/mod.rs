@@ -1,4 +1,4 @@
-//! What plugins change Discord with, after Vencord's APIs:
+//! What plugins change Discord with:
 //!
 //! - [`views`] patches how any GPUI view draws.
 //! - [`menus`] adds items to Discord's own context menus.
