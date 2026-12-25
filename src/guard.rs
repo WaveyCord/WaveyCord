@@ -91,12 +91,17 @@ fn begin() -> io::Result<()> {
     fs::create_dir_all(&own)?;
     let (notes, list) = (own.join("last-change"), own.join("left-off.txt"));
     let version = version()?;
+    // A crash of another build says nothing about this one.
+    let last = own.join("last-build.txt");
+    let same = fs::read_to_string(&last).is_ok_and(|last| last == version);
+    fs::write(&last, &version)?;
     let mut off = fs::read_to_string(&list)
         .map(|text| read(&text, &version))
         .unwrap_or_default();
     // Discord's own crash reporter leaves this.
     let crash = fs::read(config.join("discordcanary/phoenix/crashes/native-crash.json"));
-    if let (Ok(note), Ok(crash)) = (fs::read(&notes), crash)
+    if same
+        && let (Ok(note), Ok(crash)) = (fs::read(&notes), crash)
         && let Some(part) = blamed(&note, &crash)
         && !off.contains(&part)
     {
