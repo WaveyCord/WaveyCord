@@ -331,12 +331,13 @@ fn handler(target: Target, item: Item) -> &'static Handler {
     click.0
 }
 
-/// `call(self, event, window, app)`, whose `self` is a place in [`CLICKED`].
+/// `call(self, event, window, context)`, whose `self` is a place in [`CLICKED`]. Unlike a
+/// button's, it is given the menu's context, which starts with a reference to the app.
 unsafe extern "C" fn clicked(
     data: *const c_void,
     _event: *mut c_void,
     _window: *mut c_void,
-    app: *mut c_void,
+    context: *mut c_void,
 ) {
     let click = CLICKED
         .lock()
@@ -344,6 +345,9 @@ unsafe extern "C" fn clicked(
         .get(unsafe { data.cast::<usize>().read() })
         .map(|&(_, target, item)| (target, item.click));
     if let Some((target, click)) = click {
-        click(target, &unsafe { App::new(app) });
+        // SAFETY: the live context of the menu, for the length of the click.
+        click(target, &unsafe {
+            App::new(context.cast::<*mut c_void>().read())
+        });
     }
 }
