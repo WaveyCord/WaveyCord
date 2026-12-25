@@ -43,9 +43,10 @@ has no ready-made card, so ours are its plain box with its own background, borde
 and theme colors. Vencord's type and tag filters are not there yet. Components that
 cannot be located on a build are left out.
 
-The list has every Vencord plugin that makes sense in the native client, with its
-original authors and WaveyCord. Only CoreUtils and HideMedia work so far; the
-others are definitions in `src/plugins/planned.rs` with a dimmed switch.
+The list has every Vencord plugin that makes sense in the native client. Those
+described here are written, and [STATUS.md](STATUS.md) has which of them are known to
+work; the others are definitions in `src/plugins/planned.rs` with a dimmed switch. All
+but CoreUtils and HideMedia are off until you turn them on.
 
 **CoreUtils** (Experiments in Vencord) is the required working plugin. It exposes all locally gated
 settings pages, including Experiments, Build Overrides, and Developer Options.
@@ -60,9 +61,41 @@ not change account flags or experiment assignments.
 to hide its attachments, embeds, stickers and components, and **Show Media** to
 bring them back. Both are in the message's context menu too. Messages that
 contain one of your keywords, in their text, file names, embeds or stickers, are
-hidden on their own; that part is Waveycord's. **Edit** on its card
+hidden on their own; that part is Waveycord's. The gear on its card
 opens the keywords in Discord's own modal. Keywords match whole words; `cat*` also
 matches longer ones. Choices are kept in `~/.config/waveycord-mod/hide-media`.
+
+**Translate** follows Vencord's plugin and
+[Equicord#1453](https://github.com/Equicord/Equicord/pull/1453). It is off until you
+turn it on. Hover a message and press **Translate**, or use its context menu: the
+translation shows below the message, with its progress before that and what went
+wrong if it fails. The gear on its card opens its settings: the provider (Google,
+DeepL, Kagi, AI models, or a mix of them that a model judges), the languages, and
+whether your own messages are translated before they are sent. The text of a message
+goes to the providers you choose. Keys are kept in
+`~/.config/waveycord-mod/translate/settings.json`, which only you can read. The button
+in the chat bar turns translating your own messages on, which fills it, and off.
+
+**AlwaysTrust** opens links to websites and downloads without Discord's warnings, each
+of which its settings can bring back. Sites that Discord knows to be dangerous, and
+links that open other apps, always ask.
+
+**AnonymiseFileNames** gives files you upload another name: random characters, one you
+choose, or the time. They keep their extension and whether they are a spoiler.
+
+**ClearURLs** removes tracking from the links in messages you send or edit, with the
+rules that the [ClearURLs](https://github.com/ClearURLs/Rules) project publishes. They
+are downloaded from GitHub while the plugin is on.
+
+**GifProviderSwitcher** searches GIFs on Tenor or Giphy instead of Klipy. Discord's
+server ignores that since it moved to Klipy, so for now this does nothing.
+
+**MessageLogger** keeps messages that were on screen when they are deleted, in red text or
+under a red overlay, and shows what an edited message said before above what it says now.
+Right-click a message or its channel to remove what was logged. The log is only in
+memory: it is gone when Discord closes, and holds the last 2000 messages. Missing next to
+Vencord's: the edit history window that a click on "(edited)" opens, Collapse Deleted,
+and images of deleted messages turning gray.
 
 ## Plugin APIs
 
@@ -73,10 +106,15 @@ Plugins change Discord through `src/api`, on x86-64 Linux. A plugin calls
 | --- | --- |
 | `api::views` | Patches how a GPUI view draws, wherever it was made |
 | `api::menus` | Adds items to the message, channel and group DM context menus |
-| `api::messages` | Adds toolbar buttons to messages, and text below them |
+| `api::messages` | Adds toolbar buttons to messages, and text below them that may change and take presses |
+| `api::composer` | Adds buttons to the chat bar, before its emoji button |
+| `api::deleted` | Keeps deleted messages in Discord's own store |
+| `api::texts` | Shows earlier texts above a message's own, as Discord draws them, and hides its hover buttons |
+| `api::theme` | Gives a part of what is drawn other theme colors, by the names they have on the web |
+| `api::links` | Leaves out warnings about links |
 | `api::parts` | Hides the emojis of a message |
 | `api::modal` | Asks for text in Discord's own modal |
-| `api::http` | Sends REST requests with Discord's own request function, reads the `X-Super-Properties` that client made, and passes, changes or blocks its requests |
+| `api::http` | Sends REST requests with Discord's own request function, reads the `X-Super-Properties` that client made, and passes, changes, holds back or blocks its requests |
 | `api::flux` | Drops or changes gateway events before notifications and other listeners hear of them, and dispatches events to the client |
 
 `HTTPUtils` and Flux belong to the old JavaScript client, so `http` and `flux` use
@@ -90,7 +128,7 @@ requests with, so Discord adds the headers, waits out rate limits and asks for a
 captcha when one is due. Any status counts as an answer; an error means there was
 none. It fails until Discord is connected.
 
-`src/plugins/hide_media.rs` uses the first five. User, server and folder menus are not
+`src/plugins/hide_media.rs` uses `views`, `menus`, `messages`, `parts` and `modal`. User, server and folder menus are not
 supported yet. A new kind of view needs its method table located in
 `src/api/views.rs`.
 

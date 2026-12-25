@@ -17,3 +17,21 @@
 - Plugins use `src/api` and never hook Discord themselves. When a plugin needs a
   new hook, add it to an API that others can use too.
 - Never guess a patch, always read the phoenix binary and use accurate patches, so they work.
+- `STATUS.md` has what is known to work. Update it when a plugin is added, changed or
+  tried. Only what someone tried in a running Discord counts as working.
+
+## Porting Vencord plugins: 1-to-1
+
+- A plugin that Vencord has is ported 1-to-1. Its UI must be exactly the same: what
+  it shows, where it shows it, its colors, its wording, its menu items, and its
+  settings with their names, order, descriptions and defaults.
+- Read the plugin's real source, its styles included, before writing any of it. Do
+  not port from memory, and do not take a fork's additions for Vencord's own.
+- Never make up UI that Vencord does not have, such as an extra line of text or a
+  menu item under another name.
+- Where Vencord shows a component, use the matching Mana component. Where it only
+  restyles something of Discord's own, such as turning a message red, restyle that
+  same thing: this is not building a component.
+- If a part cannot be matched on Discord's native client, leave it out and say so in
+  the README. Do not swap in something else without asking.
+- Compare the result with Vencord point by point before calling a port done.
