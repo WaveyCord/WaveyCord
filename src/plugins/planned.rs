@@ -303,11 +303,6 @@ pub const PLANNED: &[(&str, &str, Option<usize>)] = &[
         Some(682),
     ),
     (
-        "MutedServersActivityBadge",
-        "Keeps the servers activity badge visible even when server is muted.",
-        Some(25),
-    ),
-    (
         "MutualGroupDMs",
         "Shows mutual group dms in profiles",
         Some(228),

@@ -1,5 +1,6 @@
 //! Finds what the client mod needs in Discord by what Discord does with it:
 //! the text and source files a function names, who calls it and with what.
+pub mod activity;
 pub mod arguments;
 pub mod badges;
 pub mod content;

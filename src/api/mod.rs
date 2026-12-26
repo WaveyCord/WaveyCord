@@ -9,6 +9,7 @@
 //! - [`deleted`] keeps messages that were deleted.
 //! - [`links`] leaves out warnings about links.
 //! - [`paste`] tells what a link pasted over text becomes.
+//! - [`activity`] keeps the voice badge of muted servers.
 //! - [`typing`] keeps the dots of someone typing still.
 //! - [`parts`] hides a message's emojis.
 //! - [`rail`] adds buttons to the server list.
@@ -23,6 +24,7 @@
 //! - [`flux`] intercepts and dispatches gateway events.
 //!
 //! A plugin calls [`install`] first, then registers what it needs.
+pub mod activity;
 pub mod badges;
 pub mod composer;
 pub mod decorations;
@@ -110,6 +112,7 @@ pub static PATCHES: &[&dyn AnyPatch] = &[
     &links::PATCH,
     &paste::PATCH,
     &typing::PATCH,
+    &activity::PATCH,
     &theme::PATCH,
     &texts::PATCH,
     &deleted::PATCH,
