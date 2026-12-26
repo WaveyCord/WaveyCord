@@ -21,6 +21,7 @@ pub const PLUGIN: Plugin = Plugin {
     name: NAME,
     description: "Allows you to use Tenor or Giphy GIF search instead of Klipy",
     required: false,
+    lines: None,
     start: Some(start),
     controls: Some(&Controls {
         ready: || READY.load(Ordering::Acquire),

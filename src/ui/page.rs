@@ -2,7 +2,7 @@
 use super::{
     boxes::{AnyElement, Div, card, column, element, painted, push, push_any, push_child, styled},
     buttons::{button, holding, icon_button, plain, switch},
-    filters::{Filter, controls, enabled, filters},
+    filters::{Filter, Sort, controls, enabled, filters, sorts},
     handlers::{ACTION_PRESS, listen},
     kit,
     strings::keep,
@@ -24,6 +24,7 @@ thread_local! {
     /// The view the plugins page was last drawn in.
     pub(super) static PAGE: Cell<Option<(u32, u32)>> = const { Cell::new(None) };
     pub(super) static FILTER: Cell<Filter> = const { Cell::new(Filter::All) };
+    pub(super) static SORT: Cell<Sort> = const { Cell::new(Sort::Name) };
 }
 
 /// Draws our page again.
@@ -48,7 +49,13 @@ pub(super) fn plugin_card(symbols: &Symbols, style: &Style, plugin: &Plugin) -> 
         control = listen(symbols, control, at + 1, &ACTION_PRESS);
     }
     let title = styled(style, column(symbols), |pen| pen.share());
-    let title = push(symbols, title, text(symbols, plugin.name, CREDIT));
+    // How much there is to write tells how big a plugin is.
+    let about = match (plugin.start, plugin.lines) {
+        (Some(_), _) => CREDIT,
+        (None, Some(lines)) => keep(&format!("{CREDIT}. {lines} lines in Vencord")),
+        (None, None) => keep(&format!("{CREDIT}. Size not known")),
+    };
+    let title = push(symbols, title, text(symbols, plugin.name, about));
     // The gear's button is larger than its icon, which leaves 16 pixels between that
     // and the switch.
     let mut header = styled(style, element(symbols), |pen| {
@@ -79,7 +86,7 @@ pub(super) fn plugin_card(symbols: &Symbols, style: &Style, plugin: &Plugin) -> 
 
 /// The plugins that are `required` or not and found by `search`, two to a row.
 pub(super) fn grid(symbols: &Symbols, style: &Style, required: bool, search: &str) -> Div {
-    let found = PLUGINS
+    let mut found = PLUGINS
         .iter()
         .filter(|plugin| {
             plugin.required == required
@@ -87,6 +94,7 @@ pub(super) fn grid(symbols: &Symbols, style: &Style, required: bool, search: &st
                 && plugin.found_by(search)
         })
         .collect::<Vec<_>>();
+    SORT.get().order(&mut found);
     if found.is_empty() {
         return words(symbols, false, "No plugins meet the search criteria.");
     }
@@ -165,6 +173,9 @@ pub(super) fn catalog(
     }
     if let Some(filters) = filters(symbols, style) {
         row = push(symbols, row, filters);
+    }
+    if let Some(sorts) = sorts(symbols, style) {
+        row = push(symbols, row, sorts);
     }
     root = push(symbols, root, row);
     root = heading(root, "Plugins");

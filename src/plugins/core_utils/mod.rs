@@ -12,6 +12,7 @@ pub const PLUGIN: Plugin = Plugin {
     description: "Enable Access to Experiments & other dev-only features in Discord!",
     // It opens the page that has ours.
     required: true,
+    lines: None,
     start: Some(start),
     controls: None,
     page: None,

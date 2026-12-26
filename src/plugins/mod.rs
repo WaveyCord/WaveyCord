@@ -20,6 +20,8 @@ pub struct Plugin {
     pub name: &'static str,
     pub description: &'static str,
     pub required: bool,
+    /// How many lines the one that is still to be written has in Vencord, if known.
+    pub lines: Option<usize>,
     /// Starts it, unless it is still to be written.
     pub start: Option<fn() -> Result<(), String>>,
     pub controls: Option<&'static Controls>,
@@ -42,14 +44,17 @@ pub const CREDIT: &str = "by Claude Opus 5.6, maintained by Wavy";
 
 /// Every plugin, sorted by name.
 pub static PLUGINS: LazyLock<Vec<Plugin>> = LazyLock::new(|| {
-    let planned = planned::PLANNED.iter().map(|&(name, description)| Plugin {
-        name,
-        description,
-        required: false,
-        start: None,
-        controls: None,
-        page: None,
-    });
+    let planned = planned::PLANNED
+        .iter()
+        .map(|&(name, description, lines)| Plugin {
+            name,
+            description,
+            required: false,
+            lines,
+            start: None,
+            controls: None,
+            page: None,
+        });
     let mut plugins = [
         always_trust::PLUGIN,
         anonymise_file_names::PLUGIN,

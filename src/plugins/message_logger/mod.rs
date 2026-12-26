@@ -36,6 +36,7 @@ pub const PLUGIN: Plugin = Plugin {
     name: NAME,
     description: "Temporarily logs deleted and edited messages.",
     required: false,
+    lines: None,
     start: Some(start),
     controls: Some(&Controls {
         ready: || READY.load(Ordering::Acquire),

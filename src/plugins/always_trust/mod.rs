@@ -16,6 +16,7 @@ pub const PLUGIN: Plugin = Plugin {
     name: NAME,
     description: "Removes the annoying untrusted domain and suspicious file popup",
     required: false,
+    lines: None,
     start: Some(start),
     controls: Some(&Controls {
         ready: links::ready,

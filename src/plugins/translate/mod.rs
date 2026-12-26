@@ -31,6 +31,7 @@ pub const PLUGIN: Plugin = Plugin {
     name: NAME,
     description: "Translate messages with Google Translate, DeepL, Kagi, AI or a mix of providers.",
     required: false,
+    lines: None,
     start: Some(start),
     controls: Some(&Controls {
         ready: || READY.load(Ordering::Acquire),

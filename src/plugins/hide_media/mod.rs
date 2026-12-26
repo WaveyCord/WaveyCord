@@ -30,6 +30,7 @@ pub const PLUGIN: Plugin = Plugin {
     name: "HideMedia",
     description: "Hide attachments, embeds, stickers and emojis for individual messages via hover button",
     required: false,
+    lines: None,
     start: Some(start),
     controls: Some(&Controls {
         ready,

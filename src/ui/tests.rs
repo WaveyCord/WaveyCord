@@ -1,4 +1,7 @@
-use super::{filters::Filter, strings::SharedString};
+use super::{
+    filters::{Filter, Sort},
+    strings::SharedString,
+};
 use crate::plugins::{PLUGINS, Plugin};
 #[test]
 fn filters_show_what_they_say() {
@@ -13,6 +16,26 @@ fn filters_show_what_they_say() {
     assert_eq!(count(Filter::Enabled, on), 1);
     assert_eq!(count(Filter::Disabled, on), PLUGINS.len() - 1);
     assert_eq!(count(Filter::Available, on), 10);
+    assert_eq!(count(Filter::Unavailable, on), PLUGINS.len() - 10);
+}
+
+#[test]
+fn sizes_order_what_is_still_to_be_written() {
+    let first = |sort: Sort| {
+        let mut plugins = PLUGINS.iter().collect::<Vec<_>>();
+        sort.order(&mut plugins);
+        let lines = |plugin: &Plugin| (plugin.name, plugin.lines);
+        (
+            lines(plugins[0]),
+            lines(plugins[1]),
+            lines(plugins[plugins.len() - 1]),
+        )
+    };
+    let (biggest, next, last) = first(Sort::Biggest);
+    assert!(biggest.1 > next.1 && next.1 > Some(1000) && last.1.is_none());
+    let (smallest, next, last) = first(Sort::Smallest);
+    assert!(smallest.1.is_some() && smallest.1 <= next.1 && last.1.is_none());
+    assert_eq!(first(Sort::Name).0.0, PLUGINS[0].name);
 }
 
 #[test]

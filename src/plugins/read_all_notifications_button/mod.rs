@@ -16,6 +16,7 @@ pub const PLUGIN: Plugin = Plugin {
     name: NAME,
     description: "Read all server notifications with a single button click!",
     required: false,
+    lines: None,
     start: Some(start),
     controls: Some(&Controls {
         ready: || rail::ready() && read::ready(),
