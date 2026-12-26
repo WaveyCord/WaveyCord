@@ -4,6 +4,7 @@ pub mod activity;
 pub mod arguments;
 pub mod badges;
 pub mod content;
+pub mod crown;
 pub mod deleted;
 pub mod experiments;
 pub mod gateway;

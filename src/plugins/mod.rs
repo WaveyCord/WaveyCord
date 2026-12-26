@@ -3,6 +3,7 @@ mod always_trust;
 mod anonymise_file_names;
 mod clear_urls;
 mod core_utils;
+mod force_owner_crown;
 mod gif_provider_switcher;
 pub mod hide_media;
 mod message_logger;
@@ -63,6 +64,7 @@ pub static PLUGINS: LazyLock<Vec<Plugin>> = LazyLock::new(|| {
         anonymise_file_names::PLUGIN,
         clear_urls::PLUGIN,
         core_utils::PLUGIN,
+        force_owner_crown::PLUGIN,
         gif_provider_switcher::PLUGIN,
         hide_media::PLUGIN,
         message_logger::PLUGIN,
@@ -128,6 +130,7 @@ mod tests {
                 "AnonymiseFileNames",
                 "ClearURLs",
                 "CoreUtils",
+                "ForceOwnerCrown",
                 "GifProviderSwitcher",
                 "HideMedia",
                 "MessageLogger",

@@ -10,6 +10,7 @@
 //! - [`links`] leaves out warnings about links.
 //! - [`paste`] tells what a link pasted over text becomes.
 //! - [`activity`] keeps the voice badge of muted servers.
+//! - [`crown`] shows the crown of who owns a server.
 //! - [`typing`] keeps the dots of someone typing still.
 //! - [`parts`] hides a message's emojis.
 //! - [`rail`] adds buttons to the server list.
@@ -26,6 +27,7 @@
 pub mod activity;
 pub mod badges;
 pub mod composer;
+pub mod crown;
 pub mod decorations;
 pub mod deleted;
 pub mod experiments;
@@ -109,6 +111,7 @@ pub static PATCHES: &[&dyn AnyPatch] = &[
     &links::PATCH,
     &paste::PATCH,
     &typing::PATCH,
+    &crown::PATCH,
     &activity::PATCH,
     &theme::PATCH,
     &texts::PATCH,

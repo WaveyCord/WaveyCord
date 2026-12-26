@@ -198,11 +198,6 @@ pub const PLANNED: &[(&str, &str, Option<usize>)] = &[
         Some(91),
     ),
     (
-        "ForceOwnerCrown",
-        "Force the owner crown next to usernames even if the server is large.",
-        Some(49),
-    ),
-    (
         "FriendInvites",
         "Create and manage friend invite links via slash commands (/create friend invite, /view friend invites, /revoke friend invites).",
         Some(81),
