@@ -165,6 +165,10 @@ pub fn install() -> Result<(), String> {
                     find::experiments::find(&index).and_then(experiments::install),
                 ),
                 (
+                    "Names of icons when hovering",
+                    find::tooltip::find(&index).map(ui::set_tooltip),
+                ),
+                (
                     "Icons as large as the zoom",
                     find::scale::find(&index).map(ui::set_scale),
                 ),

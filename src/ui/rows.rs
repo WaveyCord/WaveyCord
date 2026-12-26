@@ -1,10 +1,10 @@
 //! What goes in and around the rows of messages.
 use super::{
-    boxes::{AnyElement, column, element, painted, push, push_any, styled},
+    boxes::{AnyElement, Div, column, element, painted, push, push_any, styled},
     buttons::{Label, Look, dressed, holding, icon, icon_button, text_button},
     kit,
-    strings::keep,
-    symbols::{AnyFn, SYMBOLS},
+    strings::{SharedString, keep},
+    symbols::{AnyFn, SYMBOLS, TOOLTIP},
     wording::{muted, words},
 };
 use crate::{
@@ -14,6 +14,7 @@ use crate::{
         messages::{Accessory, Place},
         rail, theme,
     },
+    engine::find::ui as layout,
     style::ALIGN_CENTER,
 };
 use std::{ffi::c_void, rc::Rc};
@@ -48,23 +49,26 @@ pub unsafe fn below(slot: *mut AnyElement, buttons: &[rail::Button]) {
     }
 }
 
-/// Puts `signs` after the element in `slot`.
+/// Puts `signs` after the element in `slot`. `key` tells these from the same ones elsewhere.
 ///
 /// # Safety
 /// `slot` holds a live element that was just made.
-pub unsafe fn signs_after(slot: *mut AnyElement, signs: &[Sign]) {
-    unsafe { signs_by(slot, signs, false) };
+pub unsafe fn signs_after(slot: *mut AnyElement, signs: &[Sign], key: u64) {
+    unsafe { signs_by(slot, signs, key, false) };
 }
 
 /// Puts `signs` before the element in `slot`, or there by themselves if it is empty.
 ///
 /// # Safety
 /// `slot` holds a live element that was just made, or zeros.
-pub unsafe fn signs_before(slot: *mut AnyElement, signs: &[Sign]) {
-    unsafe { signs_by(slot, signs, true) };
+pub unsafe fn signs_before(slot: *mut AnyElement, signs: &[Sign], key: u64) {
+    unsafe { signs_by(slot, signs, key, true) };
 }
 
-unsafe fn signs_by(slot: *mut AnyElement, signs: &[Sign], before: bool) {
+/// Between two signs.
+const GAP: f32 = 0.125;
+
+unsafe fn signs_by(slot: *mut AnyElement, signs: &[Sign], key: u64, before: bool) {
     let Some((symbols, style)) = SYMBOLS
         .get()
         .and_then(|symbols| Some((symbols, symbols.style.as_ref()?)))
@@ -72,15 +76,20 @@ unsafe fn signs_by(slot: *mut AnyElement, signs: &[Sign], before: bool) {
         return;
     };
     let mut group = styled(style, element(symbols), |pen| {
-        pen.gap(0.125);
+        pen.gap(GAP);
         pen.align_items(ALIGN_CENTER);
         pen.no_shrink();
     });
-    let made = signs.iter().filter_map(|sign| unsafe {
-        icon(symbols, sign.icon, sign.size, theme::color(sign.color)?)
-    });
-    for mut made in made.collect::<Vec<_>>() {
-        unsafe { push_any(symbols, &mut group, &raw mut made) };
+    for sign in signs {
+        // SAFETY: something of Discord's was just drawn, so its colors are there.
+        let made = unsafe {
+            theme::color(sign.color).and_then(|color| icon(symbols, sign.icon, sign.size, color))
+        };
+        if let Some(mut made) = made {
+            let mut holder = element(symbols);
+            unsafe { push_any(symbols, &mut holder, &raw mut made) };
+            group = push(symbols, group, labelled(holder, sign, key));
+        }
     }
     let mut row = styled(style, element(symbols), |pen| {
         pen.gap(0.25);
@@ -99,6 +108,89 @@ unsafe fn signs_by(slot: *mut AnyElement, signs: &[Sign], before: bool) {
             row = push(symbols, row, group);
         }
         std::mem::transmute::<usize, AnyFn>(symbols.div_into_any)(slot.cast(), &mut row);
+    }
+}
+
+/// Gives the first things in the row in `slot` the labels of `signs`, which they are.
+/// Those are drawn in a way that has no labels, so there is a place with one over each.
+///
+/// # Safety
+/// `slot` holds a live element that was just made.
+pub unsafe fn label_first(slot: *mut AnyElement, signs: &[Sign], key: u64) {
+    /// A rem in pixels, before the zoom.
+    const REM: f32 = 16.0;
+    let Some((symbols, style)) = SYMBOLS
+        .get()
+        .and_then(|symbols| Some((symbols, symbols.style.as_ref()?)))
+    else {
+        return;
+    };
+    let mut over = styled(style, element(symbols), |pen| {
+        pen.over_left();
+        pen.gap(GAP);
+        pen.align_items(ALIGN_CENTER);
+    });
+    for sign in signs {
+        let place = styled(style, element(symbols), |pen| {
+            pen.wide(sign.size / REM);
+            pen.tall(sign.size / REM);
+            pen.no_shrink();
+        });
+        over = push(symbols, over, labelled(place, sign, key));
+    }
+    let mut root = element(symbols);
+    unsafe {
+        let mut theirs = std::mem::ManuallyDrop::new(slot.read());
+        push_any(symbols, &mut root, &raw mut *theirs);
+        root = push(symbols, root, over);
+        std::mem::transmute::<usize, AnyFn>(symbols.div_into_any)(slot.cast(), &mut root);
+    }
+}
+
+/// `div` with Discord's tooltip, which has what `sign` says.
+fn labelled(mut div: Div, sign: &Sign, key: u64) -> Div {
+    type IdFn = unsafe extern "C" fn(*mut Div, *mut Div, *const NumberedId) -> *mut Div;
+    type AttachFn =
+        unsafe extern "C" fn(*mut Room, *mut Div, *const SharedString, f32) -> *mut Room;
+    /// Room for an element, after what else it is given back with.
+    #[repr(C, align(16))]
+    struct Room([u8; 0x400]);
+    /// An id of a number and a name, by its kind.
+    #[repr(C)]
+    struct NumberedId {
+        kind: u8,
+        number: u64,
+        name: SharedString,
+    }
+    const NUMBERED: u8 = 5;
+    const {
+        assert!(size_of::<NumberedId>() == 0x28);
+    }
+    let Some(tooltip) = TOOLTIP.get().filter(|_| !sign.label.is_empty()) else {
+        return div;
+    };
+    if tooltip.element + size_of::<Div>() > size_of::<Room>() {
+        return div;
+    }
+    let id = NumberedId {
+        kind: NUMBERED,
+        number: key,
+        name: SharedString::new(sign.icon),
+    };
+    let mut named = Div([0; layout::DIV]);
+    let mut out = Room([0; 0x400]);
+    // SAFETY: Discord's own builders, each of which takes over the live element, into
+    // buffers larger than what they give. What comes with the element has only the
+    // label, a static text that owns nothing.
+    unsafe {
+        std::mem::transmute::<usize, IdFn>(tooltip.with_id)(&mut named, &mut div, &id);
+        std::mem::transmute::<usize, AttachFn>(tooltip.attach)(
+            &mut out,
+            &mut named,
+            &SharedString::new(sign.label),
+            0.0,
+        );
+        out.0.as_ptr().add(tooltip.element).cast::<Div>().read()
     }
 }
 

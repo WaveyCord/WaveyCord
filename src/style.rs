@@ -170,6 +170,17 @@ impl Pen<'_> {
         self.put(self.at.size, FULL);
     }
 
+    /// At the left of the parent, over what is there, and as tall.
+    pub fn over_left(&self) {
+        self.put(self.at.position, ABSOLUTE);
+        self.lengths(self.at.inset, 1, 0.0);
+        self.lengths(self.at.inset + 2 * 8, 2, 0.0);
+    }
+
+    pub fn wide(&self, rems: f32) {
+        self.lengths(self.at.size, 1, rems);
+    }
+
     /// Covers the parent.
     pub fn cover(&self) {
         self.put(self.at.position, ABSOLUTE);

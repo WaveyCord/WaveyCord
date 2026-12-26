@@ -4,7 +4,7 @@ use super::{
     buttons::Button,
     strings::SharedString,
 };
-use crate::engine::find::{scale::Scale, select::Select, ui::Ui as Symbols};
+use crate::engine::find::{scale::Scale, select::Select, tooltip::Tooltip, ui::Ui as Symbols};
 use std::{ffi::c_void, sync::OnceLock};
 
 pub(super) type NewFn = unsafe extern "C" fn(*mut Div, *const c_void) -> *mut Div;
@@ -27,6 +27,12 @@ pub(super) static SYMBOLS: OnceLock<Symbols> = OnceLock::new();
 pub(super) static SELECT: OnceLock<Select> = OnceLock::new();
 
 static SCALE: OnceLock<Scale> = OnceLock::new();
+
+pub(super) static TOOLTIP: OnceLock<Tooltip> = OnceLock::new();
+
+pub fn set_tooltip(found: Tooltip) {
+    let _ = TOOLTIP.set(found);
+}
 
 pub fn set_scale(found: Scale) {
     let _ = SCALE.set(found);

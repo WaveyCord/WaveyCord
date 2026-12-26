@@ -23,6 +23,7 @@ pub mod settings;
 pub mod style;
 pub mod texts;
 pub mod theme;
+pub mod tooltip;
 pub mod ui;
 
 use super::index::Index;
@@ -80,6 +81,7 @@ mod tests {
         println!("{:x?}", super::mobile::find(&index).unwrap());
         println!("Page {:x}", super::experiments::find(&index).unwrap());
         println!("{:x?}", super::scale::find(&index).unwrap());
+        println!("{:x?}", super::tooltip::find(&index).unwrap());
         println!("{:x?}", super::rail::find(&index, ui.div_into_any).unwrap());
         println!("{:x?}", super::read::find(&index).unwrap());
         let menus = super::menus::find(&index).unwrap();

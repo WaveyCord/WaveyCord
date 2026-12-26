@@ -25,6 +25,8 @@ pub struct Sign {
     pub size: f32,
     /// The color's name, without `--`.
     pub color: &'static str,
+    /// What it says when hovered, if anything.
+    pub label: &'static str,
 }
 
 /// Gives the icons after the name in a message.
@@ -102,7 +104,7 @@ unsafe extern "C" fn draw_detour(
                 if !signs.is_empty() {
                     guard::acting(guard::Part::Names);
                     // SAFETY: the live element that was just drawn.
-                    unsafe { ui::signs_after(out, &signs) };
+                    unsafe { ui::signs_after(out, &signs, message.id) };
                     if !DRAWN.swap(true, Ordering::Relaxed) {
                         eprintln!("[waveycord] Icons drawn after a name.");
                     }

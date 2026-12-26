@@ -5,7 +5,7 @@
 //!     id: "my-badge",
 //!     position: Position::Start,
 //!     should_show: |user| user.user_id == 1,
-//!     get_badges: |_| vec![Sign { icon: "waveycord-web", size: 20.0, color: "icon-status-online" }],
+//!     get_badges: |_| vec![Sign { icon: "waveycord-web", size: 20.0, color: "icon-status-online", label: "Web" }],
 //! };
 //! badges::add_profile_badge(&BADGE);
 //! ```
@@ -163,6 +163,7 @@ unsafe extern "C" fn draw_detour(
         .filter(|_| guard::allowed(guard::Part::Badges))
         .unwrap_or_default();
     let any = !signs.is_empty();
+    let placed = signs.clone();
     if any {
         guard::acting(guard::Part::Badges);
     }
@@ -173,7 +174,10 @@ unsafe extern "C" fn draw_detour(
     let _ = std::panic::catch_unwind(|| {
         if !left.is_empty() {
             // SAFETY: what was just drawn, which may be nothing.
-            unsafe { ui::signs_before(out, &left) };
+            unsafe { ui::signs_before(out, &left, user_id) };
+        } else if any {
+            // SAFETY: Discord's row, which starts with ours.
+            unsafe { ui::label_first(out, &placed, user_id) };
         }
         if any && !DRAWN.swap(true, Ordering::Relaxed) {
             let place = if left.is_empty() { "in" } else { "without" };
@@ -284,6 +288,7 @@ mod tests {
             icon,
             size: 20.0,
             color: "",
+            label: "",
         }
     }
 

@@ -79,8 +79,8 @@ in the chat bar turns translating your own messages on, which fills it, and off.
 
 **PlatformIndicators** follows Vencord's plugin: icons after the name in a message,
 and before the badges in a profile, tell what someone is online from, in the color of their
-status there. So far it leaves out the member list, the account popout at the bottom left,
-and the platform's name when hovering an icon. Discord's phone-shaped status, which it only
+status there. So far it leaves out the member list and the account popout at the bottom left. Hovering
+an icon tells the platform's name. Discord's phone-shaped status, which it only
 has for people who are online, shows in the color of any status.
 
 **ReadAllNotificationsButton** follows Vencord's plugin: **Read All** below the button for
