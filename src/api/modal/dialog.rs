@@ -8,7 +8,7 @@ use crate::{
     api::messages,
     engine::find::modal::Field,
     guard,
-    ui::{self, AnyElement, Button, Div, PressVtable, SharedString},
+    ui::{self, AnyElement, Button, Div, PressVtable, SharedString, kit},
 };
 use std::ffi::c_void;
 
@@ -30,7 +30,11 @@ pub(super) unsafe extern "C" fn layer_detour(
     {
         unsafe {
             let app = cx.read();
-            let dialog = OPEN.with_borrow(|prompt| dialog(symbols, prompt.as_ref()?, window, app));
+            let asked = OPEN.with_borrow(|prompt| ask(symbols, prompt.as_ref()?, window, app));
+            let dialog = asked.or_else(|| {
+                let (plugin, body) = kit::opened(window, app)?;
+                modal(symbols, plugin.name, plugin.description, body, None)
+            });
             if let Some(dialog) = dialog {
                 guard::acting(guard::Part::Modal);
                 ui::cover(out, dialog);
@@ -41,40 +45,57 @@ pub(super) unsafe extern "C" fn layer_detour(
     result
 }
 
-pub(super) unsafe fn dialog(
+/// Asks for what `prompt` says, over a button that saves it.
+unsafe fn ask(
     symbols: &Modals,
     prompt: &Prompt,
     window: *mut c_void,
     app: *mut c_void,
 ) -> Option<Div> {
-    let found = &symbols;
     let mut input = unsafe { input(symbols, prompt, window, app)? };
-    let mut save = ui::button("waveycord-prompt-save", "Save", &SAVE)?;
+    let save = ui::button("waveycord-prompt-save", "Save", &SAVE)?;
     let mut body = ui::full_column()?;
     ui::push_child(&mut body, &mut input);
+    unsafe { modal(symbols, prompt.title, prompt.description, body, Some(save)) }
+}
+
+/// Discord's modal around `body`, which scrolls in it once there is much.
+unsafe fn modal(
+    found: &Modals,
+    title: &'static str,
+    subtitle: &'static str,
+    mut body: Div,
+    button: Option<Button>,
+) -> Option<Div> {
+    let mut empty = Scratch::new();
     let mut modal = Scratch::new();
+    let mut element = AnyElement::empty();
     // SAFETY: Discord's own builders in the order it calls them, each moving
     // its arguments into buffers larger than its types.
     unsafe {
         let new: unsafe extern "C" fn(*mut Scratch, *const SharedString) -> *mut Scratch =
             std::mem::transmute(found.new);
-        new(&mut modal, &SharedString::new(prompt.title));
-        modal.put(found.subtitle, SharedString::new(prompt.description));
-        modal.put(found.on_close, CLOSE.boxed());
+        new(&mut empty, &SharedString::new(title));
+        empty.put(found.subtitle, SharedString::new(subtitle));
+        empty.put(found.on_close, CLOSE.boxed());
         let child: unsafe extern "C" fn(*mut Scratch, *mut Scratch, *mut Div) -> *mut Scratch =
             std::mem::transmute(found.child);
-        let mut filled = Scratch::new();
-        child(&mut filled, &mut modal, &mut body);
-        let footer: unsafe extern "C" fn(*mut Scratch, *mut Scratch, *mut Button) -> *mut Scratch =
-            std::mem::transmute(found.footer);
-        let mut modal = Scratch::new();
-        footer(&mut modal, &mut filled, &mut save);
+        child(&mut modal, &mut empty, &mut body);
+        if let Some(mut button) = button {
+            let footer: unsafe extern "C" fn(
+                *mut Scratch,
+                *mut Scratch,
+                *mut Button,
+            ) -> *mut Scratch = std::mem::transmute(found.footer);
+            let mut filled = modal;
+            modal = Scratch::new();
+            footer(&mut modal, &mut filled, &mut button);
+        }
         let into_any: unsafe extern "C" fn(*mut AnyElement, *mut Scratch) -> *mut AnyElement =
             std::mem::transmute(found.into_any);
-        let mut element = AnyElement::empty();
         into_any(&mut element, &mut modal);
-        ui::backdrop(&mut element, &CARD, &SCRIM)
     }
+    ui::backdrop(&mut element, &CARD, &SCRIM)
 }
 
 /// `field` as an element.

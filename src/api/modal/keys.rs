@@ -1,15 +1,16 @@
 //! What closes or saves it.
 use super::{
     SYMBOLS, Scratch,
-    field::{FIELD, OPEN, VIEW, text},
+    field::{FIELD, OPEN, text},
+    redraw,
 };
 use crate::{
-    api::{App, messages},
+    api::App,
     engine::{
         find::modal::{self, Escape},
         patch::Patch,
     },
-    ui::{self, Handler},
+    ui::{self, Handler, kit},
 };
 use std::{ffi::c_void, sync::OnceLock};
 
@@ -18,8 +19,8 @@ pub(super) static SAVE: Handler = Handler::new([save; 3]);
 pub(super) static CLOSE: Handler = Handler::new([close; 3]);
 
 pub(super) unsafe fn dismiss(app: *mut c_void) {
-    if OPEN.take().is_some() {
-        unsafe { messages::redraw(VIEW.get(), app) };
+    if OPEN.take().is_some() || kit::close() {
+        unsafe { redraw(app) };
     }
 }
 
@@ -41,7 +42,7 @@ pub(crate) static PATCH: Patch<Escape> = Patch {
 type Run = unsafe extern "C" fn(*const c_void, *mut c_void, *mut c_void);
 
 /// Something of ours in the settings, which Escape closes before them.
-pub struct Closer {
+pub(super) struct Closer {
     name: &'static str,
     run: Run,
     /// Those of Discord's own closure, but with `run` and nothing to drop.
@@ -49,7 +50,7 @@ pub struct Closer {
 }
 
 impl Closer {
-    pub const fn new(name: &'static str, run: Run) -> Self {
+    const fn new(name: &'static str, run: Run) -> Self {
         Self {
             name,
             run,
@@ -61,7 +62,7 @@ impl Closer {
     ///
     /// # Safety
     /// Both are those of a live render, on its thread.
-    pub unsafe fn join(&'static self, window: *mut c_void, app: *mut c_void) {
+    pub(super) unsafe fn join(&'static self, window: *mut c_void, app: *mut c_void) {
         let Some(stack) = STACK.get() else {
             return;
         };
@@ -127,7 +128,6 @@ pub(super) unsafe extern "C" fn save(
     };
     unsafe {
         (prompt.save)(&text, &App::new(app));
-        messages::redraw(VIEW.get(), app);
         ui::redraw(app);
     }
 }

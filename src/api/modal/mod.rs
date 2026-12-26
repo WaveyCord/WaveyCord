@@ -1,5 +1,4 @@
-//! Asks for text in Discord's own modal, with its text field and button, over User
-//! Settings.
+//! Discord's own modal over User Settings, for a plugin's settings or to ask for text.
 mod dialog;
 mod field;
 mod keys;
@@ -16,7 +15,6 @@ use crate::{
 use dialog::layer_detour;
 use field::{Entity, FILL, OPEN, VIEW};
 pub use field::{kept_field, refill};
-pub use keys::Closer;
 pub(crate) use keys::PATCH as ESCAPE;
 use std::{ffi::c_void, sync::OnceLock};
 
@@ -88,9 +86,17 @@ pub(crate) static PATCH: Patch<Modals> = Patch {
     ..Patch::BASE
 };
 
+/// Draws what is over the settings again.
+///
+/// # Safety
+/// `app` is null or the live app GPUI hands a listener.
+pub unsafe fn redraw(app: *mut c_void) {
+    unsafe { messages::redraw(VIEW.get(), app) };
+}
+
 /// Opens a dialog for `prompt` over the settings.
 pub fn ask(prompt: Prompt, app: &App) {
     OPEN.set(Some(prompt));
     FILL.set(true);
-    unsafe { messages::redraw(VIEW.get(), app.as_ptr()) };
+    unsafe { redraw(app.as_ptr()) };
 }

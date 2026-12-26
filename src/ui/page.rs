@@ -27,12 +27,15 @@ thread_local! {
     pub(super) static SORT: Cell<Sort> = const { Cell::new(Sort::Name) };
 }
 
-/// Draws our page again.
+/// Draws our page again, and what is open over it.
 ///
 /// # Safety
 /// `app` is the live app GPUI hands a listener.
 pub unsafe fn redraw(app: *mut c_void) {
-    unsafe { messages::redraw(PAGE.get(), app) };
+    unsafe {
+        messages::redraw(PAGE.get(), app);
+        modal::redraw(app);
+    }
 }
 
 /// A plugin's name and who made it beside its switch, over its description.
@@ -203,11 +206,7 @@ pub unsafe fn render(
     let mut root = column(symbols);
     if let Some(style) = &symbols.style {
         root = styled(style, root, |pen| pen.gap(1.0));
-        // SAFETY: the live window and app of this render.
-        root = match unsafe { kit::opened(symbols, style, window, app) } {
-            Some(page) => push(symbols, root, page),
-            None => catalog(symbols, style, root, window, app),
-        };
+        root = catalog(symbols, style, root, window, app);
     } else {
         for plugin in PLUGINS.iter() {
             root = push(symbols, root, text(symbols, plugin.name, CREDIT));
