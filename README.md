@@ -204,11 +204,11 @@ To see what a version of Discord would break, without starting it:
 waveycord-mod check /path/to/discord-phoenix 2.0.102227
 ```
 
-Every three hours, `.github/workflows/discord.yml` looks for new desktop versions of
-Discord, runs that on those WaveyCord supports (Linux), and writes what it finds to the
-branch `discord-versions`. A new version that breaks something also gets a comment on the
-latest commit, with the plugins it breaks. Once a day, older versions are tested again.
-It cannot tell what only shows once Discord runs.
+Every three hours, [WaveyCord/discord-versions](https://github.com/WaveyCord/discord-versions)
+looks for new desktop versions of Discord, runs that on those WaveyCord supports (Linux),
+and keeps what it finds. When something breaks, it opens an issue there with the plugins
+that go without. Once a day, older versions are tested again. It cannot tell what only
+shows once Discord runs.
 
 If Discord crashes with WaveyCord in it, the watcher starts it again within seconds. What
 WaveyCord did right before the crash then stays off, until either of them has a new
