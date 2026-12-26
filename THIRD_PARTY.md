@@ -88,7 +88,6 @@ designs they follow are the work of:
 | FullSearchContext | V, Syncxv |
 | GameActivityToggle | Nuckyz, RuukuLada |
 | GifPaste | V |
-| GifProviderSwitcher | Lunascape, V |
 | GreetStickerPicker | V |
 | HideMedia | V, c0nnorgg |
 | IgnoreActivities | Nuckyz, Cookie |
