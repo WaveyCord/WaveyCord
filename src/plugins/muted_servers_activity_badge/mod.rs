@@ -12,6 +12,7 @@ pub const PLUGIN: Plugin = Plugin {
     description: "Keeps the servers activity badge visible even when server is muted.",
     required: false,
     lines: None,
+    needs: &[&activity::PATCH],
     start: Some(start),
     controls: Some(&Controls {
         ready: activity::ready,

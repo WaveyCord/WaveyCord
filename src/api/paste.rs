@@ -20,9 +20,8 @@ pub fn ready() -> bool {
     MASK.get().is_some()
 }
 
-pub(super) static PATCH: Patch<usize> = Patch {
+pub(crate) static PATCH: Patch<usize> = Patch {
     name: "Links pasted over text",
-    plugins: &["NoMaskedUrlPaste"],
     find: |discord| paste::find(discord.index),
     replacement: &[function(|&found| found, &MASK, mask_detour)],
     ..Patch::BASE

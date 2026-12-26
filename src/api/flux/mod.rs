@@ -61,13 +61,8 @@ pub(super) fn wake() {
 }
 
 /// Goes in after HTTP, which finds Discord's allocator.
-pub(super) static PATCH: Patch<(Gateway, Vec<(usize, usize)>)> = Patch {
+pub(crate) static PATCH: Patch<(Gateway, Vec<(usize, usize)>)> = Patch {
     name: "Gateway events",
-    plugins: &[
-        "MessageLogger",
-        "PlatformIndicators",
-        "ReadAllNotificationsButton",
-    ],
     find: |discord| {
         let segments = discord.index.image.segments.iter();
         let data = segments

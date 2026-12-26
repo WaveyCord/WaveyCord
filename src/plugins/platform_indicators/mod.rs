@@ -14,10 +14,10 @@ use crate::{
         badges::{self, Position, ProfileBadge},
         decorations,
         flux::{self, Action},
-        mobile,
+        mobile, user,
     },
     plugins::{Controls, Plugin},
-    ui::kit,
+    ui::{TOOLTIPS, ZOOM, kit},
 };
 use icons::signs;
 use page::draw;
@@ -31,6 +31,16 @@ pub const PLUGIN: Plugin = Plugin {
     description: "Adds platform indicators (Desktop, Mobile, Web...) to users",
     required: false,
     lines: None,
+    needs: &[
+        &badges::PATCH,
+        &decorations::PATCH,
+        &flux::PATCH,
+        &mobile::PATCH,
+        &user::CLIENTS,
+        &user::PATCH,
+        &TOOLTIPS,
+        &ZOOM,
+    ],
     start: Some(start),
     controls: Some(&Controls {
         ready: decorations::ready,

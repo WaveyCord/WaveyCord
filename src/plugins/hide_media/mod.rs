@@ -31,6 +31,7 @@ pub const PLUGIN: Plugin = Plugin {
     description: "Hide attachments, embeds, stickers and emojis for individual messages via hover button",
     required: false,
     lines: None,
+    needs: &[&menus::PATCH, &parts::PATCH, &views::STICKERS],
     start: Some(start),
     controls: Some(&Controls {
         ready,

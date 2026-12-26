@@ -32,6 +32,7 @@ pub const PLUGIN: Plugin = Plugin {
     description: "Translate messages with Google Translate, DeepL, Kagi, AI or a mix of providers.",
     required: false,
     lines: None,
+    needs: &[&composer::PATCH, &menus::PATCH],
     start: Some(start),
     controls: Some(&Controls {
         ready: || READY.load(Ordering::Acquire),

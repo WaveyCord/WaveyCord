@@ -76,9 +76,8 @@ pub fn everywhere(on: bool) {
     }
 }
 
-pub(super) static PATCH: Patch<Header> = Patch {
+pub(crate) static PATCH: Patch<Header> = Patch {
     name: "Icons after names",
-    plugins: &["PlatformIndicators"],
     find: |discord| {
         let messages = discord.messages()?;
         let shared = messages.id + COUNTED;

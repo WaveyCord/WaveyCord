@@ -12,6 +12,7 @@ pub const PLUGIN: Plugin = Plugin {
     description: "Disables the CPU-intensive typing dots animation",
     required: false,
     lines: None,
+    needs: &[&typing::PATCH],
     start: Some(start),
     controls: Some(&Controls {
         ready: typing::ready,

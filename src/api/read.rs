@@ -48,9 +48,8 @@ pub fn servers(servers: &[u64], app: &App) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) static PATCH: Patch<Read> = Patch {
+pub(crate) static PATCH: Patch<Read> = Patch {
     name: "Marking servers as read",
-    plugins: &["ReadAllNotificationsButton"],
     find: |discord| read::find(discord.index),
     replacement: &[keep(|found| found.mark, &MARK)],
     ..Patch::BASE

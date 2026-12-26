@@ -101,9 +101,8 @@ fn hidden(part: Part, message: u64) -> bool {
     .unwrap_or(false)
 }
 
-pub(super) static PATCH: Patch<Emojis> = Patch {
+pub(crate) static PATCH: Patch<Emojis> = Patch {
     name: "Hiding emojis",
-    plugins: &["HideMedia"],
     find: |discord| content::emojis(discord.index),
     replacement: &[
         function(|found| found.images[0], &IMAGES[0], emoji_detour::<0>),

@@ -12,6 +12,7 @@ pub const PLUGIN: Plugin = Plugin {
     description: "Force the owner crown next to usernames even if the server is large.",
     required: false,
     lines: None,
+    needs: &[&crown::PATCH],
     start: Some(start),
     controls: Some(&Controls {
         ready: crown::ready,

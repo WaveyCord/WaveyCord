@@ -41,9 +41,8 @@ pub fn warn(warning: &'static Warning) {
     let _ = WARNING.set(warning);
 }
 
-pub(super) static PATCH: Patch<usize> = Patch {
+pub(crate) static PATCH: Patch<usize> = Patch {
     name: "The warning about experiments",
-    plugins: &["CoreUtils"],
     find: |discord| experiments::find(discord.index),
     replacement: &[function(|found| *found, &PAGE, page_detour)],
     ..Patch::BASE

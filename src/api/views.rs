@@ -99,9 +99,9 @@ pub fn patch(view: View, patch: Patch) {
 }
 
 /// Points the method tables at our entries, before Discord's threads start.
-pub(super) static PATCH: patch::Patch<Nodes> = patch::Patch {
+pub(crate) static PATCH: patch::Patch<Nodes> = patch::Patch {
     name: "Images and embeds",
-    plugins: &["every plugin"],
+    shared: true,
     required: true,
     find: |discord| discord.nodes().cloned(),
     ready: |found| {
@@ -135,9 +135,8 @@ pub(super) static PATCH: patch::Patch<Nodes> = patch::Patch {
 };
 
 /// After [`install`].
-pub(super) static STICKERS: patch::Patch<node::View> = patch::Patch {
+pub(crate) static STICKERS: patch::Patch<node::View> = patch::Patch {
     name: "Hiding stickers",
-    plugins: &["HideMedia"],
     find: |discord| content::stickers(discord.index),
     ready: |view| {
         LAYOUT.get().ok_or("nodes cannot be hidden")?;

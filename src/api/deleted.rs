@@ -80,9 +80,8 @@ fn kept(channel: u64, message: u64) -> bool {
     kept
 }
 
-pub(super) static PATCH: Patch<Deletes> = Patch {
+pub(crate) static PATCH: Patch<Deletes> = Patch {
     name: "Keeping deleted messages",
-    plugins: &["MessageLogger"],
     find: |discord| deleted::find(discord.index),
     replacement: &[
         function(|found| found.read, &READ_EVENT, read_detour),

@@ -12,6 +12,7 @@ pub const PLUGIN: Plugin = Plugin {
     description: "Pasting a link while having text selected will not paste as masked URL",
     required: false,
     lines: None,
+    needs: &[&paste::PATCH],
     start: Some(start),
     controls: Some(&Controls {
         ready: paste::ready,

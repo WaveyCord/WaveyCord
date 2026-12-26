@@ -119,9 +119,8 @@ pub fn patch(menu: Menu, patch: Patch) {
         .push((menu, patch));
 }
 
-pub(super) static PATCH: patch::Patch<Menus> = patch::Patch {
+pub(crate) static PATCH: patch::Patch<Menus> = patch::Patch {
     name: "Context menus",
-    plugins: &["HideMedia", "MessageLogger", "Translate"],
     find: |discord| {
         let found = menus::find(discord.index)?;
         if found.items.size > SCRATCH {

@@ -56,9 +56,9 @@ pub(crate) fn mana_icon(name: &str) -> Option<u16> {
     icon(ours.map_or(name, |shape| shape.stand_in))
 }
 
-pub(super) static NAMED: Patch<Vec<String>> = Patch {
+pub(crate) static NAMED: Patch<Vec<String>> = Patch {
     name: "Discord's icons",
-    plugins: &["every plugin"],
+    shared: true,
     required: true,
     find: |discord| Ok(discord.icons()?.names.clone()),
     ready: |names| {
@@ -68,9 +68,9 @@ pub(super) static NAMED: Patch<Vec<String>> = Patch {
     ..Patch::BASE
 };
 
-pub(super) static OURS: Patch<Table> = Patch {
+pub(crate) static OURS: Patch<Table> = Patch {
     name: "Our own icons",
-    plugins: &["every plugin"],
+    shared: true,
     find: |discord| discord.icons()?.table.clone(),
     replacement: &[function(|table| table.load, &LOAD, load_detour)],
     ready: |table| {

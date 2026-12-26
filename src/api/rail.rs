@@ -49,9 +49,8 @@ pub fn add(button: Button) {
         .push(button);
 }
 
-pub(super) static PATCH: Patch<Rail> = Patch {
+pub(crate) static PATCH: Patch<Rail> = Patch {
     name: "Server list buttons",
-    plugins: &["ReadAllNotificationsButton"],
     find: |discord| rail::find(discord.index, discord.ui()?.div_into_any),
     replacement: &[function(|found| found.draw, &DRAW, draw_detour)],
     ready: |found| {

@@ -54,9 +54,8 @@ pub fn ready() -> bool {
     NAMED.get().is_some()
 }
 
-pub(super) static PATCH: Patch<Typing> = Patch {
+pub(crate) static PATCH: Patch<Typing> = Patch {
     name: "Typing dots",
-    plugins: &["NoTypingAnimation"],
     find: |discord| typing::find(discord.index),
     replacement: &[
         function(|found| found.phase, &PHASE, phase_detour),

@@ -40,7 +40,6 @@ pub(super) static TOOLTIP: OnceLock<Tooltip> = OnceLock::new();
 
 pub static TOOLTIPS: Patch<Tooltip> = Patch {
     name: "Names of icons when hovering",
-    plugins: &["PlatformIndicators"],
     find: |discord| tooltip::find(discord.index),
     ready: |found| {
         let _ = TOOLTIP.set(found);
@@ -51,7 +50,6 @@ pub static TOOLTIPS: Patch<Tooltip> = Patch {
 
 pub static ZOOM: Patch<Scale> = Patch {
     name: "Icons as large as the zoom",
-    plugins: &["PlatformIndicators"],
     find: |discord| scale::find(discord.index),
     ready: |found| {
         let _ = SCALE.set(found);
@@ -62,7 +60,7 @@ pub static ZOOM: Patch<Scale> = Patch {
 
 pub static LISTS: Patch<Select> = Patch {
     name: "Drop-down lists",
-    plugins: &["every plugin"],
+    shared: true,
     find: |discord| select::find(discord.index),
     ready: |found| {
         let _ = SELECT.set(found);

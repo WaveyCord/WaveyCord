@@ -32,9 +32,8 @@ pub fn add(on_phone: OnPhone) {
 
 /// Discord then draws a phone for any status, but only for those that the detour says are
 /// on one.
-pub(super) static PATCH: Patch<Mobile> = Patch {
+pub(crate) static PATCH: Patch<Mobile> = Patch {
     name: "Phones in any color",
-    plugins: &["PlatformIndicators"],
     find: |discord| mobile::find(discord.index),
     replacement: &[
         byte(

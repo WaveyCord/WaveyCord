@@ -49,9 +49,9 @@ static FOUND: OnceLock<Messages> = OnceLock::new();
 static ROW: OnceLock<RowFn> = OnceLock::new();
 
 /// What tells our button apart goes in before what adds it.
-pub(super) static PATCH: Patch<Messages> = Patch {
+pub(crate) static PATCH: Patch<Messages> = Patch {
     name: "Messages",
-    plugins: &["every plugin"],
+    shared: true,
     required: true,
     find: |discord| discord.messages().cloned(),
     replacement: &[

@@ -5,7 +5,7 @@ mod settings;
 mod tests;
 
 use crate::{
-    api::{App, flux, rail, read},
+    api::{App, flux, rail, read, user},
     plugins::{Controls, Plugin},
 };
 use settings::SETTINGS;
@@ -17,6 +17,7 @@ pub const PLUGIN: Plugin = Plugin {
     description: "Read all server notifications with a single button click!",
     required: false,
     lines: None,
+    needs: &[&flux::PATCH, &rail::PATCH, &read::PATCH, &user::CLIENTS],
     start: Some(start),
     controls: Some(&Controls {
         ready: || rail::ready() && read::ready(),

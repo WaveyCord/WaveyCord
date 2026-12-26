@@ -18,6 +18,18 @@ pub fn patches() -> Vec<&'static dyn engine::patch::AnyPatch> {
     [patches::settings::PATCHES, api::PATCHES].concat()
 }
 
+/// The plugins that go without `part` if it does not fit.
+pub fn needing(part: &engine::patch::Fit) -> Vec<&'static str> {
+    if part.shared {
+        return vec!["every plugin"];
+    }
+    plugins::PLUGINS
+        .iter()
+        .filter(|plugin| plugin.needs.iter().any(|patch| patch.name() == part.name))
+        .map(|plugin| plugin.name)
+        .collect()
+}
+
 #[used]
 #[cfg_attr(target_os = "linux", unsafe(link_section = ".init_array"))]
 #[cfg_attr(target_os = "macos", unsafe(link_section = "__DATA,__mod_init_func"))]

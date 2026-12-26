@@ -159,9 +159,8 @@ pub fn without_buttons(bare: Bare) {
         .push(bare);
 }
 
-pub(super) static PATCH: Patch<Texts> = Patch {
+pub(crate) static PATCH: Patch<Texts> = Patch {
     name: "Earlier texts of messages",
-    plugins: &["MessageLogger"],
     find: |discord| texts::find(discord.index),
     replacement: &[
         keep(|found| found.label, &LABEL),

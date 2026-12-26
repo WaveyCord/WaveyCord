@@ -38,7 +38,7 @@ pub fn install(patches: &[&'static dyn AnyPatch], discord: &Discord) -> Result<(
 /// What a version of Discord does to the patches of one name.
 pub struct Fit {
     pub name: &'static str,
-    pub plugins: &'static [&'static str],
+    pub shared: bool,
     pub problem: Option<String>,
 }
 
@@ -58,7 +58,7 @@ pub fn check(patches: &[&'static dyn AnyPatch], discord: &Discord) -> Vec<Fit> {
         };
         Fit {
             name,
-            plugins: named().next().map_or(&[], |patch| patch.plugins()),
+            shared: named().any(|patch| patch.shared()),
             problem,
         }
     };

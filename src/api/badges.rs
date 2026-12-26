@@ -119,9 +119,8 @@ fn ordered(badges: &[&ProfileBadge], user: &BadgeUser) -> Vec<Sign> {
     all
 }
 
-pub(super) static PATCH: Patch<Badges> = Patch {
+pub(crate) static PATCH: Patch<Badges> = Patch {
     name: "Badges in profiles",
-    plugins: &["PlatformIndicators"],
     find: |discord| badges::find(discord.index, discord.nodes()?),
     replacement: &[
         keep(|found| found.drawing.make, &MAKE),

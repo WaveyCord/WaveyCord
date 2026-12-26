@@ -33,7 +33,7 @@ static VISIBLE: OnceLock<VisibilityFn> = OnceLock::new();
 /// Discord's elements, which our page and all of the plugins are drawn with.
 static ELEMENTS: Patch<()> = Patch {
     name: "Discord's elements",
-    plugins: &["every plugin"],
+    shared: true,
     required: true,
     find: |discord| {
         let ui = discord.ui()?;
@@ -50,7 +50,7 @@ static ELEMENTS: Patch<()> = Patch {
 /// The detours leave everything alone until `ACTIVE` is set.
 static PAGES: Patch<Settings> = Patch {
     name: "The settings page",
-    plugins: &["every plugin"],
+    shared: true,
     required: true,
     find: |discord| settings::find(discord.index),
     replacement: &[

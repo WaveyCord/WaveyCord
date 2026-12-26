@@ -20,9 +20,8 @@ pub fn ready() -> bool {
     MUTED.get().is_some()
 }
 
-pub(super) static PATCH: Patch<usize> = Patch {
+pub(crate) static PATCH: Patch<usize> = Patch {
     name: "Badges of muted servers",
-    plugins: &["MutedServersActivityBadge"],
     find: |discord| activity::find(discord.index),
     replacement: &[call(|&found| found, &MUTED, muted_detour)],
     ..Patch::BASE

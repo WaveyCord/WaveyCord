@@ -82,9 +82,9 @@ pub fn ready() -> bool {
     LAYER.get().is_some() && guard::allowed(guard::Part::Modal)
 }
 
-pub(super) static PATCH: Patch<Modals> = Patch {
+pub(crate) static PATCH: Patch<Modals> = Patch {
     name: "Modals",
-    plugins: &["every plugin"],
+    shared: true,
     find: |discord| modal::find(discord.index, discord.ui()?),
     replacement: &[function(|found| found.layer, &LAYER, layer_detour)],
     ready: |found| {

@@ -48,9 +48,8 @@ fn trusted(warning: Warning) -> bool {
     trusts.iter().any(|trust| trust(warning))
 }
 
-pub(super) static PATCH: Patch<Links> = Patch {
+pub(crate) static PATCH: Patch<Links> = Patch {
     name: "Link warnings",
-    plugins: &["AlwaysTrust", "ClearURLs"],
     find: |discord| links::find(discord.index),
     replacement: &[
         function(|found| found.judge, &JUDGE, judge_detour),

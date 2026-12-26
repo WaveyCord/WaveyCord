@@ -27,9 +27,8 @@ pub fn ready() -> bool {
     CROWNED.get().is_some()
 }
 
-pub(super) static PATCH: Patch<usize> = Patch {
+pub(crate) static PATCH: Patch<usize> = Patch {
     name: "Crowns of owners",
-    plugins: &["ForceOwnerCrown"],
     find: |discord| crown::find(discord.index),
     replacement: &[function(|&found| found, &CROWNED, crowned_detour)],
     ..Patch::BASE

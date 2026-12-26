@@ -143,17 +143,9 @@ fn api_path(url: &str) -> Option<&str> {
         .then(|| &version[end..])
 }
 
-pub(super) static PATCH: Patch<Http> = Patch {
+pub(crate) static PATCH: Patch<Http> = Patch {
     name: "HTTP requests",
-    plugins: &[
-        "AnonymiseFileNames",
-        "ClearURLs",
-        "GifProviderSwitcher",
-        "MessageLogger",
-        "PlatformIndicators",
-        "ReadAllNotificationsButton",
-        "Translate",
-    ],
+    shared: true,
     find: |discord| http::find(discord.index),
     replacement: &[
         function(|found| found.send, &SEND, send_detour),

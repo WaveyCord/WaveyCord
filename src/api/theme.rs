@@ -42,9 +42,8 @@ thread_local! {
     static TINTED: RefCell<Vec<Tinted>> = const { RefCell::new(Vec::new()) };
 }
 
-pub(super) static PATCH: Patch<Theme> = Patch {
+pub(crate) static PATCH: Patch<Theme> = Patch {
     name: "Theme colors",
-    plugins: &["MessageLogger"],
     find: |discord| theme::find(discord.index),
     replacement: &[
         keep(|found| found.color, &COLOR),

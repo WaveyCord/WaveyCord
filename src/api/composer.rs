@@ -62,9 +62,8 @@ pub fn add_button(button: Button) {
         .push(button);
 }
 
-pub(super) static PATCH: Patch<usize> = Patch {
+pub(crate) static PATCH: Patch<usize> = Patch {
     name: "Chat bar buttons",
-    plugins: &["Translate"],
     find: |discord| content::emoji_button(discord.index),
     replacement: &[function(|found| *found, &DRAW, draw_detour)],
     ..Patch::BASE

@@ -13,6 +13,7 @@ pub const PLUGIN: Plugin = Plugin {
     // It opens the page that has ours.
     required: true,
     lines: None,
+    needs: &[&experiments::PATCH],
     start: Some(start),
     controls: None,
     page: None,

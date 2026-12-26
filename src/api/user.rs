@@ -50,21 +50,15 @@ pub(super) fn account() -> Option<Account> {
     ACCOUNT.get()
 }
 
-pub(super) static CLIENTS: Patch<usize> = Patch {
+pub(crate) static CLIENTS: Patch<usize> = Patch {
     name: "The client of an account",
-    plugins: &[
-        "MessageLogger",
-        "PlatformIndicators",
-        "ReadAllNotificationsButton",
-    ],
     find: |discord| read::find(discord.index).map(|found| found.client),
     replacement: &[function(|found| *found, &CLIENT, client_detour)],
     ..Patch::BASE
 };
 
-pub(super) static PATCH: Patch<usize> = Patch {
+pub(crate) static PATCH: Patch<usize> = Patch {
     name: "The current user",
-    plugins: &["MessageLogger", "PlatformIndicators"],
     find: |discord| user::find(discord.index),
     replacement: &[keep(|found| *found, &CURRENT)],
     ..Patch::BASE

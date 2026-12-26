@@ -128,7 +128,11 @@ fn check(binary: &std::path::Path, version: Option<Version>) -> io::Result<()> {
         let works = part.problem.as_ref().map_or("yes".into(), |problem| {
             format!("**no**, {}", problem.replace('|', "/"))
         });
-        println!("| {} | {works} | {} |", part.name, part.plugins.join(", "));
+        println!(
+            "| {} | {works} | {} |",
+            part.name,
+            waveycord_mod::needing(part).join(", ")
+        );
     }
     let broken = parts.iter().filter(|part| part.problem.is_some()).count();
     if broken > 0 {

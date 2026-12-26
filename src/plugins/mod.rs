@@ -17,7 +17,7 @@ mod read_all_notifications_button;
 pub mod status;
 pub mod translate;
 
-use crate::{api::App, ui::kit::Page};
+use crate::{api::App, engine::patch::AnyPatch, ui::kit::Page};
 use std::sync::LazyLock;
 
 pub struct Plugin {
@@ -26,6 +26,8 @@ pub struct Plugin {
     pub required: bool,
     /// How many lines the one that is still to be written has in Vencord, if known.
     pub lines: Option<usize>,
+    /// The patches that it does not work without. What every plugin needs says so itself.
+    pub needs: &'static [&'static dyn AnyPatch],
     /// Starts it, unless it is still to be written.
     pub start: Option<fn() -> Result<(), String>>,
     pub controls: Option<&'static Controls>,
@@ -55,6 +57,7 @@ pub static PLUGINS: LazyLock<Vec<Plugin>> = LazyLock::new(|| {
             description,
             required: false,
             lines,
+            needs: &[],
             start: None,
             controls: None,
             page: None,
@@ -96,6 +99,10 @@ impl Plugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{
+        fs,
+        path::{Path, PathBuf},
+    };
 
     fn named(name: &str) -> &'static Plugin {
         PLUGINS.iter().find(|plugin| plugin.name == name).unwrap()
@@ -151,5 +158,75 @@ mod tests {
             assert!(plugin.found_by(search), "{search}");
         }
         assert!(!plugin.found_by("zebra"));
+    }
+
+    /// All the code in a folder and those in it, without tests.
+    fn code_in(folder: &Path) -> String {
+        let files = fs::read_dir(folder).unwrap();
+        let files = files.map(|file| file.unwrap().path());
+        let files = files.filter(|file| file.file_stem().unwrap() != "tests");
+        files
+            .map(|file| {
+                if file.is_dir() {
+                    return code_in(&file);
+                }
+                fs::read_to_string(file).unwrap()
+            })
+            .collect()
+    }
+
+    /// Reads the plugins' own code for the parts of `api` it names.
+    #[test]
+    fn plugins_list_every_patch_they_use() {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let read = |path: PathBuf| fs::read_to_string(path).unwrap();
+        let patched = fs::read_dir(source.join("api"))
+            .unwrap()
+            .map(|file| file.unwrap().path())
+            .filter_map(|path| {
+                let code = read(if path.is_dir() {
+                    path.join("mod.rs")
+                } else {
+                    path.clone()
+                });
+                let patches = code.split("pub(crate) static ").skip(1);
+                let own = patches
+                    .filter(|patch| !patch.split("..").next().unwrap().contains("shared: true"));
+                (own.count() > 0).then(|| path.file_stem().unwrap().to_str().unwrap().to_owned())
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            patched.iter().any(|part| part == "flux")
+                && !patched.iter().any(|part| part == "messages")
+        );
+
+        for folder in fs::read_dir(source.join("plugins")).unwrap() {
+            let folder = folder.unwrap().path();
+            if !folder.is_dir() {
+                continue;
+            }
+            let code = code_in(&folder);
+            let needs = code
+                .split("needs: &[")
+                .nth(1)
+                .unwrap()
+                .split(']')
+                .next()
+                .unwrap();
+            let rest = code.replace(needs, "");
+            for part in &patched {
+                let named = format!("{part}::");
+                let uses = rest.match_indices(&named).any(|(at, _)| {
+                    !rest[..at]
+                        .ends_with(|before: char| before.is_alphanumeric() || "_.".contains(before))
+                });
+                let local = folder.join(format!("{part}.rs")).exists();
+                assert!(
+                    !uses || local || needs.contains(&named),
+                    "{} uses {named} but does not list its patch",
+                    folder.display()
+                );
+            }
+        }
     }
 }

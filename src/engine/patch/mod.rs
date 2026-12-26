@@ -4,7 +4,6 @@
 //! ```ignore
 //! pub static PATCH: Patch<Mobile> = Patch {
 //!     name: "Phones in any color",
-//!     plugins: &["PlatformIndicators"],
 //!     find: |discord| mobile::find(discord.index),
 //!     replacement: &[function(|found| found.online, &ONLINE, online_detour)],
 //!     ..Patch::BASE
@@ -30,8 +29,8 @@ pub use version::Version;
 
 pub struct Patch<T: 'static> {
     pub name: &'static str,
-    /// The plugins that go without if it does not fit.
-    pub plugins: &'static [&'static str],
+    /// Whether WaveyCord's own pages use it too, and so every plugin.
+    pub shared: bool,
     /// Whether nothing at all works without.
     pub required: bool,
     /// The first and the last version that it is for, if not all.
@@ -49,7 +48,7 @@ impl<T> Patch<T> {
     /// What a patch is unless it says otherwise.
     pub const BASE: Self = Self {
         name: "",
-        plugins: &[],
+        shared: false,
         required: false,
         min_version: None,
         max_version: None,
@@ -143,7 +142,7 @@ pub type Ready = Box<dyn FnOnce() -> Result<(), String> + Send>;
 /// A patch, whatever it finds.
 pub trait AnyPatch: Sync {
     fn name(&self) -> &'static str;
-    fn plugins(&self) -> &'static [&'static str];
+    fn shared(&self) -> bool;
     fn required(&self) -> bool;
     fn wanted(&self) -> bool;
     /// Whether it is for this version of Discord. An unknown one is taken for the newest.
@@ -157,8 +156,8 @@ impl<T: Send> AnyPatch for Patch<T> {
         self.name
     }
 
-    fn plugins(&self) -> &'static [&'static str] {
-        self.plugins
+    fn shared(&self) -> bool {
+        self.shared
     }
 
     fn required(&self) -> bool {
