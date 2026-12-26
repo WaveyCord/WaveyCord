@@ -12,10 +12,16 @@ pub type OnPhone = fn(u64) -> bool;
 type OnlineFn = unsafe extern "C" fn(usize, u64) -> bool;
 /// `dot(out, &size, status, mobile, typing) -> out`.
 type DotFn = unsafe extern "C" fn(usize, usize, u8, bool, bool) -> usize;
+/// `still(out, status, mobile, size) -> out`.
+type StillFn = unsafe extern "C" fn(usize, u8, bool, f32) -> usize;
+
+/// The status that Discord draws phones for.
+const ONLINE_STATUS: u8 = 0;
 
 static ASKED: RwLock<Vec<OnPhone>> = RwLock::new(Vec::new());
 static ONLINE: OnceLock<OnlineFn> = OnceLock::new();
 static DOT: OnceLock<DotFn> = OnceLock::new();
+static STILL: OnceLock<StillFn> = OnceLock::new();
 
 pub fn add(on_phone: OnPhone) {
     ASKED
@@ -41,6 +47,7 @@ pub(super) static PATCH: Patch<Mobile> = Patch {
         ),
         function(|found| found.online, &ONLINE, online_detour),
         function(|found| found.dot, &DOT, dot_detour),
+        function(|found| found.still, &STILL, still_detour),
     ],
     ..Patch::BASE
 };
@@ -64,7 +71,16 @@ unsafe extern "C" fn dot_detour(
     mobile: bool,
     typing: bool,
 ) -> usize {
-    const ONLINE: u8 = 0;
-    let status = if mobile && !typing { ONLINE } else { status };
+    let status = if mobile && !typing {
+        ONLINE_STATUS
+    } else {
+        status
+    };
     unsafe { DOT.wait()(out, size, status, mobile, typing) }
+}
+
+/// The same for a dot that does not move.
+unsafe extern "C" fn still_detour(out: usize, status: u8, mobile: bool, size: f32) -> usize {
+    let status = if mobile { ONLINE_STATUS } else { status };
+    unsafe { STILL.wait()(out, status, mobile, size) }
 }

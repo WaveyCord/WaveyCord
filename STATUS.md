@@ -13,7 +13,7 @@ enough. Update this table whenever a plugin is tried or changed.
 | --- | --- | --- |
 | AlwaysTrust | ✅ Works | Tried December 25, 2026 |
 | AnonymiseFileNames | ✅ Works | Tried December 25, 2026, its settings too |
-| CallTimer | ⬜ Not tried | Written December 26, 2026 |
+| CallTimer | ❌ Broken | Tried December 26, 2026, on Discord 2.0.102228: its line is put in the voice panel, but does not show, and why is not known yet |
 | ClearURLs | ✅ Works | Tried December 25, 2026 |
 | CoreUtils | ✅ Works | Tried December 25, 2026. Not tried: the warning at the top of Experiments. Missing: the setting that puts Discord's developer menu in the toolbar |
 | GifProviderSwitcher | ❌ Broken | Discord's server ignores the provider and always gives Klipy's GIFs, seen December 26, 2026 |

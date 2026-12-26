@@ -13,6 +13,9 @@ pub struct Mobile {
     /// `dot(out, &size, status, mobile, typing) -> out` of the shape in an avatar's corner,
     /// and of the holes in it, which are those of the status unless someone is online.
     pub dot: usize,
+    /// `still(out, status, mobile, size) -> out` of the same shape while it does not move,
+    /// which is that of the status unless someone is online.
+    pub still: usize,
 }
 
 pub fn find(index: &Index) -> Result<Mobile, String> {
@@ -37,6 +40,10 @@ pub fn find(index: &Index) -> Result<Mobile, String> {
             one(nodes.collect(), "the status in a list")?,
         ],
         dot: one(dots.collect(), "the dot of a status")?,
+        still: one(
+            index.search(0x200..0x800, still),
+            "the still dot of a status",
+        )?,
     })
 }
 
@@ -113,6 +120,34 @@ fn dot(code: &[Instruction]) -> bool {
         && code.iter().any(|one| {
             one.mnemonic() == Mnemonic::And && one.op0_register() == code[at].op0_register()
         })
+}
+
+/// Goes by the status to what it draws, and first of all, for someone online, asks if they
+/// are on a phone.
+fn still(code: &[Instruction]) -> bool {
+    let Some(goes) = code
+        .iter()
+        .take(24)
+        .position(|one| one.mnemonic() == Mnemonic::Jmp && one.op0_kind() == OpKind::Register)
+    else {
+        return false;
+    };
+    let by_status = code[..goes].iter().any(|one| {
+        one.mnemonic() == Mnemonic::Movzx
+            && one.op1_kind() == OpKind::Register
+            && one.op1_register() == Register::SIL
+    });
+    let sized = code[..goes].iter().any(|one| {
+        one.mnemonic() == Mnemonic::Movaps
+            && one.op1_kind() == OpKind::Register
+            && one.op1_register() == Register::XMM0
+    });
+    let asks = code.get(goes + 1).is_some_and(|test| {
+        test.code() == Code::Test_rm8_r8
+            && test.op0_register() == Register::DL
+            && test.op1_register() == Register::DL
+    });
+    by_status && sized && asks
 }
 
 /// `xor drawn, drawn; test status, status; cmove drawn, shape`, after the shape became one.
