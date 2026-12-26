@@ -1,5 +1,8 @@
 # WaveyCord
 
+> [!WARNING]
+> **You shouldn't use this right now, because it's so experimental.**
+
 Native Rust client mod for Discord Phoenix. Linux on x86-64 is locally tested.
 macOS support is paused: hooking now goes through WaveyCord's own engine, which
 does not support macOS yet, so there the mod reports so and leaves Discord alone.
