@@ -190,7 +190,12 @@ fn labelled(mut div: Div, sign: &Sign, key: u64) -> Div {
             &SharedString::new(sign.label),
             0.0,
         );
-        out.0.as_ptr().add(tooltip.element).cast::<Div>().read()
+        // It is not where a `Div` of ours would be aligned to.
+        out.0
+            .as_ptr()
+            .add(tooltip.element)
+            .cast::<Div>()
+            .read_unaligned()
     }
 }
 

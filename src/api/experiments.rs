@@ -9,10 +9,14 @@ pub struct Warning {
     pub paragraphs: &'static [&'static str],
 }
 
+/// The last eight are on the stack, of which some versions of Discord take but five.
 type PageFn = unsafe extern "C" fn(
     usize,
     usize,
     Node,
+    usize,
+    usize,
+    usize,
     usize,
     usize,
     usize,
@@ -54,6 +58,9 @@ unsafe extern "C" fn page_detour(
     f: usize,
     g: usize,
     h: usize,
+    i: usize,
+    j: usize,
+    k: usize,
 ) -> Node {
     let above = std::panic::catch_unwind(|| {
         let warning = WARNING.get()?;
@@ -69,7 +76,7 @@ unsafe extern "C" fn page_detour(
         Some((page, card)) => unsafe { views::child(views::child(page, card), content) },
         None => content,
     };
-    unsafe { PAGE.wait()(name, length, content, a, b, c, d, e, f, g, h) }
+    unsafe { PAGE.wait()(name, length, content, a, b, c, d, e, f, g, h, i, j, k) }
 }
 
 /// An empty node for the page, and the card.

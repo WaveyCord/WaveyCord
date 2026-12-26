@@ -36,10 +36,13 @@ struct Font {
     line: f32,
 }
 
-/// `renderer(out, .., &settings, &font, .., size) -> out`.
-type RendererFn = unsafe extern "C" fn(Word, Word, Word, *const u8, *const Font, Word, f32) -> Word;
-/// `draw(out, &callback, source, &emoji, window, app, size) -> out`.
-type DrawFn = unsafe extern "C" fn(Word, Word, Word, Word, Word, Word, f32) -> Word;
+/// `renderer(out, .., &settings, &font, .., size, last) -> out`. The last one is on the
+/// stack and may be null.
+type RendererFn =
+    unsafe extern "C" fn(Word, Word, Word, *const u8, *const Font, Word, f32, Word) -> Word;
+/// `draw(out, &callback, source, &emoji, window, app, size, last) -> out`. The last one is
+/// on the stack.
+type DrawFn = unsafe extern "C" fn(Word, Word, Word, Word, Word, Word, f32, Word) -> Word;
 /// `give(out, settings, callback, table) -> out`.
 type GiveFn = unsafe extern "C" fn(Word, Word, Word, Word) -> Word;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -178,6 +181,7 @@ fn leave([bare, flat]: [bool; 2]) {
 }
 
 /// Builds a run of text. In a chat row, the row's callback tells of which message.
+#[allow(clippy::too_many_arguments)]
 unsafe extern "C" fn renderer_detour(
     out: Word,
     a1: Word,
@@ -186,6 +190,7 @@ unsafe extern "C" fn renderer_detour(
     font: *const Font,
     a5: Word,
     size: f32,
+    last: Word,
 ) -> Word {
     let rows = ROWS.wait();
     // SAFETY: the settings are borrowed for the call, and so is the font.
@@ -202,7 +207,7 @@ unsafe extern "C" fn renderer_detour(
     } else {
         font
     };
-    let out = unsafe { RENDERER.wait()(out, a1, a2, settings, font, a5, size) };
+    let out = unsafe { RENDERER.wait()(out, a1, a2, settings, font, a5, size, last) };
     if let Some(outer) = outer {
         leave(outer);
     }
@@ -210,6 +215,7 @@ unsafe extern "C" fn renderer_detour(
 }
 
 /// Draws an emoji of a chat row.
+#[allow(clippy::too_many_arguments)]
 unsafe extern "C" fn draw_detour(
     out: Word,
     callback: Word,
@@ -218,13 +224,14 @@ unsafe extern "C" fn draw_detour(
     a4: Word,
     a5: Word,
     size: f32,
+    last: Word,
 ) -> Word {
     let bare = message(callback).is_some_and(|message| hidden(Part::Emojis, message));
     if bare {
         guard::acting(guard::Part::Emojis);
     }
     let size = if bare { NO_SIZE } else { size };
-    unsafe { DRAW.wait()(out, callback, a2, a3, a4, a5, size) }
+    unsafe { DRAW.wait()(out, callback, a2, a3, a4, a5, size, last) }
 }
 
 unsafe extern "C" fn emoji_detour<const KIND: usize>(

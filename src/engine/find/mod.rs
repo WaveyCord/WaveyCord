@@ -1,5 +1,7 @@
 //! Finds what the client mod needs in Discord by what Discord does with it:
 //! the text and source files a function names, who calls it and with what.
+#[cfg(test)]
+mod arguments;
 pub mod badges;
 pub mod content;
 pub mod deleted;
@@ -109,5 +111,67 @@ mod tests {
             icons.names.len()
         );
         println!("{:?}", started.elapsed());
+
+        // What the hooks pass on past the first six arguments that are no `f32`.
+        let badges = super::badges::find(&index, &nodes).unwrap();
+        let texts = super::texts::find(&index).unwrap();
+        let mobile = super::mobile::find(&index).unwrap();
+        let rail = super::rail::find(&index, ui.div_into_any).unwrap();
+        let read = super::read::find(&index).unwrap();
+        let links = super::links::find(&index).unwrap();
+        let deleted = super::deleted::find(&index).unwrap();
+        let called = |site| index.callee(&index.instruction(site).unwrap()).unwrap();
+        let hooks = [
+            ("a message's row", messages.row, 5),
+            ("a message's name", header.draw, 0),
+            ("a message's body", emojis.body, 2),
+            ("a run of text", emojis.rows.renderer, 1),
+            ("an emoji of a row", emojis.rows.draw, 1),
+            ("a row's callback", emojis.rows.give, 0),
+            ("an emoji", emojis.images[0], 0),
+            ("another emoji", emojis.images[1], 0),
+            ("a row's text", called(texts.draw), 1),
+            ("a row's child", called(texts.child), 0),
+            ("a row's buttons", texts.buttons, 0),
+            ("a message's menu", menus.message, 2),
+            ("a menu", menus.targets[0], 2),
+            ("another menu", menus.targets[1], 2),
+            ("a chat's menu", menus.dm, 2),
+            ("a menu's rows", menus.rows, 2),
+            ("a profile's row", badges.row, 0),
+            ("a profile's badges", badges.draw, 2),
+            ("who is on a phone", mobile.online, 0),
+            ("a status", mobile.dot, 0),
+            ("the servers", rail.draw, 2),
+            ("the client", read.client, 0),
+            ("a link", links.judge, 0),
+            ("a download", links.download, 0),
+            ("a deletion", deleted.read, 0),
+            ("a deletion's start", deleted.begin, 0),
+            ("a removal", deleted.remove, 0),
+            (
+                "the experiments",
+                super::experiments::find(&index).unwrap(),
+                8,
+            ),
+            (
+                "the emoji button",
+                super::content::emoji_button(&index).unwrap(),
+                0,
+            ),
+            ("a page's name", settings.name, 0),
+            ("a page", settings.draw, 0),
+            ("whether a page is shown", settings.visible, 0),
+            ("a layer", modal.layer, 0),
+            ("a request", http.calls.request, 0),
+            ("sending", http.send, 0),
+            ("the gateway", gateway.register, 0),
+        ];
+        let lacking = hooks.into_iter().filter_map(|(name, function, passed)| {
+            let takes = super::arguments::on_stack(&index, function);
+            println!("{name} {function:x}: takes {takes}, given {passed}");
+            (takes > passed).then_some(name)
+        });
+        assert_eq!(lacking.collect::<Vec<_>>(), [""; 0], "not passed on whole");
     }
 }
