@@ -27,6 +27,7 @@ pub mod theme;
 pub mod tooltip;
 pub mod ui;
 pub mod user;
+pub mod voice;
 
 use super::index::Index;
 

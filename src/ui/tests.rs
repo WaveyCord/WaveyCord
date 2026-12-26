@@ -15,8 +15,8 @@ fn filters_show_what_they_say() {
     assert_eq!(count(Filter::All, on), PLUGINS.len());
     assert_eq!(count(Filter::Enabled, on), 1);
     assert_eq!(count(Filter::Disabled, on), PLUGINS.len() - 1);
-    assert_eq!(count(Filter::Available, on), 10);
-    assert_eq!(count(Filter::Unavailable, on), PLUGINS.len() - 10);
+    assert_eq!(count(Filter::Available, on), 11);
+    assert_eq!(count(Filter::Unavailable, on), PLUGINS.len() - 11);
 }
 
 #[test]
@@ -45,4 +45,13 @@ fn native_string_layout_matches_the_static_variant() {
     assert_eq!(value.tag, 0x18);
     assert_eq!(value.len, 9);
     assert_eq!(value.text, "Waveycord".as_ptr());
+}
+
+#[test]
+fn short_strings_have_their_text_in_themselves() {
+    for text in ["", "01:05", "30d 23h 0m 42s", "exactly twenty-three b."] {
+        assert_eq!(unsafe { SharedString::short(text).read() }, text);
+    }
+    let cut = SharedString::short("a text that is longer than that");
+    assert_eq!(unsafe { cut.read() }, "a text that is longer t");
 }

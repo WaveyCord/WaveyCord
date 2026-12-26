@@ -82,7 +82,6 @@ pub const PLANNED: &[(&str, &str, Option<usize>)] = &[
         "Blur attachments in NSFW channels until hovered",
         Some(78),
     ),
-    ("CallTimer", "Adds a timer to vcs", Some(104)),
     (
         "CharacterCounter",
         "Adds a character counter to the chat input",

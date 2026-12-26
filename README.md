@@ -97,6 +97,9 @@ links that open other apps, always ask.
 **AnonymiseFileNames** gives files you upload another name: random characters, one you
 choose, or the time. They keep their extension and whether they are a spoiler.
 
+**CallTimer** shows below the channel in the voice panel for how long you have been in it,
+as a stopwatch or with letters. It starts over in another channel.
+
 **ClearURLs** removes tracking from the links in messages you send or edit, with the
 rules that the [ClearURLs](https://github.com/ClearURLs/Rules) project publishes. They
 are downloaded from GitHub while the plugin is on.

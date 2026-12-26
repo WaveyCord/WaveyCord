@@ -263,21 +263,36 @@ pub(super) enum Typography {
 /// On the render thread, while Discord draws something.
 pub(super) unsafe fn words(line: &'static str, typography: Typography) -> Option<Node> {
     const BODY: u32 = 0xF;
-    const WHITE: u32 = 0xFFFF_FFFF;
-    type With<T> = unsafe extern "C" fn(Node, T) -> Node;
-    let text = TEXT.get()?;
     let number = match typography {
         Typography::Title => ui::elements()?.title,
         Typography::Body => BODY,
     };
-    // SAFETY: each builder takes the live node over and gives a live one, and the static
-    // string owns nothing.
+    // SAFETY: as for this function.
+    unsafe { typeset(&SharedString::new(line), number, "text-default") }
+}
+
+/// A node with a short `line`, in the text style of that number and a color of the theme.
+///
+/// # Safety
+/// As for [`words`].
+pub(super) unsafe fn line(line: &str, typography: u32, color: &str) -> Option<Node> {
+    // SAFETY: as for this function.
+    unsafe { typeset(&SharedString::short(line), typography, color) }
+}
+
+/// `line` has to own nothing.
+unsafe fn typeset(line: &SharedString, typography: u32, color: &str) -> Option<Node> {
+    const WHITE: u32 = 0xFFFF_FFFF;
+    type With<T> = unsafe extern "C" fn(Node, T) -> Node;
+    let text = TEXT.get()?;
+    // SAFETY: each builder takes the live node over and gives a live one, and the string
+    // is copied.
     unsafe {
-        let color = theme::color("text-default").unwrap_or(WHITE);
-        let node = std::mem::transmute::<usize, With<u32>>(text.typography)(empty()?, number);
+        let color = theme::color(color).unwrap_or(WHITE);
+        let node = std::mem::transmute::<usize, With<u32>>(text.typography)(empty()?, typography);
         let node = std::mem::transmute::<usize, With<u32>>(text.color)(node, color);
         let push = std::mem::transmute::<usize, With<*const SharedString>>(text.push);
-        Some(push(node, &SharedString::new(line)))
+        Some(push(node, line))
     }
 }
 

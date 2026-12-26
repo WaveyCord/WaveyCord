@@ -1,6 +1,7 @@
 //! The plugins: those that work, and those still to come.
 mod always_trust;
 mod anonymise_file_names;
+mod call_timer;
 mod clear_urls;
 mod core_utils;
 mod gif_provider_switcher;
@@ -58,6 +59,7 @@ pub static PLUGINS: LazyLock<Vec<Plugin>> = LazyLock::new(|| {
     let mut plugins = [
         always_trust::PLUGIN,
         anonymise_file_names::PLUGIN,
+        call_timer::PLUGIN,
         clear_urls::PLUGIN,
         core_utils::PLUGIN,
         gif_provider_switcher::PLUGIN,
@@ -120,6 +122,7 @@ mod tests {
             [
                 "AlwaysTrust",
                 "AnonymiseFileNames",
+                "CallTimer",
                 "ClearURLs",
                 "CoreUtils",
                 "GifProviderSwitcher",
