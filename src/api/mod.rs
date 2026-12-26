@@ -11,6 +11,7 @@
 //! - [`parts`] hides a message's emojis.
 //! - [`rail`] adds buttons to the server list.
 //! - [`read`] marks servers as read.
+//! - [`user`] tells who is signed in.
 //! - [`mobile`] tells whose status is drawn as a phone.
 //! - [`modal`] asks for text in Discord's own modal.
 //! - [`http`] sends REST requests through Discord's own client, and intercepts
@@ -37,6 +38,7 @@ pub mod rail;
 pub mod read;
 pub mod texts;
 pub mod theme;
+pub mod user;
 pub mod views;
 
 use crate::{
@@ -91,6 +93,8 @@ pub static PATCHES: &[&dyn AnyPatch] = &[
     &badges::PATCH,
     &mobile::PATCH,
     &rail::PATCH,
+    &user::PATCH,
+    &user::CLIENTS,
     &read::PATCH,
     &composer::PATCH,
     &menus::PATCH,

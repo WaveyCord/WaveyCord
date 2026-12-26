@@ -51,7 +51,7 @@ static BADGE: ProfileBadge = ProfileBadge {
     should_show: |_| true,
     get_badges: |user| {
         let known = known();
-        let platforms = known.platforms.get(&user.user_id);
+        let platforms = known.of(user.user_id);
         platforms.map(signs).unwrap_or_default()
     },
 };
@@ -77,7 +77,7 @@ fn start() -> Result<(), String> {
             return Vec::new();
         }
         let known = known();
-        let platforms = id(&author["id"]).and_then(|id| known.platforms.get(&id));
+        let platforms = id(&author["id"]).and_then(|id| known.of(id));
         platforms.map(signs).unwrap_or_default()
     });
     decorations::everywhere(shows());

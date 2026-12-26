@@ -57,7 +57,6 @@ fn a_phone_counts_with_any_status_unless_online_on_a_desktop() {
     on(3, &[("mobile", "online"), ("desktop", "online")]);
     on(4, &[("desktop", "idle")]);
     on(5, &[("mobile", "idle")]);
-    known.own = Some(5);
-    let phones = (1..=6).filter(|&person| known.on_phone(person));
+    let phones = (1..=6).filter(|&person| known.phone(person, Some(5)));
     assert_eq!(phones.collect::<Vec<_>>(), [1, 2]);
 }

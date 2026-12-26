@@ -1,6 +1,6 @@
 //! Who is online from where, read off gateway events.
 use super::NAME;
-use crate::api::{flux::Event, messages};
+use crate::api::{flux::Event, messages, user};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, HashMap},
@@ -16,7 +16,8 @@ pub(super) type Platforms = BTreeMap<String, String>;
 #[derive(Default)]
 pub(super) struct Known {
     pub(in crate::plugins) platforms: HashMap<u64, Platforms>,
-    pub(in crate::plugins) own: Option<u64>,
+    /// The user's own, by their sessions.
+    pub(in crate::plugins) own: Platforms,
     /// The id of this client's own session.
     pub(in crate::plugins) session: Option<String>,
 }
@@ -25,12 +26,24 @@ impl Known {
     /// Whether someone is on a phone, with any status, and not online elsewhere. Discord
     /// never draws this client's own status as a phone.
     pub(super) fn on_phone(&self, person: u64) -> bool {
+        self.phone(person, user::current())
+    }
+
+    /// What is known of `person`.
+    pub(super) fn of(&self, person: u64) -> Option<&Platforms> {
+        if user::current() == Some(person) {
+            return Some(&self.own).filter(|own| !own.is_empty());
+        }
+        self.platforms.get(&person)
+    }
+
+    pub(super) fn phone(&self, person: u64, own: Option<u64>) -> bool {
         let online = |platforms: &Platforms, platform| {
             platforms
                 .get(platform)
                 .is_some_and(|status| status == "online")
         };
-        self.own != Some(person)
+        own != Some(person)
             && self.platforms.get(&person).is_some_and(|platforms| {
                 platforms.contains_key("mobile")
                     && !online(platforms, "desktop")
@@ -68,18 +81,22 @@ pub(super) fn hear(event: &Event<'_>) {
     if others {
         presences(&data, &mut found);
     }
+    let mut changed = Vec::new();
     let mut known = known();
     if event.name == "READY" {
-        known.own = id(&data["user"]["id"]);
         known.session = data["session_id"].as_str().map(str::to_owned);
     }
-    if own && let Some(user) = known.own {
+    if own {
         let list = if data.is_array() {
             &data
         } else {
             &data["sessions"]
         };
-        found.push((user, sessions(list, known.session.as_deref())));
+        let own = sessions(list, known.session.as_deref());
+        if known.own != own {
+            known.own = own;
+            changed.extend(user::current());
+        }
     }
     // Once each, so the terminal tells how far this gets.
     static HEARD: AtomicBool = AtomicBool::new(false);
@@ -87,7 +104,6 @@ pub(super) fn hear(event: &Event<'_>) {
         let (count, name) = (found.len(), event.name);
         eprintln!("[waveycord] {NAME}: {name} told of {count} statuses.");
     }
-    let mut changed = Vec::new();
     for (user, platforms) in found {
         let before = known.platforms.get(&user);
         if before.map_or(platforms.is_empty(), |before| *before == platforms) {

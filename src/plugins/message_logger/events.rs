@@ -1,34 +1,20 @@
 //! Learns from gateway events, and decides what is logged.
 use super::settings::Settings;
-use crate::api::flux;
+use crate::api::{flux, user};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
     collections::HashMap,
-    sync::{
-        LazyLock, Mutex, PoisonError,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::{LazyLock, Mutex, PoisonError},
 };
-
-/// The signed-in user's id.
-pub(super) static SELF: AtomicU64 = AtomicU64::new(0);
 
 /// The guild and the parent of each channel, as their ids.
 pub(super) static PLACES: LazyLock<Mutex<HashMap<String, [String; 2]>>> =
     LazyLock::new(Mutex::default);
 
-/// Remembers who is signed in and where channels are.
+/// Remembers where channels are.
 pub(super) fn learn(event: &flux::Event<'_>) {
     /// Only this of an event that has all of an account in it.
-    #[derive(Deserialize)]
-    struct Ready {
-        user: User,
-    }
-    #[derive(Deserialize)]
-    struct User {
-        id: String,
-    }
     #[derive(Deserialize)]
     struct Guilds {
         guilds: Vec<Guild>,
@@ -62,9 +48,6 @@ pub(super) fn learn(event: &flux::Event<'_>) {
     };
     match event.name {
         "READY" => {
-            if let Some(id) = event.read::<Ready>().and_then(|it| it.user.id.parse().ok()) {
-                SELF.store(id, Ordering::Relaxed);
-            }
             let guilds = event.read::<Guilds>().into_iter().flat_map(|it| it.guilds);
             guilds.for_each(guild);
         }
@@ -95,9 +78,9 @@ pub(super) fn ignored(
     let [guild, parent] = places
         .get(channel)
         .map_or(["", ""], |[guild, parent]| [guild, parent]);
-    let own = SELF.load(Ordering::Relaxed);
+    let own = || user::current().is_some_and(|own| author.parse() == Ok(own));
     settings.ignore_bots && message["author"]["bot"] == true
-        || settings.ignore_self && author.parse() == Ok(own)
+        || settings.ignore_self && own()
         || lists(&settings.ignore_users, author)
         || lists(&settings.ignore_channels, channel)
         || lists(&settings.ignore_channels, parent)
