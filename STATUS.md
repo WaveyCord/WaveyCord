@@ -18,7 +18,7 @@ enough. Update this table whenever a plugin is tried or changed.
 | GifProviderSwitcher | ❌ Broken | Discord's server ignores the provider and always gives Klipy's GIFs, seen December 26, 2026 |
 | HideMedia | ✅ Works | Tried December 25, 2026 |
 | MessageLogger | ✅ Works | Tried December 25, 2026, but for what is missing below |
-| PlatformIndicators | 🟡 Partly | Works: after names in messages and before the badges in profiles, tried December 25, 2026. The badges are inside Discord's box. Not tried: the names of platforms when hovering, the phone-shaped status in any color, and your own while invisible. On Discord 2.0.102227 no icons showed, December 26, 2026; the fix for that is not tried. Missing: the member list, and the account popout at the bottom left |
+| PlatformIndicators | 🟡 Partly | Works: after names in messages and before the badges in profiles, tried December 25, 2026. The badges are inside Discord's box. Not tried: the phone-shaped status in any color, and your own while invisible. Tried on Discord 2.0.102227, December 26, 2026: the badge and its tooltip show in a profile; the tooltip's place was off, and the fix for that is not tried. Missing: the member list, and the account popout at the bottom left |
 | ReadAllNotificationsButton | ✅ Works | Tried December 25, 2026. Its new gray look has not been tried |
 | Translate | ✅ Works | Tried December 25, 2026. Missing: the chat bar button opening its window, turning green, and shift or right click |
 

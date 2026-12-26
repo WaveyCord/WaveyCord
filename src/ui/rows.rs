@@ -4,7 +4,7 @@ use super::{
     buttons::{Label, Look, dressed, holding, icon, icon_button, text_button},
     kit,
     strings::{SharedString, keep},
-    symbols::{AnyFn, SYMBOLS, TOOLTIP},
+    symbols::{AnyFn, SYMBOLS, TOOLTIP, scale},
     wording::{muted, words},
 };
 use crate::{
@@ -69,8 +69,12 @@ pub unsafe fn signs_before(slot: *mut AnyElement, signs: &[Sign], key: u64) {
     unsafe { signs_by(slot, signs, key, true) };
 }
 
-/// Between two signs.
-const GAP: f32 = 0.125;
+/// How far apart signs are, and from the start, in pixels before the zoom. A profile's row
+/// of badges has the same between them, and as much ahead of the first.
+const GAP: f32 = 2.0;
+const ROW_START: f32 = 2.0;
+/// How far a tooltip is from what it is of, as where Discord has something to hover.
+const AWAY: f32 = 8.0;
 
 unsafe fn signs_by(slot: *mut AnyElement, signs: &[Sign], key: u64, before: bool) {
     let Some((symbols, style)) = SYMBOLS
@@ -79,8 +83,10 @@ unsafe fn signs_by(slot: *mut AnyElement, signs: &[Sign], key: u64, before: bool
     else {
         return;
     };
+    // SAFETY: as for this function, on the render thread.
+    let gap = GAP * unsafe { scale() };
     let mut group = styled(style, element(symbols), |pen| {
-        pen.gap(GAP);
+        pen.gap_pixels(gap);
         pen.align_items(ALIGN_CENTER);
         pen.no_shrink();
     });
@@ -98,7 +104,7 @@ unsafe fn signs_by(slot: *mut AnyElement, signs: &[Sign], key: u64, before: bool
         }
     }
     if !shown.is_empty() {
-        group = push(symbols, group, labels(symbols, style, &shown, key));
+        group = push(symbols, group, labels(symbols, style, &shown, key, 0.0));
     }
     let mut row = styled(style, element(symbols), |pen| {
         pen.gap(0.25);
@@ -143,7 +149,7 @@ pub unsafe fn label_first(slot: *mut AnyElement, signs: &[Sign], key: u64) {
     else {
         return;
     };
-    let over = labels(symbols, style, signs, key);
+    let over = labels(symbols, style, signs, key, ROW_START);
     let mut root = element(symbols);
     unsafe {
         let mut theirs = std::mem::ManuallyDrop::new(slot.read());
@@ -154,19 +160,20 @@ pub unsafe fn label_first(slot: *mut AnyElement, signs: &[Sign], key: u64) {
 }
 
 /// Places with the labels of `signs`, over the first things in what this goes in. What is
-/// drawn stays out of them, so it shows whatever becomes of its label.
-fn labels(symbols: &Symbols, style: &Style, signs: &[Sign], key: u64) -> Div {
-    /// A rem in pixels, before the zoom.
-    const REM: f32 = 16.0;
+/// drawn stays out of them, so it shows whatever becomes of its label. The first is `start`
+/// away from the parent's left.
+fn labels(symbols: &Symbols, style: &Style, signs: &[Sign], key: u64, start: f32) -> Div {
+    // SAFETY: only called while Discord draws.
+    let scale = unsafe { scale() };
     let mut over = styled(style, element(symbols), |pen| {
         pen.over_left();
-        pen.gap(GAP);
+        pen.padding_left_pixels(start * scale);
+        pen.gap_pixels(GAP * scale);
         pen.align_items(ALIGN_CENTER);
     });
     for sign in signs {
         let place = styled(style, element(symbols), |pen| {
-            pen.wide(sign.size / REM);
-            pen.tall(sign.size / REM);
+            pen.square_pixels(sign.size * scale);
             pen.no_shrink();
         });
         over = push(symbols, over, labelled(place, sign, key));
@@ -215,7 +222,7 @@ fn labelled(mut div: Div, sign: &Sign, key: u64) -> Div {
             &mut out,
             &mut named,
             &SharedString::new(sign.label),
-            0.0,
+            AWAY,
         );
         // It is not where a `Div` of ours would be aligned to.
         out.0

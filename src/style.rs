@@ -177,8 +177,22 @@ impl Pen<'_> {
         self.lengths(self.at.inset + 2 * 8, 2, 0.0);
     }
 
-    pub fn wide(&self, rems: f32) {
-        self.lengths(self.at.size, 1, rems);
+    fn pixels(&self, at: usize, pixels: f32) {
+        self.put(at, u64::from(pixels.to_bits()) << 32);
+    }
+
+    /// As wide as it is tall. These are of the window, so with the zoom in them.
+    pub fn square_pixels(&self, pixels: f32) {
+        self.pixels(self.at.size, pixels);
+        self.pixels(self.at.size + 8, pixels);
+    }
+
+    pub fn gap_pixels(&self, pixels: f32) {
+        self.pixels(self.at.gap, pixels);
+    }
+
+    pub fn padding_left_pixels(&self, pixels: f32) {
+        self.pixels(self.at.padding + 3 * 8, pixels);
     }
 
     /// Covers the parent.
