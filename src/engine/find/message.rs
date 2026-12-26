@@ -79,10 +79,25 @@ pub fn find(index: &Index, nodes: &Nodes) -> Result<Messages, String> {
 /// What writes a message as JSON, and where the message has what it writes: a call
 /// for each field gives its name, its length, and the field.
 pub(super) fn serializer(index: &Index) -> Result<(usize, usize, [usize; 4]), String> {
+    const FIRST: &[u8] = b"id";
     let mut found = Vec::new();
     for writer in index.users(b"sticker_items") {
         let mut fields = HashMap::new();
+        // The first may be written in place: its name, and then the field by itself.
+        let mut first = None;
         trace(&index.code(writer), |one, held| {
+            if index.callee(one).is_none() || fields.contains_key(FIRST) {
+                // Nothing is given here, or the first is known.
+            } else if held.argument(3) == Some(Value::Number(FIRST.len() as u64))
+                && let Some(Value::Address(name)) = held.argument(2)
+                && index.image.read(name, FIRST.len()) == Some(FIRST)
+            {
+                first = Some(());
+            } else if first.is_some()
+                && let Some(Value::Argument(0, at @ 1..)) = held.argument(0)
+            {
+                fields.insert(FIRST, at as usize);
+            }
             if index.callee(one).is_some()
                 && let Some(Value::Address(name)) = held.argument(1)
                 && let Some(Value::Number(length @ 1..64)) = held.argument(2)

@@ -158,7 +158,24 @@ fn setter(index: &Index, menu: usize, register: Register) -> Result<(usize, usiz
             found.push((callee, size));
         }
     });
-    one(found, "what sets a part of a menu item")
+    most(found).ok_or_else(|| "what sets a part of a menu item not found".into())
+}
+
+/// What `found` has more often than anything else. Some items have a second icon, but
+/// more have the first.
+fn most<T: Ord>(mut found: Vec<T>) -> Option<T> {
+    found.sort_unstable();
+    let mut counts = Vec::<(usize, T)>::new();
+    for one in found {
+        match counts.last_mut() {
+            Some((count, last)) if *last == one => *count += 1,
+            _ => counts.push((1, one)),
+        }
+    }
+    counts.sort_by_key(|&(count, _)| count);
+    let (count, last) = counts.pop()?;
+    let tied = counts.last().is_some_and(|&(other, _)| other == count);
+    (!tied).then_some(last)
 }
 
 /// What `menu` names its items with: given an id and its length, it moves an item.
@@ -208,8 +225,8 @@ fn props(index: &Index, size: usize) -> Result<usize, String> {
                 && three[0].op0_register() == Register::RDI
                 && three[0].memory_displacement64() as usize == PROPS
                 && number(three, Register::EDX).is_some_and(|props| {
-                    // An item is aligned to 16.
-                    (PROPS + props).next_multiple_of(0x20) == size
+                    // They are its last part, up to what aligns it.
+                    (1..=size).contains(&(PROPS + props)) && size - (PROPS + props) < 0x20
                 })
         });
         copied && sets(code, 0, ACTION) && sets(code, 8, 0)
@@ -271,4 +288,16 @@ fn message_id(index: &Index, menu: usize) -> Result<usize, String> {
         .find(|two| two[0] == two[1] + 8)
         .map(|two| two[0])
         .ok_or_else(|| "the message of a menu not found".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::most;
+
+    #[test]
+    fn what_is_there_most_often_must_be_alone_in_that() {
+        assert_eq!(most(vec![2, 7, 2, 7, 2]), Some(2));
+        assert_eq!(most(vec![2, 7]), None);
+        assert_eq!(most(Vec::<u8>::new()), None);
+    }
 }
