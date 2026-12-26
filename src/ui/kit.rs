@@ -10,7 +10,10 @@ use super::{
 };
 use crate::api::http::memory::HEAP;
 use crate::{
-    api::{App, messages, modal},
+    api::{
+        App, messages,
+        modal::{self, Closer},
+    },
     engine::find::ui::{self as layout, Ui as Symbols},
     plugins::{PLUGINS, Plugin},
     style::{ALIGN_CENTER, Style},
@@ -32,6 +35,14 @@ thread_local! {
     static TYPED: RefCell<HashMap<String, String>> = RefCell::default();
     /// The plugin whose page is open.
     static OPENED: Cell<Option<&'static Plugin>> = const { Cell::new(None) };
+}
+
+/// Has Escape go back to the plugins, as the button does.
+static LEAVE: Closer = Closer::new("waveycord-plugin", leave);
+
+unsafe extern "C" fn leave(_data: *const c_void, _window: *mut c_void, app: *mut c_void) {
+    OPENED.set(None);
+    unsafe { redraw(app) };
 }
 
 /// What a choice or a text does.
@@ -230,6 +241,8 @@ pub(super) unsafe fn opened(
     page.heading(plugin.name);
     page.line(plugin.description);
     draw(&mut page);
+    // SAFETY: the live window and app of this render.
+    unsafe { LEAVE.join(window, app) };
     if page.changing {
         unsafe { messages::next_frame(window, app) };
     }

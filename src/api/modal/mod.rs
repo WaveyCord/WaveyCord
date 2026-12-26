@@ -16,6 +16,7 @@ use crate::{
 use dialog::layer_detour;
 use field::{Entity, FILL, OPEN, VIEW};
 pub use field::{kept_field, refill};
+pub use keys::Closer;
 pub(crate) use keys::PATCH as ESCAPE;
 use std::{ffi::c_void, sync::OnceLock};
 

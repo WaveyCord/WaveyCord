@@ -2,7 +2,7 @@
 use super::{
     LAYER, Modals, Prompt, SYMBOLS, Scratch,
     field::{Entity, ON_CARD, OPEN, VIEW, input},
-    keys::{CLOSE, SAVE, dismiss, on_escape},
+    keys::{CLOSE, DIALOG, SAVE, dismiss},
 };
 use crate::{
     api::messages,
@@ -34,7 +34,7 @@ pub(super) unsafe extern "C" fn layer_detour(
             if let Some(dialog) = dialog {
                 guard::acting(guard::Part::Modal);
                 ui::cover(out, dialog);
-                on_escape(window, app);
+                DIALOG.join(window, app);
             }
         }
     }
