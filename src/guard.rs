@@ -83,17 +83,24 @@ pub fn start() {
     }
 }
 
+/// Below the user's configuration: ours, and what Discord's own crash reporter leaves.
+pub const OWN: &str = "waveycord-mod";
+pub const NOTES: &str = "last-change";
+pub const REPORT: &str = "discordcanary/phoenix/crashes/native-crash.json";
+
+pub fn config() -> io::Result<PathBuf> {
+    if let Some(path) = env::var_os("XDG_CONFIG_HOME") {
+        return Ok(PathBuf::from(path));
+    }
+    let home = env::var_os("HOME").ok_or_else(|| io::Error::other("HOME is not set"))?;
+    Ok(PathBuf::from(home).join(".config"))
+}
+
 fn begin() -> io::Result<()> {
-    let config = match env::var_os("XDG_CONFIG_HOME") {
-        Some(path) => PathBuf::from(path),
-        None => {
-            PathBuf::from(env::var_os("HOME").ok_or_else(|| io::Error::other("HOME is not set"))?)
-                .join(".config")
-        }
-    };
-    let own = config.join("waveycord-mod");
+    let config = config()?;
+    let own = config.join(OWN);
     fs::create_dir_all(&own)?;
-    let (notes, list) = (own.join("last-change"), own.join("left-off.txt"));
+    let (notes, list) = (own.join(NOTES), own.join("left-off.txt"));
     let version = version()?;
     // A crash of another build says nothing about this one.
     let last = own.join("last-build.txt");
@@ -102,8 +109,7 @@ fn begin() -> io::Result<()> {
     let mut off = fs::read_to_string(&list)
         .map(|text| read(&text, &version))
         .unwrap_or_default();
-    // Discord's own crash reporter leaves this.
-    let crash = fs::read(config.join("discordcanary/phoenix/crashes/native-crash.json"));
+    let crash = fs::read(config.join(REPORT));
     if same
         && let (Ok(note), Ok(crash)) = (fs::read(&notes), crash)
         && let Some(part) = blamed(&note, &crash)
@@ -175,19 +181,31 @@ fn read(text: &str, version: &str) -> Vec<Part> {
         .collect()
 }
 
+fn number(note: &[u8], at: usize) -> Option<u32> {
+    let bytes = note.get(at..at + 4)?;
+    Some(u32::from_ne_bytes(bytes.try_into().ok()?))
+}
+
+/// When the crash was that Discord's `report` is of, in milliseconds.
+pub fn crashed_at(report: &[u8]) -> Option<u64> {
+    let report = serde_json::from_slice::<serde_json::Value>(report).ok()?;
+    report["at_ms"].as_u64()
+}
+
+/// The process that crashed, if it is the one with WaveyCord that `note` is of.
+pub fn ours(note: &[u8], report: &[u8]) -> Option<u32> {
+    let report = serde_json::from_slice::<serde_json::Value>(report).ok()?;
+    let process = number(note, 0)?;
+    (report["pid"].as_u64()? == u64::from(process)).then_some(process)
+}
+
 /// The part that changed something right before `crash`, if `note` is of the
 /// process that crashed.
 fn blamed(note: &[u8], crash: &[u8]) -> Option<Part> {
-    let crash = serde_json::from_slice::<serde_json::Value>(crash).ok()?;
-    let number = |at: usize| {
-        let bytes = note.get(at..at + 4)?;
-        Some(u32::from_ne_bytes(bytes.try_into().ok()?))
-    };
     let at = u64::from_ne_bytes(note.get(8..16)?.try_into().ok()?);
-    let crashed = crash["at_ms"].as_u64()?;
-    let same = crash["pid"].as_u64()? == u64::from(number(0)?);
-    let part = number(4)?;
-    (same && (at..=at.saturating_add(BLAME)).contains(&crashed))
+    let crashed = crashed_at(crash)?;
+    let part = number(note, 4)?;
+    (ours(note, crash).is_some() && (at..=at.saturating_add(BLAME)).contains(&crashed))
         .then(|| PARTS.into_iter().find(|known| *known as u32 == part))
         .flatten()
 }

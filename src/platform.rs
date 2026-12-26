@@ -1,12 +1,19 @@
-#[cfg(not(target_os = "macos"))]
-use std::path::PathBuf;
-use std::{env, ffi::OsString, io, os::unix::process::CommandExt, process::Command};
+use std::{env, ffi::OsString, io, os::unix::process::CommandExt, path::PathBuf, process::Command};
 
 pub const LIBRARY: &str = if cfg!(target_os = "macos") {
     "libwaveycord_mod.dylib"
 } else {
     "libwaveycord_mod.so"
 };
+
+/// This program, also after a new build took its place.
+pub fn own() -> io::Result<PathBuf> {
+    let path = env::current_exe()?;
+    let name = path.to_string_lossy();
+    Ok(name
+        .strip_suffix(" (deleted)")
+        .map_or_else(|| path.clone(), PathBuf::from))
+}
 
 pub fn launch(args: impl Iterator<Item = OsString>) -> io::Result<()> {
     let library = env::current_exe()?.with_file_name(LIBRARY);

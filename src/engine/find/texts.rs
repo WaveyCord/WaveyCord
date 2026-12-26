@@ -10,6 +10,8 @@ pub struct Texts {
     /// The call of `draw(&text, id, &settings, &font, after, before, size, 0) -> node`
     /// for a row's own text. The two nodes go around it and may be null.
     pub draw: usize,
+    /// Whether the node before is given as a [`Placed`], in newer versions.
+    pub placed: bool,
     /// The call of `child(parent, node) -> parent` that then adds it to the row.
     pub child: usize,
     /// `label(&about, &about, &settings) -> node`, Discord's "(edited)", which takes
@@ -110,6 +112,7 @@ pub fn find(index: &Index) -> Result<Texts, String> {
     let (clone, drop) = copies(index, draw)?;
     Ok(Texts {
         draw: site,
+        placed: placed(&code, site),
         child,
         label: one(label.collect(), "the edited label")?,
         opacity: one(opacity.collect(), "what makes a node see-through")?,
@@ -118,6 +121,36 @@ pub fn find(index: &Index) -> Result<Texts, String> {
         buttons: one(buttons.collect(), "a row's buttons")?,
         free: one(free.collect(), "what frees a node")?,
     })
+}
+
+/// A node and the size of the text it goes before, or which way there is none.
+#[repr(C)]
+pub struct Placed {
+    pub kind: u32,
+    pub node: usize,
+    pub size: f32,
+}
+
+impl Placed {
+    pub const NOTHING: &Self = &Self {
+        kind: 2,
+        node: 0,
+        size: 0.0,
+    };
+}
+
+/// Whether the call at `site` gives the address of something on the stack as its last
+/// argument in a register, rather than a node.
+fn placed(code: &[Instruction], site: usize) -> bool {
+    let at = code.partition_point(|one| (one.ip() as usize) < site);
+    let sets = |one: &&Instruction| {
+        one.op0_kind() == OpKind::Register && one.op0_register().full_register() == Register::R9
+    };
+    code[..at]
+        .iter()
+        .rev()
+        .find(sets)
+        .is_some_and(|one| one.mnemonic() == Mnemonic::Lea)
 }
 
 /// What clones the blocks of the text that `draw` takes, and what drops them.

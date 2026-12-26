@@ -142,4 +142,6 @@ fn check(binary: &std::path::Path, version: Option<Version>) -> io::Result<()> {
 
 mod install;
 mod platform;
+#[cfg(target_os = "linux")]
+mod recovery;
 mod updates;

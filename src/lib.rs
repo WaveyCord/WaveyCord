@@ -3,7 +3,7 @@ pub mod api;
 mod crash;
 pub mod elf;
 pub mod engine;
-mod guard;
+pub mod guard;
 pub mod host;
 mod native;
 mod patches;

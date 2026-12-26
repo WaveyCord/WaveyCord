@@ -188,13 +188,18 @@ pub fn watch() -> io::Result<()> {
         .truncate(false)
         .open(cache.join("watch.lock"))?;
     // The descriptor holds this lock until the watcher exits.
-    if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+    // One that is there already may be of an older build, so this one takes over.
+    let started = Instant::now();
+    while unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
         let error = io::Error::last_os_error();
-        return if error.kind() == io::ErrorKind::WouldBlock {
-            Ok(())
-        } else {
-            Err(error)
-        };
+        if error.kind() != io::ErrorKind::WouldBlock {
+            return Err(error);
+        }
+        if started.elapsed() > Duration::from_secs(60) {
+            return Ok(());
+        }
+        fs::write(cache.join("watch.stop"), "")?;
+        std::thread::sleep(Duration::from_millis(500));
     }
     match fs::remove_file(cache.join("watch.stop")) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
@@ -207,10 +212,18 @@ pub fn watch() -> io::Result<()> {
     } else {
         ".config/discordcanary"
     });
-    let library = env::current_exe()?.with_file_name(LIBRARY);
+    let library = crate::platform::own()?.with_file_name(LIBRARY);
+    #[cfg(target_os = "linux")]
+    let mut recovery = crate::recovery::wanted()
+        .then(|| crate::recovery::Recovery::new(&cache))
+        .transpose()?;
     loop {
         if cache.join("watch.stop").exists() {
             return Ok(());
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(Err(error)) = recovery.as_mut().map(crate::recovery::Recovery::look) {
+            eprintln!("{error}");
         }
         let mut binaries = match downloaded(&root) {
             Ok(binaries) => binaries,
@@ -268,7 +281,7 @@ pub fn watch() -> io::Result<()> {
             fs::write(&pending, format!("{signature}\n{status}"))?;
             fs::rename(pending, marker)?;
         }
-        std::thread::sleep(Duration::from_secs(3));
+        std::thread::sleep(Duration::from_secs(1));
     }
 }
 

@@ -207,6 +207,11 @@ branch `discord-versions`. A new version that breaks something also gets a comme
 latest commit, with the plugins it breaks. Once a day, older versions are tested again.
 It cannot tell what only shows once Discord runs.
 
+If Discord crashes with WaveyCord in it, the watcher starts it again within seconds. What
+WaveyCord did right before the crash then stays off, until either of them has a new
+version. After three crashes within ten minutes, Discord stays closed. Starting WaveyCord
+with `WAVEYCORD_NO_RESTART=1` turns this off. A new launch replaces an older watcher.
+
 The watcher is not installed as a login service. It starts with Waveycord and
 can be stopped independently. No mod binaries are downloaded automatically.
 

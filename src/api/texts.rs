@@ -5,7 +5,7 @@
 use super::{messages, views};
 use crate::{
     engine::{
-        find::texts::{self, TEXT, Texts},
+        find::texts::{self, Placed, TEXT, Texts},
         patch::{Patch, call, function, keep},
     },
     guard,
@@ -71,6 +71,8 @@ const MOST: usize = 2000;
 const MOST_OF_ONE: usize = 21;
 
 static DRAW: OnceLock<DrawFn> = OnceLock::new();
+/// Whether there being nothing before a text is told by a [`Placed`].
+static PLACED: OnceLock<bool> = OnceLock::new();
 static CHILD: OnceLock<ChildFn> = OnceLock::new();
 static LABEL: OnceLock<LabelFn> = OnceLock::new();
 static OPACITY: OnceLock<OpacityFn> = OnceLock::new();
@@ -171,6 +173,10 @@ pub(super) static PATCH: Patch<Texts> = Patch {
         call(|found| found.child, &CHILD, child_detour),
         function(|found| found.buttons, &BUTTONS, buttons_detour),
     ],
+    ready: |found| {
+        let _ = PLACED.set(found.placed);
+        Ok(())
+    },
     ..Patch::BASE
 };
 
@@ -249,7 +255,11 @@ unsafe fn drawn_before(
             unsafe {
                 let label = LABEL.wait()(&about(), &about(), settings);
                 let apart = id ^ (number << APART);
-                let nothing = std::ptr::null_mut();
+                let nothing = if *PLACED.wait() {
+                    std::ptr::from_ref(Placed::NOTHING).cast_mut().cast()
+                } else {
+                    std::ptr::null_mut()
+                };
                 let node = DRAW.wait()(text, apart, settings, font, label, nothing, size, last);
                 Some(OPACITY.wait()(node, opacity))
             }
