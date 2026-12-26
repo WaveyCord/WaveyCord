@@ -7,6 +7,8 @@ mod core_utils;
 mod gif_provider_switcher;
 pub mod hide_media;
 mod message_logger;
+mod no_masked_url_paste;
+mod no_typing_animation;
 mod outgoing;
 mod planned;
 mod platform_indicators;
@@ -65,6 +67,8 @@ pub static PLUGINS: LazyLock<Vec<Plugin>> = LazyLock::new(|| {
         gif_provider_switcher::PLUGIN,
         hide_media::PLUGIN,
         message_logger::PLUGIN,
+        no_masked_url_paste::PLUGIN,
+        no_typing_animation::PLUGIN,
         platform_indicators::PLUGIN,
         read_all_notifications_button::PLUGIN,
         translate::PLUGIN,
@@ -128,6 +132,8 @@ mod tests {
                 "GifProviderSwitcher",
                 "HideMedia",
                 "MessageLogger",
+                "NoMaskedUrlPaste",
+                "NoTypingAnimation",
                 "PlatformIndicators",
                 "ReadAllNotificationsButton",
                 "Translate",

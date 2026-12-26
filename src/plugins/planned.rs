@@ -329,11 +329,6 @@ pub const PLANNED: &[(&str, &str, Option<usize>)] = &[
     ),
     ("NoF1", "Disables F1 help bind.", Some(36)),
     (
-        "NoMaskedUrlPaste",
-        "Pasting a link while having text selected will not paste as masked URL",
-        Some(24),
-    ),
-    (
         "NoMiddleClickPaste",
         "Disable Linux middle-click paste - Linux only",
         Some(29),
@@ -378,11 +373,6 @@ pub const PLANNED: &[(&str, &str, Option<usize>)] = &[
         "NoTrack",
         "Disable Discord's tracking (analytics/'science'), metrics and Sentry crash reporting",
         Some(144),
-    ),
-    (
-        "NoTypingAnimation",
-        "Disables the CPU-intensive typing dots animation",
-        Some(24),
     ),
     (
         "NoUnblockToJump",

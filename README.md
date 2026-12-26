@@ -114,6 +114,12 @@ memory: it is gone when Discord closes, and holds the last 2000 messages. Missin
 Vencord's: the edit history window that a click on "(edited)" opens, Collapse Deleted,
 and images of deleted messages turning gray.
 
+**NoMaskedUrlPaste** has a link that you paste over selected text replace it, instead of
+making the text a masked link.
+
+**NoTypingAnimation** keeps the dots that show that someone types still, wherever they
+are, so that Discord does not draw all the time for them.
+
 ## Plugin APIs
 
 Plugins change Discord through `src/api`, on x86-64 Linux. A plugin calls
@@ -130,6 +136,8 @@ Plugins change Discord through `src/api`, on x86-64 Linux. A plugin calls
 | `api::texts` | Shows earlier texts above a message's own, as Discord draws them, and hides its hover buttons |
 | `api::theme` | Gives a part of what is drawn other theme colors, by the names they have on the web |
 | `api::links` | Leaves out warnings about links |
+| `api::paste` | Has a link pasted over selected text replace it |
+| `api::typing` | Keeps the dots of someone typing still |
 | `api::parts` | Hides the emojis of a message |
 | `api::modal` | Asks for text in Discord's own modal |
 | `api::http` | Sends REST requests with Discord's own request function, reads the `X-Super-Properties` that client made, and passes, changes, holds back or blocks its requests |

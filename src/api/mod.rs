@@ -8,6 +8,8 @@
 //! - [`decorations`] adds icons after the name in a message.
 //! - [`deleted`] keeps messages that were deleted.
 //! - [`links`] leaves out warnings about links.
+//! - [`paste`] tells what a link pasted over text becomes.
+//! - [`typing`] keeps the dots of someone typing still.
 //! - [`parts`] hides a message's emojis.
 //! - [`rail`] adds buttons to the server list.
 //! - [`read`] marks servers as read.
@@ -35,10 +37,12 @@ pub mod messages;
 pub mod mobile;
 pub mod modal;
 pub mod parts;
+pub mod paste;
 pub mod rail;
 pub mod read;
 pub mod texts;
 pub mod theme;
+pub mod typing;
 pub mod user;
 pub mod views;
 pub mod voice;
@@ -104,6 +108,8 @@ pub static PATCHES: &[&dyn AnyPatch] = &[
     &modal::PATCH,
     &http::PATCH,
     &links::PATCH,
+    &paste::PATCH,
+    &typing::PATCH,
     &theme::PATCH,
     &texts::PATCH,
     &deleted::PATCH,
