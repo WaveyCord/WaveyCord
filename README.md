@@ -1,15 +1,35 @@
 # WaveyCord
 
+Vencord's plugins for Discord Phoenix, Discord's new native desktop client.
+
 > [!WARNING]
 > **You shouldn't use this right now, because it's so experimental.**
 
-Native Rust client mod for Discord Phoenix. Linux on x86-64 is locally tested.
-macOS support is paused: hooking now goes through WaveyCord's own engine, which
-does not support macOS yet, so there the mod reports so and leaves Discord alone.
-The installer and launcher below still build and run.
-This is not an Electron/Vencord injection.
+## What it is
 
-## Build and launch
+WaveyCord is a native client mod written in Rust. It is not an Electron or Vencord
+injection: the plugins are rewritten for the native client. No Discord executable is patched
+on disk.
+
+| Platform | Support |
+| --- | --- |
+| Linux, x86-64 | Supported and locally tested |
+| macOS | Paused. The installer and launcher remain, but the mod reports that it is unsupported and leaves Discord alone |
+
+Before you use it, know that:
+
+- Client mods may break Discord's terms, cause crashes or get your account restricted.
+- WaveyCord grants no staff membership, server permissions or paid access.
+- Plugin requests to Discord leave as your signed-in account. Your token stays in memory,
+  is never logged and is never shown to plugins.
+- Translate sends message text to the providers you choose.
+
+## Install and launch
+
+You need a recent stable Rust toolchain. On Linux you also need Discord Canary, started
+through its official updater launcher at `~/.local/bin/discord-canary`.
+
+Clone this repository, then run these in its folder:
 
 ```sh
 cargo build --release --locked
@@ -17,224 +37,179 @@ target/release/waveycord-mod install
 target/release/waveycord-mod launch
 ```
 
-Quit an already-running vanilla Discord first. A second launch normally hands
-off to that instance rather than loading the mod.
+**Quit any running Discord first.** Otherwise the new launch usually hands over to it, and
+the mod does not load.
 
-- **Linux:** starts the official `~/.local/bin/discord-canary` updater launcher
-  with the native adapter. Install adds a separate application-menu shortcut.
-- **macOS:** install creates `~/Applications/Waveycord.app`. Launch discovers
-  native Phoenix in standard locations, including versioned Canary installs.
-  A nonstandard bundle can be selected from the terminal:
+`install` adds a **Waveycord (Discord Phoenix)** entry to your application menu and a link
+at `~/.local/bin/waveycord-mod`. Both point into the build folder, so keep it.
 
-  ```sh
-  WAVEYCORD_DISCORD_APP="/path/to/Discord Development.app" \
-    target/release/waveycord-mod launch
-  ```
+## Plugins
 
-  Build on the Mac using the same architecture as Phoenix. Launch makes and
-  ad-hoc signs a disposable copy for loading the dylib; the installed app is
-  untouched. Xcode Command Line Tools are required. Keychain access, Krisp,
-  restricted entitlements, and updater relaunches may behave differently with
-  an ad-hoc signature. No signature-requirement checks are bypassed. macOS
-  runtime behavior has not been verified on hardware.
+Open the **Waveycord** page in Discord's settings. There you can search, filter and sort the
+plugins, and turn them on. A gear on a card opens that plugin's settings in Discord's own
+modal, over the list.
 
-## Plugins and developer settings
+CoreUtils is required. HideMedia is on by default. All others start off. Dimmed switches are
+plugins that are not written yet.
 
-The native **Waveycord** page follows Vencord's: how plugins work, a search, a card
-for each plugin, then the required ones. Everything on it is Discord's own. Discord
-has no ready-made card, so ours are its plain box with its own background, border
-and theme colors. Vencord's type and tag filters are not there yet. Components that
-cannot be located on a build are left out.
+[STATUS.md](STATUS.md) says which plugins are known to work.
 
-The list has every Vencord plugin that makes sense in the native client. Those
-described here are written, and [STATUS.md](STATUS.md) has which of them are known to
-work; the others are definitions in `src/plugins/planned.rs` with a dimmed switch. All
-but CoreUtils and HideMedia are off until you turn them on.
+| Plugin | What it does | Good to know |
+| --- | --- | --- |
+| AlwaysTrust | Opens links and downloads without Discord's warnings | Known dangerous sites and links to other apps still ask |
+| AnonymiseFileNames | Renames files you upload | Random characters, a name you choose or the time |
+| ClearURLs | Removes tracking from links you send or edit | Downloads the ClearURLs rules from GitHub while on |
+| CoreUtils | Opens hidden settings pages | See [below](#coreutils) |
+| ForceOwnerCrown | Shows the server owner's crown in every server | |
+| HideMedia | Hides the media in messages | See [below](#hidemedia) |
+| MessageLogger | Keeps deleted messages and shows edits | See [below](#messagelogger) |
+| MutedServersActivityBadge | Keeps voice, stream and video badges on muted servers | |
+| NoMaskedUrlPaste | A link pasted over selected text replaces it | No masked link is made |
+| NoTypingAnimation | Stops the typing dots from moving | Saves constant redrawing |
+| PlatformIndicators | Shows which platform someone is online from | See [below](#platformindicators) |
+| ReadAllNotificationsButton | Adds **Read All** to the server list | Marks every server as read, also on your other devices |
+| Translate | Translates messages | See [below](#translate) |
 
-**CoreUtils** (Experiments in Vencord) is the required working plugin. It exposes all locally gated
-settings pages, including Experiments, Build Overrides, and Developer Options. Vencord's
-warning is at the top of Experiments.
-Waveycord shares the Phoenix Dev page slot, retaining its original native
-controls below the plugin catalog.
+### CoreUtils
 
-This changes local settings visibility only. It does **not** grant staff
-membership, server permissions, paid access, or server-side features, and does
-not change account flags or experiment assignments.
+Vencord calls this Experiments. It shows Discord's locally hidden settings pages, such as
+Experiments and Developer Options. Experiments starts with a warning. Discord's original
+developer controls stay below the plugin list.
 
-**HideMedia** follows Vencord's plugin: hover a message and press **Hide Media**
-to hide its attachments, embeds, stickers and components, and **Show Media** to
-bring them back. Both are in the message's context menu too. Messages that
-contain one of your keywords, in their text, file names, embeds or stickers, are
-hidden on their own; that part is Waveycord's. The gear on its card
-opens the keywords in Discord's own modal. Keywords match whole words; `cat*` also
-matches longer ones. Choices are kept in `~/.config/waveycord-mod/hide-media`.
+This only changes which settings you see. It does not change account flags, experiment
+assignments or anything on the server. Vencord's toolbar setting for the developer menu is
+missing.
 
-**Translate** follows Vencord's plugin and
-[Equicord#1453](https://github.com/Equicord/Equicord/pull/1453). It is off until you
-turn it on. Hover a message and press **Translate**, or use its context menu: the
-translation shows below the message, with its progress before that and what went
-wrong if it fails. The gear on its card opens its settings: the provider (Google,
-DeepL, Kagi, AI models, or a mix of them that a model judges), the languages, and
-whether your own messages are translated before they are sent. The text of a message
-goes to the providers you choose. Keys are kept in
-`~/.config/waveycord-mod/translate/settings.json`, which only you can read. The button
-in the chat bar turns translating your own messages on, which fills it, and off.
+### HideMedia
 
-**PlatformIndicators** follows Vencord's plugin: icons after the name in a message,
-and before the badges in a profile, tell what someone is online from, in the color of their
-status there. So far it leaves out the member list and the account popout at the bottom left. Hovering
-an icon tells the platform's name. Discord's phone-shaped status, which it only
-has for people who are online, shows in the color of any status.
+Hover a message, or open its menu, and choose **Hide Media** or **Show Media**. This covers
+attachments, embeds, stickers, components and emojis.
 
-**ReadAllNotificationsButton** follows Vencord's plugin: **Read All** below the button for
-direct messages marks everything in all your servers as read, as Discord's own **Mark As
-Read** does for one. Discord keeps that, so it stays read on your other devices.
+In its settings you can list keywords. Messages that contain one are hidden automatically.
+This is a WaveyCord addition. Separate keywords with commas. They match whole words, and
+`cat*` also matches longer ones.
 
-**AlwaysTrust** opens links to websites and downloads without Discord's warnings, each
-of which its settings can bring back. Sites that Discord knows to be dangerous, and
-links that open other apps, always ask.
+### MessageLogger
 
-**AnonymiseFileNames** gives files you upload another name: random characters, one you
-choose, or the time. They keep their extension and whether they are a spoiler.
+Deleted messages that were on screen stay, in red text or under a red overlay. Edited
+messages show what they said before. Right-click a message or its channel to remove what was
+logged.
 
-**ClearURLs** removes tracking from the links in messages you send or edit, with the
-rules that the [ClearURLs](https://github.com/ClearURLs/Rules) project publishes. They
-are downloaded from GitHub while the plugin is on.
+The log is only in memory. It holds the last 2000 messages and is gone when Discord closes.
 
-**GifProviderSwitcher** searches GIFs on Tenor or Giphy instead of Klipy. Discord's
-server ignores that since it moved to Klipy, so for now this does nothing.
+Missing: the edit history window behind "(edited)", Collapse Deleted, and gray images on
+deleted messages.
 
-**MessageLogger** keeps messages that were on screen when they are deleted, in red text or
-under a red overlay, and shows what an edited message said before above what it says now.
-Right-click a message or its channel to remove what was logged. The log is only in
-memory: it is gone when Discord closes, and holds the last 2000 messages. Missing next to
-Vencord's: the edit history window that a click on "(edited)" opens, Collapse Deleted,
-and images of deleted messages turning gray.
+### PlatformIndicators
 
-**NoMaskedUrlPaste** has a link that you paste over selected text replace it, instead of
-making the text a masked link.
+Icons after names in messages, and in profiles, show the platform in the color of the status
+there. Hover an icon for its name. Discord's phone-shaped status can take any status color.
 
-**NoTypingAnimation** keeps the dots that show that someone types still, wherever they
-are, so that Discord does not draw all the time for them.
+Missing: the member list and the account popout at the bottom left.
 
-**MutedServersActivityBadge** keeps the badge that tells that someone is in a voice channel,
-streaming or on video on servers that you muted.
+### Translate
 
-**ForceOwnerCrown** shows the crown next to who owns a server in every server. Discord
-leaves it out where a role of administrators is listed by itself, as most large ones do.
+Hover a message, or open its menu, and choose **Translate**. The result appears below the
+message.
 
-## Plugin APIs
+Its settings choose the languages and the provider: Google, DeepL, Kagi, AI models, or a mix
+of them that a model judges. All but Google need a key or session of your own. These are kept
+in `~/.config/waveycord-mod/translate/settings.json`, which only you can read.
 
-Plugins change Discord through `src/api`, on x86-64 Linux. A plugin calls
-`api::install()` when it starts, then registers what it needs:
+It can also translate your own messages before they are sent. The chat bar button turns that
+on and off. The button's window, its green state and shift or right click are missing.
+
+## Updates and crashes
+
+Each launch starts a background watcher. When Discord downloads an update, the watcher
+checks that the mod fits the new build, without opening another client. It is not a login
+service.
+
+The mod finds its hooks again on every start. A part that does not fit is left out and
+logged. Future Discord versions are not guaranteed to work. If an update restarts Discord
+without the mod, launch WaveyCord again.
+
+On Linux, if Discord crashes with WaveyCord in it, the watcher restarts it, at most three
+times in ten minutes. A part of WaveyCord that acted right before the crash then stays off
+until WaveyCord or Discord changes. Set `WAVEYCORD_NO_RESTART=1` to turn restarting off.
+
+Watcher logs are in `${XDG_CACHE_HOME:-~/.cache}/waveycord-mod/updates/`.
+
+## Remove
+
+Quit the modded Discord and use Discord's own launcher again. To remove the shortcuts:
+
+```sh
+target/release/waveycord-mod uninstall
+```
+
+This also asks the watcher to stop. The source, build output, settings and cache stay until
+you delete them.
+
+## For developers
+
+[CONTRIBUTING.md](CONTRIBUTING.md) explains the layout, patches and how to add a plugin.
+
+### Plugin APIs
+
+Plugins change Discord only through `src/api`. A plugin calls `api::install()`, then
+registers what it needs.
 
 | API | What it does |
 | --- | --- |
-| `api::views` | Patches how a GPUI view draws, wherever it was made |
-| `api::menus` | Adds items to the message, channel and group DM context menus |
-| `api::messages` | Adds toolbar buttons to messages, and text below them that may change and take presses |
-| `api::badges` | Adds and removes badges in profiles, as `addProfileBadge` and `removeProfileBadge` do in Vencord: with a position, who has it, and several at once |
-| `api::composer` | Adds buttons to the chat bar, before its emoji button |
-| `api::deleted` | Keeps deleted messages in Discord's own store |
-| `api::texts` | Shows earlier texts above a message's own, as Discord draws them, and hides its hover buttons |
-| `api::theme` | Gives a part of what is drawn other theme colors, by the names they have on the web |
-| `api::links` | Leaves out warnings about links |
-| `api::paste` | Has a link pasted over selected text replace it |
-| `api::typing` | Keeps the dots of someone typing still |
+| `api::views` | Patches how a GPUI view draws |
+| `api::menus` | Adds items to context menus |
+| `api::messages` | Adds toolbar buttons and text below messages |
+| `api::decorations` | Adds icons after names in messages |
+| `api::badges` | Adds and removes profile badges |
+| `api::composer` | Adds chat bar buttons |
+| `api::rail` | Adds buttons to the server list |
+| `api::deleted` | Keeps deleted messages |
+| `api::texts` | Shows earlier texts above a message and hides its hover buttons |
+| `api::theme` | Gives parts of the drawing other theme colors |
+| `api::parts` | Hides a message's emojis |
+| `api::links` | Leaves out link warnings |
+| `api::paste` | Changes what pasting a link over text does |
+| `api::typing` | Keeps typing dots still |
 | `api::activity` | Keeps the voice badge of muted servers |
-| `api::crown` | Shows the crown of who owns a server in every server |
-| `api::parts` | Hides the emojis of a message |
+| `api::crown` | Shows the server owner's crown |
+| `api::mobile` | Chooses whose status is drawn as a phone |
+| `api::read` | Marks servers as read |
+| `api::user` | Tells who is signed in |
+| `api::experiments` | Puts a warning at the top of Experiments |
 | `api::modal` | Asks for text in Discord's own modal |
-| `api::http` | Sends REST requests with Discord's own request function, reads the `X-Super-Properties` that client made, and passes, changes, holds back or blocks its requests |
-| `api::flux` | Drops or changes gateway events before notifications and other listeners hear of them, and dispatches events to the client |
+| `api::http` | Sends REST requests through Discord's client, and changes, holds or blocks its requests |
+| `api::flux` | Drops, changes or dispatches gateway events |
 
-`HTTPUtils` and Flux belong to the old JavaScript client, so `http` and `flux` use
-what replaced them here: Phoenix's API transport and its gateway. Requests leave
-as the signed-in account; its token stays in memory, is never logged, and is
-never shown to plugins. Stores read an event before `flux::intercept` can drop it.
+Stores have already read an event when `flux::intercept` sees it, so dropping it does not
+undo that. User, server and folder menus are not supported yet.
 
-All function discovery, hooking, and HTTP request handling are Waveycord's own
-(`src/engine`). `http::send` calls the function Discord's own API client makes its
-requests with, so Discord adds the headers, waits out rate limits and asks for a
-captcha when one is due. Any status counts as an answer; an error means there was
-none. It fails until Discord is connected.
-
-`src/plugins/hide_media` uses `views`, `menus`, `messages`, `parts` and `modal`. User, server and folder menus are not
-supported yet. A new kind of view needs its method table located in
-`src/api/views.rs`.
-
-## Libraries already in Discord
+### Checking a Discord build
 
 ```sh
-waveycord-mod libs /path/to/discord-phoenix
+target/release/waveycord-mod check /path/to/discord-phoenix 2.0.102227
 ```
 
-The public Rust API `waveycord_mod::host::libraries(&bytes)` reports package
-names and versions from retained Cargo/Bazel source paths, with byte offsets
-for their evidence. Vendored libraries without a version are marked unknown.
-It works on raw ELF or Mach-O bytes without downloading or installing crates.
-The result is not a complete SBOM and does not guess stripped/private versions.
-
-`waveycord_mod::host::symbol(c"export_name")` can resolve an actual dynamic
-export belonging to the running executable. This does not make it safe to call:
-the exact ABI, object layouts, ownership and render-thread requirements still
-need to be verified. Discord's statically linked, hidden or inlined Rust crates
-cannot be substituted for Cargo dependencies, and their build metadata cannot
-be reconstructed from version strings.
-
-No additional component framework, npm package, or recreated widget set is
-provided. The existing settings adapter calls Discord's own located builders.
-
-## Background update preparation
-
-Every Waveycord launch starts a single background watcher. It checks the
-versioned Canary install directory every three seconds and validates newly
-downloaded executables with the adapter **before Phoenix's main function runs**.
-Preparation exits without opening another client or accessing its accounts.
+This lists what would break, without starting Discord. The version is optional.
+[WaveyCord/discord-versions](https://github.com/WaveyCord/discord-versions) runs it on new
+Discord versions and opens issues when something breaks.
 
 ```sh
-waveycord-mod prepare /path/to/discord-phoenix
-waveycord-mod watch
-waveycord-mod watch stop
+target/release/waveycord-mod prepare /path/to/discord-phoenix  # run the mod's startup checks
+target/release/waveycord-mod watch                             # run the watcher
+target/release/waveycord-mod watch stop
 ```
 
-The watcher records build/library size and modification time so unchanged,
-successfully prepared builds are not repeatedly inspected. Failed preparations
-retry after a minute. This is an advisory compatibility record, not a security
-signature or a saved address cache.
-
-On the next launch, hooks and native layouts are rediscovered and validated in
-the new process. No ASLR addresses are reused and **no Discord executable is
-patched on disk**. Unsupported builds are left unactivated with a diagnostic.
-Future compatibility is not guaranteed; open the Waveycord launcher again if an
-updater relaunch drops the injection environment.
-
-Watcher state and logs:
-
-- Linux: `${XDG_CACHE_HOME:-~/.cache}/waveycord-mod/updates/`
-- macOS: `~/Library/Caches/Waveycord/updates/`
-
-To see what a version of Discord would break, without starting it:
+### Libraries inside Discord
 
 ```sh
-waveycord-mod check /path/to/discord-phoenix 2.0.102227
+target/release/waveycord-mod libs /path/to/discord-phoenix
 ```
 
-Every three hours, [WaveyCord/discord-versions](https://github.com/WaveyCord/discord-versions)
-looks for new desktop versions of Discord, runs that on those WaveyCord supports (Linux),
-and keeps what it finds. When something breaks, it opens an issue there with the plugins
-that go without. Once a day, older versions are tested again. It cannot tell what only
-shows once Discord runs.
+This reports Rust library names and versions found in the executable's source paths. It is
+not a complete list, and these libraries cannot be used as Cargo dependencies.
 
-If Discord crashes with WaveyCord in it, the watcher starts it again within seconds. What
-WaveyCord did right before the crash then stays off, until either of them has a new
-version. After three crashes within ten minutes, Discord stays closed. Starting WaveyCord
-with `WAVEYCORD_NO_RESTART=1` turns this off. A new launch replaces an older watcher.
-
-The watcher is not installed as a login service. It starts with Waveycord and
-can be stopped independently. No mod binaries are downloaded automatically.
-
-## Development
+### Development
 
 ```sh
 cargo test --release
@@ -242,21 +217,10 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for plugin and patch layout.
-`plugins` lists the catalog. `inspect <binary>` is an ELF-only descriptor
-diagnostic, not a visible-UI test.
+`plugins` lists the catalog. `inspect <binary>` is a diagnostic for ELF binaries. Passing
+tests does not show that a plugin works: try it in Discord and update STATUS.md.
 
-## Remove
+## Licence and disclaimer
 
-Quit the modded client and use Discord's original launcher.
-
-```sh
-target/release/waveycord-mod uninstall
-```
-
-This requests watcher shutdown and removes only Waveycord's unchanged shortcuts.
-Source, build output, and diagnostic cache remain yours to keep or remove.
-
-GPL-3.0-only. See [THIRD_PARTY.md](THIRD_PARTY.md) for third-party attribution
-and license notices. Client mods may violate Discord's terms, cause crashes, or
-lead to account restrictions. No warranty is provided.
+GPL-3.0-only. See [THIRD_PARTY.md](THIRD_PARTY.md) for third-party attribution and licence
+notices. Client mods may break Discord's terms. No warranty is provided.

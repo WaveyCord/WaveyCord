@@ -8,7 +8,7 @@
 - `src/host.rs`: embedded library/version evidence and actual executable exports.
 - `src/plugins/`: Vencord-inspired, typed plugin definitions.
 - `src/patches/`: native discovery, ABI validation, hooks, and original fallbacks.
-- `src/ui.rs`: native GPUI bindings and plugin catalog rendering.
+- `src/ui/`: native GPUI bindings, the plugin catalog, and what plugins' settings are made of.
 - `scripts/macos-launch.sh`: disposable macOS bundle preparation and signing.
 
 ## Change Discord
@@ -51,8 +51,8 @@ Use `start: None` and `Status::Planned` for an unavailable plugin. Do not give
 placeholders switches that imply they work. Native patches belong in a separate
 module under `src/patches/`, not in the definition or renderer.
 
-The current CoreUtils plugin is required. Optional plugin enable/disable
-preferences and Vencord JavaScript compatibility are not implemented.
+The current CoreUtils plugin is required. Others have a switch, and
+what they keep goes through `src/storage.rs`. Vencord's JavaScript plugins do not run here.
 
 ## Native patch rules
 
