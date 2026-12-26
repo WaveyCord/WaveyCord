@@ -14,10 +14,14 @@ use crate::{
         messages::{Accessory, Place},
         rail, theme,
     },
-    engine::find::ui as layout,
-    style::ALIGN_CENTER,
+    engine::find::ui::{self as layout, Ui as Symbols},
+    style::{ALIGN_CENTER, Style},
 };
-use std::{ffi::c_void, rc::Rc};
+use std::{
+    ffi::c_void,
+    rc::Rc,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 /// Puts `buttons` below the element in `slot`.
 ///
@@ -80,16 +84,21 @@ unsafe fn signs_by(slot: *mut AnyElement, signs: &[Sign], key: u64, before: bool
         pen.align_items(ALIGN_CENTER);
         pen.no_shrink();
     });
+    let mut shown = Vec::new();
     for sign in signs {
         // SAFETY: something of Discord's was just drawn, so its colors are there.
-        let made = unsafe {
-            theme::color(sign.color).and_then(|color| icon(symbols, sign.icon, sign.size, color))
-        };
-        if let Some(mut made) = made {
-            let mut holder = element(symbols);
-            unsafe { push_any(symbols, &mut holder, &raw mut made) };
-            group = push(symbols, group, labelled(holder, sign, key));
+        let color = unsafe { theme::color(sign.color) };
+        let made = color.and_then(|color| icon(symbols, sign.icon, sign.size, color));
+        match made {
+            Some(mut made) => {
+                unsafe { push_any(symbols, &mut group, &raw mut made) };
+                shown.push(*sign);
+            }
+            None => missing(sign, color),
         }
+    }
+    if !shown.is_empty() {
+        group = push(symbols, group, labels(symbols, style, &shown, key));
     }
     let mut row = styled(style, element(symbols), |pen| {
         pen.gap(0.25);
@@ -111,20 +120,44 @@ unsafe fn signs_by(slot: *mut AnyElement, signs: &[Sign], key: u64, before: bool
     }
 }
 
+/// Tells the terminal once why a sign is not drawn.
+fn missing(sign: &Sign, color: Option<u32>) {
+    static TOLD: AtomicBool = AtomicBool::new(false);
+    if !TOLD.swap(true, Ordering::Relaxed) {
+        let (what, name) = match color {
+            Some(_) => ("icon", sign.icon),
+            None => ("color", sign.color),
+        };
+        eprintln!("[waveycord] An icon is not drawn: there is no {what} {name}.");
+    }
+}
+
 /// Gives the first things in the row in `slot` the labels of `signs`, which they are.
-/// Those are drawn in a way that has no labels, so there is a place with one over each.
 ///
 /// # Safety
 /// `slot` holds a live element that was just made.
 pub unsafe fn label_first(slot: *mut AnyElement, signs: &[Sign], key: u64) {
-    /// A rem in pixels, before the zoom.
-    const REM: f32 = 16.0;
     let Some((symbols, style)) = SYMBOLS
         .get()
         .and_then(|symbols| Some((symbols, symbols.style.as_ref()?)))
     else {
         return;
     };
+    let over = labels(symbols, style, signs, key);
+    let mut root = element(symbols);
+    unsafe {
+        let mut theirs = std::mem::ManuallyDrop::new(slot.read());
+        push_any(symbols, &mut root, &raw mut *theirs);
+        root = push(symbols, root, over);
+        std::mem::transmute::<usize, AnyFn>(symbols.div_into_any)(slot.cast(), &mut root);
+    }
+}
+
+/// Places with the labels of `signs`, over the first things in what this goes in. What is
+/// drawn stays out of them, so it shows whatever becomes of its label.
+fn labels(symbols: &Symbols, style: &Style, signs: &[Sign], key: u64) -> Div {
+    /// A rem in pixels, before the zoom.
+    const REM: f32 = 16.0;
     let mut over = styled(style, element(symbols), |pen| {
         pen.over_left();
         pen.gap(GAP);
@@ -138,13 +171,7 @@ pub unsafe fn label_first(slot: *mut AnyElement, signs: &[Sign], key: u64) {
         });
         over = push(symbols, over, labelled(place, sign, key));
     }
-    let mut root = element(symbols);
-    unsafe {
-        let mut theirs = std::mem::ManuallyDrop::new(slot.read());
-        push_any(symbols, &mut root, &raw mut *theirs);
-        root = push(symbols, root, over);
-        std::mem::transmute::<usize, AnyFn>(symbols.div_into_any)(slot.cast(), &mut root);
-    }
+    over
 }
 
 /// `div` with Discord's tooltip, which has what `sign` says.

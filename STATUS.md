@@ -15,7 +15,7 @@ enough. Update this table whenever a plugin is tried or changed.
 | AnonymiseFileNames | ✅ Works | Tried December 25, 2026, its settings too |
 | ClearURLs | ✅ Works | Tried December 25, 2026 |
 | CoreUtils | ✅ Works | Tried December 25, 2026. Not tried: the warning at the top of Experiments. Missing: the setting that puts Discord's developer menu in the toolbar |
-| GifProviderSwitcher | ❌ Broken | Discord's server ignores the provider and always gives Klipy's GIFs, seen December 25, 2026 |
+| GifProviderSwitcher | ❌ Broken | Discord's server ignores the provider and always gives Klipy's GIFs, seen December 26, 2026 |
 | HideMedia | ✅ Works | Tried December 25, 2026 |
 | MessageLogger | ✅ Works | Tried December 25, 2026, but for what is missing below |
 | PlatformIndicators | 🟡 Partly | Works: after names in messages and before the badges in profiles, tried December 25, 2026. The badges are inside Discord's box. Not tried: the names of platforms when hovering, the phone-shaped status in any color, and your own while invisible. Missing: the member list, and the account popout at the bottom left |
