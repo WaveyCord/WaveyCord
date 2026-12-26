@@ -45,8 +45,8 @@ crashes like that again, `~/.config/waveycord-mod/last-crash.txt` has where.
 | No hover buttons on deleted messages | ✅ Works | Tried December 25, 2026 |
 | Remove Message History, deleted | ✅ Works | Tried December 25, 2026 |
 | Remove Message History, edited | ✅ Works | Tried December 25, 2026 |
-| Toggle Deleted Highlight | ⬜ Not tried | |
-| Clear Message Log | 🔧 Fixed, try again | Removes messages in the same way |
+| Toggle Deleted Highlight | ✅ Works | Tried December 26, 2026 |
+| Clear Message Log | ✅ Works | Tried December 26, 2026 |
 | Edit history window | Missing | |
 | Collapse Deleted | Missing | |
 | Gray images on deleted messages | Missing | |
