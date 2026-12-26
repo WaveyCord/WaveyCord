@@ -2,8 +2,12 @@
 use super::messages::{self, Message};
 use crate::{
     engine::{
-        find::header::{Header, JUMPS},
+        find::{
+            header::{self, Header, JUMPS},
+            message::COUNTED,
+        },
         hook,
+        patch::{Patch, function},
     },
     guard,
     ui::{self, AnyElement},
@@ -38,7 +42,9 @@ type DrawFn = unsafe extern "C" fn(*mut AnyElement, *const u8, usize, usize) -> 
 static DECORATIONS: RwLock<Vec<Decorate>> = RwLock::new(Vec::new());
 /// Whether any was drawn, which the terminal tells once.
 static DRAWN: AtomicBool = AtomicBool::new(false);
-static DRAW: OnceLock<(DrawFn, usize)> = OnceLock::new();
+static DRAW: OnceLock<DrawFn> = OnceLock::new();
+/// Where a line keeps its message.
+static MESSAGE: OnceLock<usize> = OnceLock::new();
 /// Where Discord skips the part that has the icons, and whether it still does.
 static SKIPS: Mutex<Option<(usize, bool)>> = Mutex::new(None);
 
@@ -70,17 +76,23 @@ pub fn everywhere(on: bool) {
     }
 }
 
-pub(super) fn install(found: Header) -> Result<(), String> {
-    // SAFETY: Discord's threads have not started, and the detour takes what the
-    // located function does and forwards it.
-    unsafe {
-        let original = hook::entry(found.draw, draw_detour as *const () as usize)?;
-        let draw = std::mem::transmute::<usize, DrawFn>(original);
-        let _ = DRAW.set((draw, found.message));
+pub(super) static PATCH: Patch<Header> = Patch {
+    name: "Icons after names",
+    plugins: &["PlatformIndicators"],
+    find: |discord| {
+        let messages = discord.messages()?;
+        let shared = messages.id + COUNTED;
+        let any = discord.ui()?.div_into_any;
+        header::find(discord.index, messages.row, shared, any)
+    },
+    replacement: &[function(|found| found.draw, &DRAW, draw_detour)],
+    ready: |found| {
+        let _ = MESSAGE.set(found.message);
         *SKIPS.lock().unwrap_or_else(PoisonError::into_inner) = Some((found.any, true));
-    }
-    Ok(())
-}
+        Ok(())
+    },
+    ..Patch::BASE
+};
 
 unsafe extern "C" fn draw_detour(
     out: *mut AnyElement,
@@ -88,11 +100,10 @@ unsafe extern "C" fn draw_detour(
     window: usize,
     app: usize,
 ) -> *mut AnyElement {
-    let (draw, message) = DRAW.wait();
     // Read first, as drawing may use the line up.
-    let shared = unsafe { line.add(*message).cast::<*const c_void>().read() };
+    let shared = unsafe { line.add(*MESSAGE.wait()).cast::<*const c_void>().read() };
     let id = unsafe { messages::shared_id(shared) };
-    let given = unsafe { draw(out, line, window, app) };
+    let given = unsafe { DRAW.wait()(out, line, window, app) };
     if guard::allowed(guard::Part::Names) {
         let _ = std::panic::catch_unwind(|| {
             let Some(message) = id.and_then(messages::get) else {

@@ -7,7 +7,10 @@ use super::{
     messages::{self, ViewId},
 };
 use crate::{
-    engine::hook,
+    engine::{
+        find::content,
+        patch::{Patch, function},
+    },
     guard,
     ui::{self, AnyElement},
 };
@@ -59,15 +62,13 @@ pub fn add_button(button: Button) {
         .push(button);
 }
 
-pub(super) fn install(found: usize) -> Result<(), String> {
-    // SAFETY: Discord's threads have not started, and the detour takes what the
-    // located function does and forwards it.
-    unsafe {
-        let original = hook::entry(found, draw_detour as *const () as usize)?;
-        let _ = DRAW.set(std::mem::transmute::<usize, DrawFn>(original));
-    }
-    Ok(())
-}
+pub(super) static PATCH: Patch<usize> = Patch {
+    name: "Chat bar buttons",
+    plugins: &["Translate"],
+    find: |discord| content::emoji_button(discord.index),
+    replacement: &[function(|found| *found, &DRAW, draw_detour)],
+    ..Patch::BASE
+};
 
 unsafe extern "C" fn draw_detour(
     out: *mut AnyElement,

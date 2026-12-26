@@ -17,6 +17,13 @@ supported() {
   [[ " ${SUPPORTED[*]} " == *" $1 "* ]]
 }
 
+# Prints the versions that are to keep working: the first one, and the last few.
+kept() {
+  local versions
+  versions=$(basename -s .json -a "$1"/[0-9]*.json | sort -V)
+  { head -n 1 <<<"$versions"; tail -n 3 <<<"$versions"; } | sort -Vu
+}
+
 # Writes the newest version of a platform to its `latest.json`.
 fetch() {
   local record=$1 platform=$2
@@ -57,6 +64,16 @@ summary() {
     fi
     echo "| $platform | $version | $works |"
   done
+  echo
+  echo "Older versions, tested again every day that WaveyCord changed:"
+  echo
+  for platform in "${SUPPORTED[@]}"; do
+    while read -r version; do
+      report=$platform/$version.md
+      [[ -f $record/$report ]] || continue
+      echo "- $platform $version: [$(sed -n '3p' "$record/$report")]($report)"
+    done < <(kept "$record/$platform")
+  done
 }
 
 look() {
@@ -71,13 +88,18 @@ look() {
     version=$(jq -r .version "$record/$platform/latest.json")
     echo "$platform: $version"
     supported "$platform" || continue
-    report=$record/$platform/$version.md
-    # A broken version is tested again once WaveyCord changed.
-    if [[ ! -f $report ]] ||
-      { grep -q '^Broken' "$report" && ! grep -qF "${GITHUB_SHA:-none}" "$report"; }; then
-      tests+=("$(jq -nc --arg platform "$platform" --arg version "$version" \
-        '{platform: $platform, version: $version}')")
-    fi
+    cp "$record/$platform/latest.json" "$record/$platform/$version.json"
+    while read -r version; do
+      report=$record/$platform/$version.md
+      # Once WaveyCord changed, a broken version is tested again, and with `RETEST` the
+      # others are too.
+      if [[ ! -f $report ]] ||
+        { { [[ ${RETEST:-} == true ]] || grep -q '^Broken' "$report"; } &&
+          ! grep -qF "${GITHUB_SHA:-none}" "$report"; }; then
+        tests+=("$(jq -nc --arg platform "$platform" --arg version "$version" \
+          '{platform: $platform, version: $version}')")
+      fi
+    done < <(kept "$record/$platform")
   done
   summary "$record" >"$record/README.md"
   if [[ -n ${GITHUB_OUTPUT:-} ]]; then
@@ -88,11 +110,7 @@ look() {
 
 test_version() {
   local record=$1 platform=$2 version=$3 mod=$4 latest work status=0 state
-  latest=$record/$platform/latest.json
-  if [[ $(jq -r .version "$latest") != "$version" ]]; then
-    echo "$version is not the newest one any more" >&2
-    return 1
-  fi
+  latest=$record/$platform/$version.json
   work=$(mktemp -d)
   # shellcheck disable=SC2064
   trap "rm -rf -- '${work:?}'" EXIT
@@ -100,7 +118,7 @@ test_version() {
   echo "$(jq -r .sha256 "$latest")  $work/distro" | sha256sum --check --quiet
   brotli -dc "$work/distro" | tar -x -C "$work" files/bin/discord-phoenix
 
-  "$mod" check "$work/files/bin/discord-phoenix" >"$work/table" 2>"$work/errors" || status=$?
+  "$mod" check "$work/files/bin/discord-phoenix" "$version" >"$work/table" 2>"$work/errors" || status=$?
   state="Works"
   if ((status)); then
     state="Broken"

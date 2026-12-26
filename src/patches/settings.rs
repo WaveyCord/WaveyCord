@@ -1,7 +1,12 @@
 //! Opens the staff-only settings pages locally, and draws ours in the place of
 //! one of them.
 use crate::{
-    engine::{find, hook, image::Image, index::Index},
+    engine::{
+        find::settings::{self, Settings},
+        image::Image,
+        index::Index,
+        patch::{self, AnyPatch, Discord, Patch, Version, function},
+    },
     guard, ui,
 };
 use std::{
@@ -25,43 +30,56 @@ static NAME: OnceLock<NameFn> = OnceLock::new();
 static DRAW: OnceLock<DrawFn> = OnceLock::new();
 static VISIBLE: OnceLock<VisibilityFn> = OnceLock::new();
 
+/// Discord's elements, which our page and all of the plugins are drawn with.
+static ELEMENTS: Patch<()> = Patch {
+    name: "Discord's elements",
+    plugins: &["every plugin"],
+    required: true,
+    find: |discord| {
+        let ui = discord.ui()?;
+        ui.style.as_ref().ok_or("text cannot be styled")?;
+        ui.listen.as_ref().ok_or("nothing can be clicked")?;
+        ui.inline.as_ref().ok_or("text cannot be laid out")?;
+        let controls = ui.controls.as_ref().ok_or("there are no controls")?;
+        controls.looks.as_ref().ok_or("buttons have no looks")?;
+        Ok(())
+    },
+    ..Patch::BASE
+};
+
+/// The detours leave everything alone until `ACTIVE` is set.
+static PAGES: Patch<Settings> = Patch {
+    name: "The settings page",
+    plugins: &["every plugin"],
+    required: true,
+    find: |discord| settings::find(discord.index),
+    replacement: &[
+        function(|found| found.name, &NAME, name_detour),
+        function(|found| found.draw, &DRAW, draw_detour),
+        function(|found| found.visible, &VISIBLE, visible_detour),
+    ],
+    ready: |found| {
+        PAGE.store(found.page, Ordering::Release);
+        OPEN.store(found.open, Ordering::Release);
+        Ok(())
+    },
+    ..Patch::BASE
+};
+
+pub static PATCHES: &[&dyn AnyPatch] = &[&ELEMENTS, &PAGES, &ui::LISTS];
+
 pub fn install() -> Result<(), String> {
     if cfg!(not(all(target_os = "linux", target_arch = "x86_64"))) {
         return Err(crate::engine::UNSUPPORTED.into());
     }
     let index = Index::new(Image::loaded()?)?;
-    let (found, elements, select) = std::thread::scope(|scope| {
-        let elements = scope.spawn(|| find::ui::find(&index));
-        let select = scope.spawn(|| find::select::find(&index));
-        let found = find::settings::find(&index);
-        (
-            found,
-            elements.join().expect("looking up elements panicked"),
-            select.join().expect("looking up the dropdown panicked"),
-        )
-    });
-    let found = found?;
-    ui::initialize(elements?)?;
-    match select {
-        Ok(select) => ui::set_select(select),
-        Err(error) => eprintln!("[waveycord] Dropdowns unavailable on this build: {error}"),
-    }
-    PAGE.store(found.page, Ordering::Release);
-    OPEN.store(found.open, Ordering::Release);
-    // SAFETY: Discord's threads have not started. Each detour has the ABI of the
-    // function it takes, and leaves it alone until `ACTIVE` is set.
-    unsafe {
-        let name = hook::entry(found.name, name_detour as *const () as usize)?;
-        let _ = NAME.set(std::mem::transmute::<usize, NameFn>(name));
-        let draw = hook::entry(found.draw, draw_detour as *const () as usize)?;
-        let _ = DRAW.set(std::mem::transmute::<usize, DrawFn>(draw));
-        let visible = hook::entry(found.visible, visible_detour as *const () as usize)?;
-        let _ = VISIBLE.set(std::mem::transmute::<usize, VisibilityFn>(visible));
-    }
+    let discord = Discord::new(&index, Version::running());
+    patch::install(PATCHES, &discord)?;
+    ui::initialize(discord.into_ui()?)?;
     ACTIVE.store(true, Ordering::Release);
     eprintln!(
         "[waveycord] Using native page {}; local staff settings are visible.",
-        found.page
+        PAGE.load(Ordering::Acquire)
     );
     Ok(())
 }

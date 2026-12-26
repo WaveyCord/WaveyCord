@@ -1,8 +1,8 @@
 //! Keeps messages that were deleted in Discord's own store, so they stay where they are.
 use super::flux::{self, Action};
 use crate::engine::{
-    find::deleted::{Deletes, READ},
-    hook,
+    find::deleted::{self, Deletes, READ},
+    patch::{Patch, function},
 };
 use std::{
     ffi::c_void,
@@ -80,31 +80,32 @@ fn kept(channel: u64, message: u64) -> bool {
     kept
 }
 
-pub(super) fn install(found: Deletes) -> Result<(), String> {
-    // SAFETY: Discord's threads have not started, and each detour has the signature of
-    // what it takes the place of.
-    unsafe {
-        let original = hook::entry(found.read, read_detour as *const () as usize)?;
-        let _ = READ_EVENT.set(std::mem::transmute::<usize, ReadFn>(original));
-        let original = hook::entry(found.begin, begin_detour as *const () as usize)?;
-        let _ = BEGIN.set(std::mem::transmute::<usize, BeginFn>(original));
-        let original = hook::entry(found.remove, remove_detour as *const () as usize)?;
-        let _ = REMOVE.set(std::mem::transmute::<usize, RemoveFn>(original));
-    }
-    // What listens hears nothing of a message that is still there.
-    flux::intercept(|event| {
-        let one = match event.name {
-            "MESSAGE_DELETE" => event.json(),
-            _ => None,
-        };
-        let id = |field: &str| one.as_ref()?[field].as_str()?.parse().ok();
-        match (id("channel_id"), id("id")) {
-            (Some(channel), Some(message)) if kept(channel, message) => Action::Drop,
-            _ => Action::Pass,
-        }
-    });
-    Ok(())
-}
+pub(super) static PATCH: Patch<Deletes> = Patch {
+    name: "Keeping deleted messages",
+    plugins: &["MessageLogger"],
+    find: |discord| deleted::find(discord.index),
+    replacement: &[
+        function(|found| found.read, &READ_EVENT, read_detour),
+        function(|found| found.begin, &BEGIN, begin_detour),
+        function(|found| found.remove, &REMOVE, remove_detour),
+    ],
+    ready: |_| {
+        // What listens hears nothing of a message that is still there.
+        flux::intercept(|event| {
+            let one = match event.name {
+                "MESSAGE_DELETE" => event.json(),
+                _ => None,
+            };
+            let id = |field: &str| one.as_ref()?[field].as_str()?.parse().ok();
+            match (id("channel_id"), id("id")) {
+                (Some(channel), Some(message)) if kept(channel, message) => Action::Drop,
+                _ => Action::Pass,
+            }
+        });
+        Ok(())
+    },
+    ..Patch::BASE
+};
 
 unsafe extern "C" fn read_detour(out: *mut Deleted, event: *const c_void) -> *mut Deleted {
     unsafe {

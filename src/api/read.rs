@@ -1,6 +1,9 @@
 //! Marks servers as read as Discord's own menus do, which its server keeps.
 use super::{App, http::memory::HEAP};
-use crate::engine::{find::read::Read, hook};
+use crate::engine::{
+    find::read::{self, Read},
+    patch::{Patch, function, keep},
+};
 use std::{cell::Cell, ffi::c_void, sync::OnceLock};
 
 /// Which account a client is for, in two words.
@@ -55,16 +58,16 @@ pub fn servers(servers: &[u64], app: &App) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn install(found: Read) -> Result<(), String> {
-    // SAFETY: Discord's threads have not started, and the detour takes what the
-    // located function does and forwards it.
-    unsafe {
-        let original = hook::entry(found.client, client_detour as *const () as usize)?;
-        let _ = CLIENT.set(std::mem::transmute::<usize, ClientFn>(original));
-        let _ = MARK.set(std::mem::transmute::<usize, MarkFn>(found.mark));
-    }
-    Ok(())
-}
+pub(super) static PATCH: Patch<Read> = Patch {
+    name: "Marking servers as read",
+    plugins: &["ReadAllNotificationsButton"],
+    find: |discord| read::find(discord.index),
+    replacement: &[
+        function(|found| found.client, &CLIENT, client_detour),
+        keep(|found| found.mark, &MARK),
+    ],
+    ..Patch::BASE
+};
 
 unsafe extern "C" fn client_detour(first: usize, second: usize, app: usize) -> usize {
     let _ = ACCOUNT.try_with(|account| account.set(Some([first, second])));

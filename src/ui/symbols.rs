@@ -4,7 +4,15 @@ use super::{
     buttons::Button,
     strings::SharedString,
 };
-use crate::engine::find::{scale::Scale, select::Select, tooltip::Tooltip, ui::Ui as Symbols};
+use crate::engine::{
+    find::{
+        scale::{self, Scale},
+        select::{self, Select},
+        tooltip::{self, Tooltip},
+        ui::Ui as Symbols,
+    },
+    patch::Patch,
+};
 use std::{ffi::c_void, sync::OnceLock};
 
 pub(super) type NewFn = unsafe extern "C" fn(*mut Div, *const c_void) -> *mut Div;
@@ -30,13 +38,38 @@ static SCALE: OnceLock<Scale> = OnceLock::new();
 
 pub(super) static TOOLTIP: OnceLock<Tooltip> = OnceLock::new();
 
-pub fn set_tooltip(found: Tooltip) {
-    let _ = TOOLTIP.set(found);
-}
+pub static TOOLTIPS: Patch<Tooltip> = Patch {
+    name: "Names of icons when hovering",
+    plugins: &["PlatformIndicators"],
+    find: |discord| tooltip::find(discord.index),
+    ready: |found| {
+        let _ = TOOLTIP.set(found);
+        Ok(())
+    },
+    ..Patch::BASE
+};
 
-pub fn set_scale(found: Scale) {
-    let _ = SCALE.set(found);
-}
+pub static ZOOM: Patch<Scale> = Patch {
+    name: "Icons as large as the zoom",
+    plugins: &["PlatformIndicators"],
+    find: |discord| scale::find(discord.index),
+    ready: |found| {
+        let _ = SCALE.set(found);
+        Ok(())
+    },
+    ..Patch::BASE
+};
+
+pub static LISTS: Patch<Select> = Patch {
+    name: "Drop-down lists",
+    plugins: &["every plugin"],
+    find: |discord| select::find(discord.index),
+    ready: |found| {
+        let _ = SELECT.set(found);
+        Ok(())
+    },
+    ..Patch::BASE
+};
 
 /// How large Discord draws things at the zoom chosen in its settings, where 1 is as they
 /// were designed.
@@ -54,10 +87,6 @@ pub(super) unsafe fn scale() -> f32 {
 }
 
 /// Before the page is drawn.
-pub fn set_select(found: Select) {
-    let _ = SELECT.set(found);
-}
-
 pub fn initialize(symbols: Symbols) -> Result<(), String> {
     SYMBOLS
         .set(symbols)

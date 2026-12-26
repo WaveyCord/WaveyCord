@@ -14,8 +14,8 @@
 use super::{decorations::Sign, http::memory::HEAP, icons, theme, views};
 use crate::{
     engine::{
-        find::badges::{Badges, Drawing},
-        hook,
+        find::badges::{self, Badges, Drawing},
+        patch::{Patch, function, keep},
     },
     guard,
     ui::{self, AnyElement},
@@ -73,17 +73,12 @@ type PutFn = unsafe extern "C" fn(usize, *mut Room) -> usize;
 #[repr(C, align(8))]
 struct Room([u8; Drawing::SIZE]);
 
-struct Found {
-    draw: DrawFn,
-    row: RowFn,
-    make: MakeFn,
-    put: PutFn,
-    person: usize,
-    badges: usize,
-}
-
 static BADGES: RwLock<Vec<&'static ProfileBadge>> = RwLock::new(Vec::new());
-static FOUND: OnceLock<Found> = OnceLock::new();
+static FOUND: OnceLock<Badges> = OnceLock::new();
+static DRAW: OnceLock<DrawFn> = OnceLock::new();
+static ROW: OnceLock<RowFn> = OnceLock::new();
+static MAKE: OnceLock<MakeFn> = OnceLock::new();
+static PUT: OnceLock<PutFn> = OnceLock::new();
 
 thread_local! {
     /// The badges for the row that is being drawn, until it has them.
@@ -124,23 +119,22 @@ fn ordered(badges: &[&ProfileBadge], user: &BadgeUser) -> Vec<Sign> {
     all
 }
 
-pub(super) fn install(found: Badges) -> Result<(), String> {
-    // SAFETY: Discord's threads have not started, and the detours take what the
-    // located functions do and forward it.
-    unsafe {
-        let row = hook::entry(found.row, row_detour as *const () as usize)?;
-        let draw = hook::entry(found.draw, draw_detour as *const () as usize)?;
-        let _ = FOUND.set(Found {
-            draw: std::mem::transmute::<usize, DrawFn>(draw),
-            row: std::mem::transmute::<usize, RowFn>(row),
-            make: std::mem::transmute::<usize, MakeFn>(found.drawing.make),
-            put: std::mem::transmute::<usize, PutFn>(found.drawing.put),
-            person: found.person,
-            badges: found.badges,
-        });
-    }
-    Ok(())
-}
+pub(super) static PATCH: Patch<Badges> = Patch {
+    name: "Badges in profiles",
+    plugins: &["PlatformIndicators"],
+    find: |discord| badges::find(discord.index, discord.nodes()?),
+    replacement: &[
+        keep(|found| found.drawing.make, &MAKE),
+        keep(|found| found.drawing.put, &PUT),
+        function(|found| found.row, &ROW, row_detour),
+        function(|found| found.draw, &DRAW, draw_detour),
+    ],
+    ready: |found| {
+        let _ = FOUND.set(found);
+        Ok(())
+    },
+    ..Patch::BASE
+};
 
 #[allow(clippy::too_many_arguments)]
 unsafe extern "C" fn draw_detour(
@@ -168,7 +162,7 @@ unsafe extern "C" fn draw_detour(
         guard::acting(guard::Part::Badges);
     }
     NEXT.set(signs);
-    let given = unsafe { (found.draw)(out, name, length, third, fourth, panel, row, app) };
+    let given = unsafe { DRAW.wait()(out, name, length, third, fourth, panel, row, app) };
     // Someone without any of Discord's has no row for them.
     let left = NEXT.take();
     let _ = std::panic::catch_unwind(|| {
@@ -201,13 +195,13 @@ unsafe extern "C" fn row_detour(
             // SAFETY: on the render thread, with the live `Vec` of nodes that the row is
             // about to take over.
             let badges = unsafe { looks.add(found.badges).cast::<Nodes>() };
-            unsafe { put_first(found, badges, &signs) }
+            unsafe { put_first(badges, &signs) }
         });
         if !placed.is_ok_and(|placed| placed) {
             NEXT.set(signs);
         }
     }
-    unsafe { (found.row)(name, length, looks, third, fourth) }
+    unsafe { ROW.wait()(name, length, looks, third, fourth) }
 }
 
 /// A `Vec` of nodes.
@@ -219,7 +213,7 @@ struct Nodes {
 }
 
 /// Puts `signs` before the badges that are there, or else leaves all as it was.
-unsafe fn put_first(found: &Found, badges: *mut Nodes, signs: &[Sign]) -> bool {
+unsafe fn put_first(badges: *mut Nodes, signs: &[Sign]) -> bool {
     let Some(heap) = HEAP.get() else {
         return false;
     };
@@ -241,10 +235,10 @@ unsafe fn put_first(found: &Found, badges: *mut Nodes, signs: &[Sign]) -> bool {
         let mut room = Room([0; Drawing::SIZE]);
         // SAFETY: Discord's own builders. The second takes the node and the drawing over.
         made.push(unsafe {
-            (found.make)(&raw mut room, path.as_ptr(), path.len(), size);
+            MAKE.wait()(&raw mut room, path.as_ptr(), path.len(), size);
             let at = room.0.as_mut_ptr().add(Drawing::COLOR);
             at.cast::<[u32; 2]>().write_unaligned([1, color]);
-            (found.put)(node.addr(), &raw mut room)
+            PUT.wait()(node.addr(), &raw mut room)
         });
     }
     // SAFETY: memory of Discord's own allocator takes the place of the other, whose nodes

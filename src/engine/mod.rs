@@ -3,11 +3,11 @@
 //!
 //! Only Linux on x86-64 is supported. Elsewhere [`image::Image::loaded`] and
 //! the functions of [`hook`] report so.
-pub mod check;
 pub mod find;
 pub mod hook;
 pub mod image;
 pub mod index;
+pub mod patch;
 pub mod trace;
 
 /// What this platform is told when it asks for something it has no engine for.
@@ -26,7 +26,12 @@ pub fn one<T: Ord>(mut found: Vec<T>, what: &str) -> Result<T, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{check, image::Image, index::Index, one};
+    use super::{
+        image::Image,
+        index::Index,
+        one,
+        patch::{self, Discord, Version},
+    };
 
     /// Against Discord's own binary: `WAVEYCORD_BINARY=... cargo test -- --ignored`.
     #[test]
@@ -34,7 +39,8 @@ mod tests {
     fn finds_everything_in_discord() {
         let path = std::env::var_os("WAVEYCORD_BINARY").expect("WAVEYCORD_BINARY");
         let index = Index::new(Image::open(path.as_ref()).unwrap()).unwrap();
-        let missing = check::check(&index)
+        let discord = Discord::new(&index, Version::of(path.as_ref()));
+        let missing = patch::check(&crate::patches(), &discord)
             .into_iter()
             .filter_map(|part| Some(format!("{}: {}", part.name, part.problem?)));
         assert_eq!(missing.collect::<Vec<_>>(), [""; 0]);

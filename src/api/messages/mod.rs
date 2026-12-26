@@ -7,7 +7,10 @@ mod types;
 
 use crate::{
     api::theme,
-    engine::{find::message::Messages, hook},
+    engine::{
+        find::message::Messages,
+        patch::{Patch, call, function},
+    },
     ui,
 };
 pub(super) use redraws::redraw_all;
@@ -20,8 +23,7 @@ use seen::{DRAWING, ROW_OF, read_row};
 pub(super) use seen::{building, drawing, shared_id, view};
 use std::{ffi::c_void, sync::OnceLock};
 use toolbar::{
-    ATTACH, AttachFn, REACT, RECEIVE, RECORD, ReactFn, ReceiveFn, RecordFn, attach_detour,
-    react_detour, receive_detour, record_detour,
+    ATTACH, REACT, RECEIVE, RECORD, attach_detour, react_detour, receive_detour, record_detour,
 };
 pub use types::{
     Accessories, Accessory, Button, Colors, Link, Look, Message, Place, Press, Restyle, Strip,
@@ -46,29 +48,34 @@ static FOUND: OnceLock<Messages> = OnceLock::new();
 
 static ROW: OnceLock<RowFn> = OnceLock::new();
 
-pub(super) fn install(found: Messages) -> Result<(), String> {
-    let toolbar = &FOUND.get_or_init(|| found).toolbar;
-    let found = FOUND.wait();
-    // The detours telling our button apart go in before the one that adds it.
-    // SAFETY: Discord's threads have not started; each detour has the ABI of
-    // the located function or call it takes, and every one forwards.
-    unsafe {
-        let receivers = [receive_detour::<0> as ReceiveFn, receive_detour::<1>];
-        for ((&site, detour), slot) in toolbar.receive.iter().zip(receivers).zip(&RECEIVE) {
-            let original = hook::entry(site, detour as usize)?;
-            let _ = slot.set(std::mem::transmute::<usize, ReceiveFn>(original));
-        }
-        let original = hook::call(toolbar.attach, attach_detour as *const () as usize)?;
-        let _ = ATTACH.set(std::mem::transmute::<usize, AttachFn>(original));
-        let original = hook::call(toolbar.record, record_detour as *const () as usize)?;
-        let _ = RECORD.set(std::mem::transmute::<usize, RecordFn>(original));
-        let original = hook::entry(found.row, row_detour as *const () as usize)?;
-        let _ = ROW.set(std::mem::transmute::<usize, RowFn>(original));
-        let original = hook::call(toolbar.react, react_detour as *const () as usize)?;
-        let _ = REACT.set(std::mem::transmute::<usize, ReactFn>(original));
-    }
-    Ok(())
-}
+/// What tells our button apart goes in before what adds it.
+pub(super) static PATCH: Patch<Messages> = Patch {
+    name: "Messages",
+    plugins: &["every plugin"],
+    required: true,
+    find: |discord| discord.messages().cloned(),
+    replacement: &[
+        function(
+            |found| found.toolbar.receive[0],
+            &RECEIVE[0],
+            receive_detour::<0>,
+        ),
+        function(
+            |found| found.toolbar.receive[1],
+            &RECEIVE[1],
+            receive_detour::<1>,
+        ),
+        call(|found| found.toolbar.attach, &ATTACH, attach_detour),
+        call(|found| found.toolbar.record, &RECORD, record_detour),
+        function(|found| found.row, &ROW, row_detour),
+        call(|found| found.toolbar.react, &REACT, react_detour),
+    ],
+    ready: |found| {
+        let _ = FOUND.set(found);
+        Ok(())
+    },
+    ..Patch::BASE
+};
 
 #[allow(clippy::too_many_arguments)]
 unsafe extern "C" fn row_detour(

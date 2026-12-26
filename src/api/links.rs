@@ -2,8 +2,8 @@
 //! dangerous it always warns about.
 use super::http::memory::{Buffer, HEAP};
 use crate::engine::{
-    find::links::{Links, NOTHING},
-    hook,
+    find::links::{self, Links, NOTHING},
+    patch::{Patch, function},
 };
 use std::{
     ffi::c_void,
@@ -48,18 +48,20 @@ fn trusted(warning: Warning) -> bool {
     trusts.iter().any(|trust| trust(warning))
 }
 
-pub(super) fn install(found: Links) -> Result<(), String> {
-    let _ = FOUND.set(found);
-    // SAFETY: Discord's threads have not started, and the detours have the signatures
-    // of what they take the place of.
-    unsafe {
-        let judge = hook::entry(found.judge, judge_detour as *const () as usize)?;
-        let _ = JUDGE.set(std::mem::transmute::<usize, JudgeFn>(judge));
-        let download = hook::entry(found.download, download_detour as *const () as usize)?;
-        let _ = DOWNLOAD.set(std::mem::transmute::<usize, DownloadFn>(download));
-    }
-    Ok(())
-}
+pub(super) static PATCH: Patch<Links> = Patch {
+    name: "Link warnings",
+    plugins: &["AlwaysTrust", "ClearURLs"],
+    find: |discord| links::find(discord.index),
+    replacement: &[
+        function(|found| found.judge, &JUDGE, judge_detour),
+        function(|found| found.download, &DOWNLOAD, download_detour),
+    ],
+    ready: |found| {
+        let _ = FOUND.set(found);
+        Ok(())
+    },
+    ..Patch::BASE
+};
 
 unsafe extern "C" fn judge_detour(
     out: *mut u8,

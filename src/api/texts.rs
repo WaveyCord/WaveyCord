@@ -5,8 +5,8 @@
 use super::{messages, views};
 use crate::{
     engine::{
-        find::texts::{TEXT, Texts},
-        hook,
+        find::texts::{self, TEXT, Texts},
+        patch::{Patch, call, function, keep},
     },
     guard,
 };
@@ -66,21 +66,17 @@ type DropFn = unsafe extern "C" fn(*mut [usize; 3]);
 type ButtonsFn = unsafe extern "C" fn(u8, *const c_void) -> Node;
 type FreeFn = unsafe extern "C" fn(*const Node);
 
-struct Found {
-    draw: DrawFn,
-    child: ChildFn,
-    label: LabelFn,
-    opacity: OpacityFn,
-    clone: CloneFn,
-    drop: DropFn,
-    free: FreeFn,
-}
-
 /// How many messages' texts are kept, the latest drawn ones, and how many of each.
 const MOST: usize = 2000;
 const MOST_OF_ONE: usize = 21;
 
-static FOUND: OnceLock<Found> = OnceLock::new();
+static DRAW: OnceLock<DrawFn> = OnceLock::new();
+static CHILD: OnceLock<ChildFn> = OnceLock::new();
+static LABEL: OnceLock<LabelFn> = OnceLock::new();
+static OPACITY: OnceLock<OpacityFn> = OnceLock::new();
+static CLONE: OnceLock<CloneFn> = OnceLock::new();
+static DROP: OnceLock<DropFn> = OnceLock::new();
+static FREE: OnceLock<FreeFn> = OnceLock::new();
 static BUTTONS: OnceLock<ButtonsFn> = OnceLock::new();
 static ABOVE: RwLock<Vec<Above>> = RwLock::new(Vec::new());
 static BARE: RwLock<Vec<Bare>> = RwLock::new(Vec::new());
@@ -97,7 +93,7 @@ struct Owned(Text);
 impl Drop for Owned {
     fn drop(&mut self) {
         // SAFETY: Discord's own, for what its own clone made, once.
-        unsafe { (FOUND.wait().drop)(&raw mut self.0.blocks) };
+        unsafe { DROP.wait()(&raw mut self.0.blocks) };
     }
 }
 
@@ -145,7 +141,7 @@ impl<T> Texted<T> {
 }
 
 pub fn ready() -> bool {
-    FOUND.get().is_some()
+    DRAW.get().is_some()
 }
 
 pub fn above(above: Above) {
@@ -161,26 +157,22 @@ pub fn without_buttons(bare: Bare) {
         .push(bare);
 }
 
-pub(super) fn install(found: Texts) -> Result<(), String> {
-    // SAFETY: Discord's threads have not started, and each detour has the signature of
-    // what it takes the place of.
-    unsafe {
-        let draw = hook::call(found.draw, draw_detour as *const () as usize)?;
-        let child = hook::call(found.child, child_detour as *const () as usize)?;
-        let _ = FOUND.set(Found {
-            draw: std::mem::transmute::<usize, DrawFn>(draw),
-            child: std::mem::transmute::<usize, ChildFn>(child),
-            label: std::mem::transmute::<usize, LabelFn>(found.label),
-            opacity: std::mem::transmute::<usize, OpacityFn>(found.opacity),
-            clone: std::mem::transmute::<usize, CloneFn>(found.clone),
-            drop: std::mem::transmute::<usize, DropFn>(found.drop),
-            free: std::mem::transmute::<usize, FreeFn>(found.free),
-        });
-        let original = hook::entry(found.buttons, buttons_detour as *const () as usize)?;
-        let _ = BUTTONS.set(std::mem::transmute::<usize, ButtonsFn>(original));
-    }
-    Ok(())
-}
+pub(super) static PATCH: Patch<Texts> = Patch {
+    name: "Earlier texts of messages",
+    plugins: &["MessageLogger"],
+    find: |discord| texts::find(discord.index),
+    replacement: &[
+        keep(|found| found.label, &LABEL),
+        keep(|found| found.opacity, &OPACITY),
+        keep(|found| found.clone, &CLONE),
+        keep(|found| found.drop, &DROP),
+        keep(|found| found.free, &FREE),
+        call(|found| found.draw, &DRAW, draw_detour),
+        call(|found| found.child, &CHILD, child_detour),
+        function(|found| found.buttons, &BUTTONS, buttons_detour),
+    ],
+    ..Patch::BASE
+};
 
 #[allow(clippy::too_many_arguments)]
 unsafe extern "C" fn draw_detour(
@@ -199,7 +191,7 @@ unsafe extern "C" fn draw_detour(
         });
         WAITING.set(nodes.unwrap_or_default());
     }
-    unsafe { (FOUND.wait().draw)(text, id, settings, font, after, before, size, last) }
+    unsafe { DRAW.wait()(text, id, settings, font, after, before, size, last) }
 }
 
 /// Keeps `text`, which is about to be drawn, and draws those that go above it.
@@ -219,7 +211,6 @@ unsafe fn drawn_before(
     const LIGHT: f32 = 0.5;
     /// Sets the ids of what is drawn for one message apart. No id of Discord's gets here.
     const APART: u32 = 58;
-    let found = FOUND.wait();
     let Some(message) = messages::drawing().filter(|message| message.id == id) else {
         return Vec::new();
     };
@@ -228,7 +219,7 @@ unsafe fn drawn_before(
         kept.keep(id, content, || {
             let mut blocks = [0; 3];
             unsafe {
-                (found.clone)(&mut blocks, &raw const (*text).blocks);
+                CLONE.wait()(&mut blocks, &raw const (*text).blocks);
                 Owned(Text {
                     blocks,
                     flags: (*text).flags,
@@ -256,11 +247,11 @@ unsafe fn drawn_before(
             // SAFETY: the drawing of `text` with another one, which is only read. The
             // label takes over texts that own nothing, and the drawing takes the label.
             unsafe {
-                let label = (found.label)(&about(), &about(), settings);
+                let label = LABEL.wait()(&about(), &about(), settings);
                 let apart = id ^ (number << APART);
                 let nothing = std::ptr::null_mut();
-                let node = (found.draw)(text, apart, settings, font, label, nothing, size, last);
-                Some((found.opacity)(node, opacity))
+                let node = DRAW.wait()(text, apart, settings, font, label, nothing, size, last);
+                Some(OPACITY.wait()(node, opacity))
             }
         });
         nodes.collect()
@@ -269,7 +260,7 @@ unsafe fn drawn_before(
 
 /// Adds the row's text, after those that go above it.
 unsafe extern "C" fn child_detour(parent: Node, text: Node) -> Node {
-    let child = FOUND.wait().child;
+    let child = CHILD.wait();
     let above = WAITING.take().into_iter();
     // SAFETY: each takes over the live parent and node, and gives the parent.
     unsafe {
@@ -288,7 +279,7 @@ unsafe extern "C" fn buttons_detour(kind: u8, parts: *const c_void) -> Node {
         return buttons;
     };
     // SAFETY: a live node, which nothing else has.
-    unsafe { (FOUND.wait().free)(&raw const buttons) };
+    unsafe { FREE.wait()(&raw const buttons) };
     nothing
 }
 

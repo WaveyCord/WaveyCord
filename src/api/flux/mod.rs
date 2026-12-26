@@ -12,14 +12,13 @@ mod stream;
 use crate::{
     api::http::memory::HEAP,
     engine::{
-        find::gateway::{self, Gateway as Found},
+        find::gateway::{self, Gateway},
         hook,
-        image::{Image, Segment},
-        index::Index,
+        patch::{Patch, function},
     },
 };
 pub use event::{Action, Event, Intercept};
-use observers::{REGISTER, RegisterFn, SEGMENTS, register_detour};
+use observers::{REGISTER, SEGMENTS, register_detour};
 use std::{
     sync::{PoisonError, RwLock},
     task::Waker,
@@ -61,35 +60,42 @@ pub(super) fn wake() {
     wakers.into_iter().for_each(Waker::wake);
 }
 
-pub(super) fn locate(index: &Index) -> Result<Found, String> {
-    gateway::find(index)
-}
-
-/// Needs Discord's allocator, which the HTTP API finds.
-pub(super) fn install(image: &Image, found: Found) -> Result<(), String> {
-    if HEAP.get().is_none() {
-        return Err("Discord's allocator was not found".into());
-    }
-    let _ = SEGMENTS.set(
-        image
-            .segments
-            .iter()
-            .filter(|segment: &&Segment| !segment.executable())
-            .map(|segment| (segment.addr, segment.addr + segment.bytes.len()))
-            .collect(),
-    );
-    let detours = [poll_detour::<0> as PollFn, poll_detour::<1>];
-    let mut writes = Vec::new();
-    // SAFETY: Discord's threads have not started. The locators found each
-    // function and table slot by how Discord uses it.
-    unsafe {
-        let original = hook::entry(found.register, register_detour as *const () as usize)?;
-        let _ = REGISTER.set(std::mem::transmute::<usize, RegisterFn>(original));
-        for ((stream, detour), slot) in found.streams.iter().zip(detours).zip(&POLLS) {
-            let _ = slot.set(std::mem::transmute::<usize, PollFn>(stream.poll_next));
-            writes.extend(stream.slots.iter().map(|&at| (at, detour as usize)));
+/// Goes in after HTTP, which finds Discord's allocator.
+pub(super) static PATCH: Patch<(Gateway, Vec<(usize, usize)>)> = Patch {
+    name: "Gateway events",
+    plugins: &[
+        "MessageLogger",
+        "PlatformIndicators",
+        "ReadAllNotificationsButton",
+    ],
+    find: |discord| {
+        let segments = discord.index.image.segments.iter();
+        let data = segments
+            .filter(|segment| !segment.executable())
+            .map(|segment| (segment.addr, segment.addr + segment.bytes.len()));
+        Ok((gateway::find(discord.index)?, data.collect()))
+    },
+    replacement: &[function(
+        |found| found.0.register,
+        &REGISTER,
+        register_detour,
+    )],
+    ready: |(found, data)| {
+        if HEAP.get().is_none() {
+            return Err("Discord's allocator was not found".into());
         }
-        hook::words(&writes)?;
-    }
-    Ok(())
-}
+        let _ = SEGMENTS.set(data);
+        let detours = [poll_detour::<0> as PollFn, poll_detour::<1>];
+        let mut writes = Vec::new();
+        // SAFETY: Discord's threads have not started, and this is what the slots of the
+        // tables that were found have.
+        unsafe {
+            for ((stream, detour), slot) in found.streams.iter().zip(detours).zip(&POLLS) {
+                let _ = slot.set(std::mem::transmute::<usize, PollFn>(stream.poll_next));
+                writes.extend(stream.slots.iter().map(|&at| (at, detour as usize)));
+            }
+            hook::words(&writes)
+        }
+    },
+    ..Patch::BASE
+};

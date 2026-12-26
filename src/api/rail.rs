@@ -2,8 +2,8 @@
 use super::App;
 use crate::{
     engine::{
-        find::rail::{HOME, ITEM, Rail},
-        hook,
+        find::rail::{self, HOME, ITEM, Rail},
+        patch::{Patch, function},
     },
     guard,
     ui::{self, AnyElement},
@@ -34,7 +34,9 @@ type DrawFn = unsafe extern "C" fn(
 ) -> *mut AnyElement;
 
 static BUTTONS: RwLock<Vec<Button>> = RwLock::new(Vec::new());
-static DRAW: OnceLock<(DrawFn, usize)> = OnceLock::new();
+static DRAW: OnceLock<DrawFn> = OnceLock::new();
+/// Where the rail keeps its items.
+static ITEMS: OnceLock<usize> = OnceLock::new();
 
 pub fn ready() -> bool {
     DRAW.get().is_some()
@@ -47,16 +49,17 @@ pub fn add(button: Button) {
         .push(button);
 }
 
-pub(super) fn install(found: Rail) -> Result<(), String> {
-    // SAFETY: Discord's threads have not started, and the detour takes what the
-    // located function does and forwards it.
-    unsafe {
-        let original = hook::entry(found.draw, draw_detour as *const () as usize)?;
-        let draw = std::mem::transmute::<usize, DrawFn>(original);
-        let _ = DRAW.set((draw, found.items));
-    }
-    Ok(())
-}
+pub(super) static PATCH: Patch<Rail> = Patch {
+    name: "Server list buttons",
+    plugins: &["ReadAllNotificationsButton"],
+    find: |discord| rail::find(discord.index, discord.ui()?.div_into_any),
+    replacement: &[function(|found| found.draw, &DRAW, draw_detour)],
+    ready: |found| {
+        let _ = ITEMS.set(found.items);
+        Ok(())
+    },
+    ..Patch::BASE
+};
 
 #[allow(clippy::too_many_arguments)]
 unsafe extern "C" fn draw_detour(
@@ -69,13 +72,12 @@ unsafe extern "C" fn draw_detour(
     a6: usize,
     a7: usize,
 ) -> *mut AnyElement {
-    let (draw, items) = DRAW.wait();
     // SAFETY: the located list of the live rail.
     let home = unsafe {
-        let [start, count] = rail.add(*items).cast::<[usize; 2]>().read();
+        let [start, count] = rail.add(*ITEMS.wait()).cast::<[usize; 2]>().read();
         number < count && (start as *const u8).add(number * ITEM).cast::<u32>().read() == HOME
     };
-    let given = unsafe { draw(out, rail, number, a3, a4, a5, a6, a7) };
+    let given = unsafe { DRAW.wait()(out, rail, number, a3, a4, a5, a6, a7) };
     // SAFETY: an element starts with its address, and there being none with zero.
     let drawn = unsafe { out.cast::<usize>().read() } != 0;
     if home && drawn && guard::allowed(guard::Part::Rail) {

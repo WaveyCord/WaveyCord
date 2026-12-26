@@ -11,6 +11,34 @@
 - `src/ui.rs`: native GPUI bindings and plugin catalog rendering.
 - `scripts/macos-launch.sh`: disposable macOS bundle preparation and signing.
 
+## Change Discord
+
+Each change is a `Patch`, listed in `PATCHES` in `src/api/mod.rs`:
+
+```rust
+pub(super) static PATCH: Patch<Links> = Patch {
+    name: "Link warnings",
+    plugins: &["AlwaysTrust", "ClearURLs"],
+    find: |discord| links::find(discord.index),
+    replacement: &[
+        function(|found| found.judge, &JUDGE, judge_detour),
+        function(|found| found.download, &DOWNLOAD, download_detour),
+    ],
+    ..Patch::BASE
+};
+```
+
+- `find` looks in the program for what the patch needs, by what it does.
+- `replacement` has what to change of that: a `function`, one `call`, or a `byte`.
+  `keep` only keeps a function, to call it.
+- `min_version` and `max_version` say which versions of Discord it is for. Where two need
+  different patches, list both under one name.
+- `predicate` says whether it is wanted, as Discord starts.
+- `ready` keeps what else was found.
+
+A patch that does not fit is left out, also if its detour would not pass on all that
+Discord gives the original. `waveycord-mod check` tries all of them against a version.
+
 ## Add a plugin
 
 Create a module under `src/plugins/` exporting a `PLUGIN: Plugin` constant with

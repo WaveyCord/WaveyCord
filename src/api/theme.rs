@@ -1,6 +1,9 @@
 //! Gives a part of what is drawn other theme colors, as a stylesheet does by setting
 //! CSS variables on an element. The names are the same as on the web, without `--`.
-use crate::engine::{find::theme::Theme, hook};
+use crate::engine::{
+    find::theme::{self, Theme},
+    patch::{Patch, function, keep},
+};
 use std::{
     cell::{Cell, RefCell},
     ffi::c_void,
@@ -18,12 +21,6 @@ pub type Tint = &'static [(&'static str, Var)];
 type ColorsFn = unsafe extern "C" fn(*const c_void) -> *const u32;
 type ColorFn = unsafe extern "C" fn(*mut u32, *const u8, usize) -> *mut u32;
 
-struct Found {
-    colors: ColorsFn,
-    color: ColorFn,
-    count: usize,
-}
-
 /// Colors that were given out with a tint.
 struct Tinted {
     tint: Tint,
@@ -33,7 +30,10 @@ struct Tinted {
     colors: &'static [u32],
 }
 
-static FOUND: OnceLock<Found> = OnceLock::new();
+static COLORS: OnceLock<ColorsFn> = OnceLock::new();
+static COLOR: OnceLock<ColorFn> = OnceLock::new();
+/// How many colors a theme has.
+static COUNT: OnceLock<usize> = OnceLock::new();
 
 thread_local! {
     static TINT: Cell<Option<Tint>> = const { Cell::new(None) };
@@ -42,22 +42,23 @@ thread_local! {
     static TINTED: RefCell<Vec<Tinted>> = const { RefCell::new(Vec::new()) };
 }
 
-pub(super) fn install(found: Theme) -> Result<(), String> {
-    // SAFETY: Discord's threads have not started, and the detour has the signature of
-    // what it takes the place of.
-    unsafe {
-        let original = hook::entry(found.colors, colors_detour as *const () as usize)?;
-        let _ = FOUND.set(Found {
-            colors: std::mem::transmute::<usize, ColorsFn>(original),
-            color: std::mem::transmute::<usize, ColorFn>(found.color),
-            count: found.size / size_of::<u32>(),
-        });
-    }
-    Ok(())
-}
+pub(super) static PATCH: Patch<Theme> = Patch {
+    name: "Theme colors",
+    plugins: &["MessageLogger"],
+    find: |discord| theme::find(discord.index),
+    replacement: &[
+        keep(|found| found.color, &COLOR),
+        function(|found| found.colors, &COLORS, colors_detour),
+    ],
+    ready: |found| {
+        let _ = COUNT.set(found.size / size_of::<u32>());
+        Ok(())
+    },
+    ..Patch::BASE
+};
 
 pub fn ready() -> bool {
-    FOUND.get().is_some()
+    COLORS.get().is_some()
 }
 
 /// The theme's color `name`, as `0xRRGGBBAA`.
@@ -66,13 +67,13 @@ pub fn ready() -> bool {
 /// Something of Discord's was drawn just before on this thread, so that the colors it
 /// used are still there.
 pub unsafe fn color(name: &str) -> Option<u32> {
-    let found = FOUND.get()?;
+    let color = COLOR.get()?;
     let colors = LAST.get();
     if colors.is_null() {
         return None;
     }
     // SAFETY: only gives a place in the colors, which is only read.
-    let at = unsafe { (found.color)(colors.cast_mut(), name.as_ptr(), name.len()) };
+    let at = unsafe { color(colors.cast_mut(), name.as_ptr(), name.len()) };
     (!at.is_null()).then(|| unsafe { at.read() })
 }
 
@@ -90,12 +91,11 @@ pub fn with<R>(tint: Option<Tint>, draw: impl FnOnce() -> R) -> R {
 }
 
 unsafe extern "C" fn colors_detour(theme: *const c_void) -> *const u32 {
-    let found = FOUND.wait();
-    let colors = unsafe { (found.colors)(theme) };
+    let colors = unsafe { COLORS.wait()(theme) };
     let _ = LAST.try_with(|last| last.set(colors));
     match TINT.try_with(Cell::get) {
         Ok(Some(tint)) if !colors.is_null() => {
-            std::panic::catch_unwind(|| unsafe { tinted(found, tint, colors) }).unwrap_or(colors)
+            std::panic::catch_unwind(|| unsafe { tinted(tint, colors) }).unwrap_or(colors)
         }
         _ => colors,
     }
@@ -105,10 +105,10 @@ unsafe extern "C" fn colors_detour(theme: *const c_void) -> *const u32 {
 ///
 /// # Safety
 /// `colors` are live ones of Discord's.
-unsafe fn tinted(found: &Found, tint: Tint, colors: *const u32) -> *const u32 {
+unsafe fn tinted(tint: Tint, colors: *const u32) -> *const u32 {
     /// Far more themes than are shown at once.
     const MOST: usize = 32;
-    let now = unsafe { std::slice::from_raw_parts(colors, found.count) };
+    let now = unsafe { std::slice::from_raw_parts(colors, *COUNT.wait()) };
     TINTED.with_borrow_mut(|known| {
         let same = |it: &Tinted| std::ptr::eq(it.tint, tint) && it.from == colors;
         if let Some(at) = known.iter().position(same) {
@@ -120,7 +120,7 @@ unsafe fn tinted(found: &Found, tint: Tint, colors: *const u32) -> *const u32 {
         let mut set = now.to_vec();
         let mut color = |name: &str| {
             // SAFETY: a copy as large as the colors, which it gives a place in.
-            let at = unsafe { (found.color)(set.as_mut_ptr(), name.as_ptr(), name.len()) };
+            let at = unsafe { COLOR.wait()(set.as_mut_ptr(), name.as_ptr(), name.len()) };
             (!at.is_null()).then_some(at)
         };
         let values = tint.iter().map(|(name, Var(from, fixed))| {
@@ -161,10 +161,6 @@ mod tests {
         }
     }
 
-    unsafe extern "C" fn colors(_: *const c_void) -> *const u32 {
-        std::ptr::null()
-    }
-
     #[test]
     fn a_tint_sets_only_what_it_names_and_follows_the_theme() {
         static TINT: Tint = &[
@@ -172,14 +168,11 @@ mod tests {
             ("b", Var("gone", 7)),
             ("gone", Var("a", 1)),
         ];
-        let found = Found {
-            colors,
-            color,
-            count: 3,
-        };
+        let _ = COLOR.set(color);
+        let _ = COUNT.set(3);
         let mut theme = [1, 2, 3];
         let read = |theme: &[u32; 3]| unsafe {
-            std::slice::from_raw_parts(tinted(&found, TINT, theme.as_ptr()), 3).to_vec()
+            std::slice::from_raw_parts(tinted(TINT, theme.as_ptr()), 3).to_vec()
         };
         // Values are the theme's own, not ones that were just set.
         assert_eq!(read(&theme), [2, 7, 3]);

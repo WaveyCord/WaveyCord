@@ -1,10 +1,12 @@
 name: Discord versions
 # Looks for new versions of Discord, tests WaveyCord against them, and writes what it
-# finds to the branch `discord-versions`. A new version that breaks something also gets a
-# comment on the latest commit.
+# finds to the branch `discord-versions`. A version that something newly breaks on also
+# gets a comment on the latest commit.
 on:
   schedule:
     - cron: "23 */3 * * *"
+    # Older versions, too.
+    - cron: "53 4 * * *"
   workflow_dispatch:
 
 concurrency: discord-versions
@@ -34,6 +36,8 @@ jobs:
 
       - name: Look for new versions
         id: look
+        env:
+          RETEST: ${{ github.event_name == 'workflow_dispatch' || github.event.schedule == '53 4 * * *' }}
         run: scripts/discord-versions.sh look ../record
 
       - uses: dtolnay/rust-toolchain@stable
@@ -53,14 +57,18 @@ jobs:
           jq -r '.[] | [.platform, .version] | @tsv' <<<"$TESTS" |
             while IFS=$'\t' read -r platform version; do
               known=../record/$platform/$version.md
-              new=true
-              [[ -f $known ]] && new=false
+              before=new
+              [[ -f $known ]] && before=$(sed -n '3p' "$known")
               scripts/discord-versions.sh test ../record "$platform" "$version" \
                 target/release/waveycord-mod </dev/null
               cat "$known" >>"$GITHUB_STEP_SUMMARY"
-              if $new && grep -q '^Broken' "$known"; then
+              if [[ $before != Broken ]] && grep -q '^Broken' "$known"; then
                 {
-                  echo "A new version of Discord breaks WaveyCord."
+                  if [[ $before == new ]]; then
+                    echo "A new version of Discord breaks WaveyCord."
+                  else
+                    echo "WaveyCord does not work on this version of Discord any more."
+                  fi
                   echo
                   sed 's/^# /### /' "$known" | grep -v '| yes |'
                 } >comment.md

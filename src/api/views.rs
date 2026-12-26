@@ -6,8 +6,11 @@
 //! was kept. A patch replaces both entries of one kind of view.
 use super::theme;
 use crate::engine::{
-    find::node::{self, DRAW, Nodes},
-    hook,
+    find::{
+        content,
+        node::{self, DRAW, Nodes},
+    },
+    hook, patch,
 };
 use crate::{
     guard,
@@ -96,39 +99,53 @@ pub fn patch(view: View, patch: Patch) {
 }
 
 /// Points the method tables at our entries, before Discord's threads start.
-pub fn install(found: Nodes) {
-    let _ = EMPTY.set(unsafe { std::mem::transmute::<usize, EmptyFn>(found.empty) });
-    let _ = CHILD.set(unsafe { std::mem::transmute::<usize, ChildFn>(found.child) });
-    let _ = LIST.set(unsafe { std::mem::transmute::<usize, ListFn>(found.list) });
-    if let Some(display) = ui::display_offset() {
-        let style = unsafe { std::mem::transmute::<usize, StyleFn>(found.style) };
-        let _ = LAYOUT.set((style, display));
-    }
-    if let Some((_, leans)) = ui::text_offsets() {
-        let _ = TEXT.set(Text {
-            typography: found.typography,
-            color: found.color,
-            push: found.text,
-            style: found.style,
-            leans,
-        });
-    }
-    let [attachments, embeds] = found.views;
-    take_over(
-        attachments,
-        one_detour::<0>,
-        many_detour::<0>,
-        &ORIGINALS[0],
-    );
-    take_over(embeds, one_detour::<1>, many_detour::<1>, &ORIGINALS[1]);
-}
+pub(super) static PATCH: patch::Patch<Nodes> = patch::Patch {
+    name: "Images and embeds",
+    plugins: &["every plugin"],
+    required: true,
+    find: |discord| discord.nodes().cloned(),
+    ready: |found| {
+        let _ = EMPTY.set(unsafe { std::mem::transmute::<usize, EmptyFn>(found.empty) });
+        let _ = CHILD.set(unsafe { std::mem::transmute::<usize, ChildFn>(found.child) });
+        let _ = LIST.set(unsafe { std::mem::transmute::<usize, ListFn>(found.list) });
+        if let Some(display) = ui::display_offset() {
+            let style = unsafe { std::mem::transmute::<usize, StyleFn>(found.style) };
+            let _ = LAYOUT.set((style, display));
+        }
+        if let Some((_, leans)) = ui::text_offsets() {
+            let _ = TEXT.set(Text {
+                typography: found.typography,
+                color: found.color,
+                push: found.text,
+                style: found.style,
+                leans,
+            });
+        }
+        let [attachments, embeds] = found.views;
+        take_over(
+            attachments,
+            one_detour::<0>,
+            many_detour::<0>,
+            &ORIGINALS[0],
+        );
+        take_over(embeds, one_detour::<1>, many_detour::<1>, &ORIGINALS[1]);
+        Ok(())
+    },
+    ..patch::Patch::BASE
+};
 
 /// After [`install`].
-pub fn install_stickers(view: node::View) -> Result<(), String> {
-    LAYOUT.get().ok_or("nodes cannot be hidden")?;
-    take_over(view, one_detour::<2>, many_detour::<2>, &ORIGINALS[2]);
-    Ok(())
-}
+pub(super) static STICKERS: patch::Patch<node::View> = patch::Patch {
+    name: "Hiding stickers",
+    plugins: &["HideMedia"],
+    find: |discord| content::stickers(discord.index),
+    ready: |view| {
+        LAYOUT.get().ok_or("nodes cannot be hidden")?;
+        take_over(view, one_detour::<2>, many_detour::<2>, &ORIGINALS[2]);
+        Ok(())
+    },
+    ..patch::Patch::BASE
+};
 
 fn take_over(view: node::View, one: OneFn, many: ManyFn, slot: &OnceLock<Original>) {
     let entry = |at: usize| (view.methods + at) as *mut usize;

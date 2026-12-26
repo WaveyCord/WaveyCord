@@ -40,10 +40,14 @@ pub mod theme;
 pub mod views;
 
 use crate::{
-    engine::{find, image::Image, index::Index},
+    engine::{
+        image::Image,
+        index::Index,
+        patch::{self, AnyPatch, Discord, Version},
+    },
     ui,
 };
-use std::{any::Any, ffi::c_void, sync::OnceLock};
+use std::{ffi::c_void, sync::OnceLock};
 
 /// Discord's live `&mut App`, for the length of a click.
 pub struct App(*mut c_void);
@@ -72,12 +76,35 @@ impl App {
 
 pub(crate) use icons::{icon, mana_icon};
 
-fn panicked<T>(_: Box<dyn Any + Send>) -> Result<T, String> {
-    Err("lookup panicked".to_owned())
-}
+/// Every change to Discord, in the order they go in.
+pub static PATCHES: &[&dyn AnyPatch] = &[
+    &icons::NAMED,
+    &icons::OURS,
+    &messages::PATCH,
+    &views::PATCH,
+    &parts::PATCH,
+    &views::STICKERS,
+    &decorations::PATCH,
+    &experiments::PATCH,
+    &ui::TOOLTIPS,
+    &ui::ZOOM,
+    &badges::PATCH,
+    &mobile::PATCH,
+    &rail::PATCH,
+    &read::PATCH,
+    &composer::PATCH,
+    &menus::PATCH,
+    &modal::PATCH,
+    &http::PATCH,
+    &links::PATCH,
+    &theme::PATCH,
+    &texts::PATCH,
+    &deleted::PATCH,
+    &flux::PATCH,
+];
 
-/// Hooks Discord for every API, once. Only what plugins cannot do without
-/// fails it; a missing menu or modal is logged and left out.
+/// Puts every patch in, once. Only those that plugins cannot do without fail it; another
+/// one that does not fit is logged and left out.
 pub fn install() -> Result<(), String> {
     static INSTALLED: OnceLock<Result<(), String>> = OnceLock::new();
     INSTALLED
@@ -86,149 +113,9 @@ pub fn install() -> Result<(), String> {
                 return Err(crate::engine::UNSUPPORTED.into());
             }
             let index = Index::new(Image::loaded()?)?;
-            if let Err(error) = icons::install(find::icons::find(&index)?) {
-                eprintln!("[waveycord] Our own icons are missing on this build: {error}");
-            }
-            let (color, _) = ui::text_offsets().ok_or("text cannot be styled")?;
             let elements = ui::elements().ok_or("Discord's elements were not found")?;
-            // Lookups only read, so they run side by side; hooks go in after.
-            let (
-                messages,
-                menus,
-                modal,
-                http,
-                flux,
-                emojis,
-                stickers,
-                bar,
-                links,
-                deleted,
-                theme,
-                texts,
-                read,
-            ) = std::thread::scope(|scope| {
-                let menus = scope.spawn(|| find::menus::find(&index));
-                let modal = scope.spawn(|| find::modal::find(&index, elements));
-                let http = scope.spawn(|| find::http::find(&index));
-                let flux = scope.spawn(|| flux::locate(&index));
-                let emojis = scope.spawn(|| find::content::emojis(&index));
-                let stickers = scope.spawn(|| find::content::stickers(&index));
-                let deleted = scope.spawn(|| find::deleted::find(&index));
-                let texts = scope.spawn(|| find::texts::find(&index));
-                let read = scope.spawn(|| find::read::find(&index));
-                let theme = scope.spawn(|| find::theme::find(&index));
-                let links = scope.spawn(|| find::links::find(&index));
-                let bar = scope.spawn(|| find::content::emoji_button(&index));
-                let nodes = find::node::find(&index, color);
-                let messages = nodes.and_then(|nodes| {
-                    let messages = find::message::find(&index, &nodes)?;
-                    Ok((messages, nodes))
-                });
-                (
-                    messages,
-                    menus.join(),
-                    modal.join(),
-                    http.join(),
-                    flux.join(),
-                    emojis.join(),
-                    stickers.join(),
-                    bar.join(),
-                    links.join(),
-                    deleted.join(),
-                    theme.join(),
-                    texts.join(),
-                    read.join(),
-                )
-            });
-            let (messages, nodes) = messages?;
-            let shared = messages.id + find::message::COUNTED;
-            let header = find::header::find(&index, messages.row, shared, elements.div_into_any);
-            messages::install(messages)?;
-            let drawn = find::badges::find(&index, &nodes);
-            views::install(nodes);
-            for (name, result) in [
-                (
-                    "Hiding emojis",
-                    emojis
-                        .unwrap_or_else(panicked)
-                        .and_then(parts::install_emojis),
-                ),
-                (
-                    "Hiding stickers",
-                    stickers
-                        .unwrap_or_else(panicked)
-                        .and_then(views::install_stickers),
-                ),
-                ("Icons after names", header.and_then(decorations::install)),
-                (
-                    "The warning about experiments",
-                    find::experiments::find(&index).and_then(experiments::install),
-                ),
-                (
-                    "Names of icons when hovering",
-                    find::tooltip::find(&index).map(ui::set_tooltip),
-                ),
-                (
-                    "Icons as large as the zoom",
-                    find::scale::find(&index).map(ui::set_scale),
-                ),
-                ("Badges in profiles", drawn.and_then(badges::install)),
-                (
-                    "Phones in any color",
-                    find::mobile::find(&index).and_then(mobile::install),
-                ),
-                (
-                    "Server list buttons",
-                    find::rail::find(&index, elements.div_into_any).and_then(rail::install),
-                ),
-                (
-                    "Marking servers as read",
-                    read.unwrap_or_else(panicked).and_then(self::read::install),
-                ),
-                (
-                    "Chat bar buttons",
-                    bar.unwrap_or_else(panicked).and_then(composer::install),
-                ),
-                (
-                    "Context menus",
-                    menus.unwrap_or_else(panicked).and_then(menus::install),
-                ),
-                (
-                    "Modals",
-                    modal.unwrap_or_else(panicked).and_then(modal::install),
-                ),
-                (
-                    "HTTP",
-                    http.unwrap_or_else(panicked).and_then(http::install),
-                ),
-                // After HTTP, whose allocator these use.
-                (
-                    "Link warnings",
-                    links.unwrap_or_else(panicked).and_then(links::install),
-                ),
-                (
-                    "Theme colors",
-                    theme.unwrap_or_else(panicked).and_then(theme::install),
-                ),
-                (
-                    "Earlier texts of messages",
-                    texts.unwrap_or_else(panicked).and_then(texts::install),
-                ),
-                (
-                    "Keeping deleted messages",
-                    deleted.unwrap_or_else(panicked).and_then(deleted::install),
-                ),
-                (
-                    "Gateway events",
-                    flux.unwrap_or_else(panicked)
-                        .and_then(|found| flux::install(&index.image, found)),
-                ),
-            ] {
-                if let Err(error) = result {
-                    eprintln!("[waveycord] {name} unavailable on this build: {error}");
-                }
-            }
-            Ok(())
+            let discord = Discord::new(&index, Version::running()).with_ui(elements);
+            patch::install(PATCHES, &discord)
         })
         .clone()
 }

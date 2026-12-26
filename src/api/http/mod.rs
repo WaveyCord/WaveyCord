@@ -7,7 +7,10 @@ mod client;
 mod hold;
 pub(crate) mod memory;
 
-use crate::engine::{find::http::Http, hook};
+use crate::engine::{
+    find::http::{self, Http},
+    patch::{Patch, function},
+};
 use client::{REQUESTS, RequestFn, Requests};
 use memory::{BYTES, HEAP, Heap, NO_BODY, Object, Request as Raw, Shared};
 use std::{
@@ -22,6 +25,7 @@ pub(super) use client::drive;
 type SendFn = unsafe extern "C" fn(*const c_void, *mut c_void) -> Object;
 
 static SEND: OnceLock<SendFn> = OnceLock::new();
+static REQUEST: OnceLock<RequestFn> = OnceLock::new();
 static MADE_WITH: Mutex<Option<String>> = Mutex::new(None);
 
 /// Headers plugins never get to see: whoever holds one can act as the user. The
@@ -139,32 +143,45 @@ fn api_path(url: &str) -> Option<&str> {
         .then(|| &version[end..])
 }
 
-pub(super) fn install(found: Http) -> Result<(), String> {
-    // SAFETY: Discord's threads have not started. The located functions have
-    // these signatures, and the detour forwards every request.
-    unsafe {
-        let original = hook::entry(found.send, send_detour as *const () as usize)?;
-        let _ = HEAP.set(Heap {
-            alloc: std::mem::transmute::<usize, unsafe extern "C" fn(usize, usize) -> *mut u8>(
-                found.alloc,
-            ),
-            free: std::mem::transmute::<usize, unsafe extern "C" fn(*mut u8, usize, usize)>(
-                found.free,
-            ),
-        });
-        let _ = SEND.set(std::mem::transmute::<usize, SendFn>(original));
-        let request = hook::entry(found.calls.request, request_detour as *const () as usize)?;
-        let _ = REQUESTS.set(Requests::new(found.calls, request));
-    }
-    Ok(())
-}
+pub(super) static PATCH: Patch<Http> = Patch {
+    name: "HTTP requests",
+    plugins: &[
+        "AnonymiseFileNames",
+        "ClearURLs",
+        "GifProviderSwitcher",
+        "MessageLogger",
+        "PlatformIndicators",
+        "ReadAllNotificationsButton",
+        "Translate",
+    ],
+    find: |discord| http::find(discord.index),
+    replacement: &[
+        function(|found| found.send, &SEND, send_detour),
+        function(|found| found.calls.request, &REQUEST, request_detour),
+    ],
+    ready: |found| {
+        // SAFETY: the located functions have these signatures.
+        unsafe {
+            let _ = HEAP.set(Heap {
+                alloc: std::mem::transmute::<usize, unsafe extern "C" fn(usize, usize) -> *mut u8>(
+                    found.alloc,
+                ),
+                free: std::mem::transmute::<usize, unsafe extern "C" fn(*mut u8, usize, usize)>(
+                    found.free,
+                ),
+            });
+            let _ = REQUESTS.set(Requests::new(found.calls));
+        }
+        Ok(())
+    },
+    ..Patch::BASE
+};
 
 /// Learns the client that Discord makes requests with.
 unsafe extern "C" fn request_detour(call: *mut u8) -> Object {
-    let request: RequestFn = REQUESTS.wait().request;
     unsafe {
         client::learn(call);
-        request(call)
+        REQUEST.wait()(call)
     }
 }
 

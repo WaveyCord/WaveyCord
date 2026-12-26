@@ -5,6 +5,7 @@
 //! The futures it gives need the async runtime they were made for, so they are
 //! polled along with Discord's gateway connection, which lives on it and is open
 //! for as long as the user is online.
+use super::REQUEST;
 use super::{
     Response,
     memory::{self, FAILED, Failure, Future, HEAP, Json, Object, Objects, Polled, ShowFn, WAITING},
@@ -41,7 +42,6 @@ const METHODS: [(&str, u8); 5] = [
 const POLL: usize = 3;
 
 pub struct Requests {
-    pub request: RequestFn,
     /// How large a call is.
     pub size: usize,
     pub options: Vec<u8>,
@@ -54,11 +54,10 @@ pub struct Requests {
 impl Requests {
     /// # Safety
     /// `found` was located in this process, and `request` goes on to the original.
-    pub unsafe fn new(found: Calls, request: usize) -> Self {
+    pub unsafe fn new(found: Calls) -> Self {
         // SAFETY: the located functions have these signatures.
         unsafe {
             Self {
-                request: std::mem::transmute::<usize, RequestFn>(request),
                 size: found.size,
                 options: found.options,
                 objects: Objects {
@@ -301,6 +300,6 @@ unsafe fn start(requests: &Requests, method: u8, lent: &Lent) -> Future {
             .as_ref()
             .map_or(0, |body| (&raw const *body).expose_provenance());
         place(JSON).write(body);
-        Future((requests.request)(start))
+        Future(REQUEST.wait()(start))
     }
 }

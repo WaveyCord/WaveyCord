@@ -3,10 +3,10 @@ use super::App;
 use crate::{
     engine::{
         find::{
-            menus::{ACTION, CLICK, Items as Makers, Menus, PROPS, SEPARATOR},
+            menus::{self, ACTION, CLICK, Items as Makers, Menus, PROPS, SEPARATOR},
             ui::SCRATCH,
         },
-        hook,
+        patch::{self, function},
     },
     guard,
     ui::{Handler, SharedString},
@@ -119,28 +119,29 @@ pub fn patch(menu: Menu, patch: Patch) {
         .push((menu, patch));
 }
 
-pub fn install(found: Menus) -> Result<(), String> {
-    if found.items.size > SCRATCH {
-        return Err("menu items grew".into());
-    }
-    let _ = MENUS.set(found);
-    let hook = |target, detour: BuildFn| {
-        // SAFETY: Discord's threads have not started, and the detours take and
-        // forward more arguments than any of these functions has.
-        unsafe {
-            hook::entry(target, detour as usize)
-                .map(|original| std::mem::transmute::<usize, BuildFn>(original))
+pub(super) static PATCH: patch::Patch<Menus> = patch::Patch {
+    name: "Context menus",
+    plugins: &["HideMedia", "MessageLogger", "Translate"],
+    find: |discord| {
+        let found = menus::find(discord.index)?;
+        if found.items.size > SCRATCH {
+            return Err("menu items grew".into());
         }
-    };
-    let _ = MESSAGE.set(hook(found.message, message_detour)?);
-    let _ = ROWS.set(hook(found.rows, rows_detour)?);
-    let _ = DM.set(hook(found.dm, dm_detour)?);
-    let detours = [target_detour::<0> as BuildFn, target_detour::<1>];
-    for ((target, detour), slot) in found.targets.into_iter().zip(detours).zip(&TARGETS) {
-        let _ = slot.set(hook(target, detour)?);
-    }
-    Ok(())
-}
+        Ok(found)
+    },
+    replacement: &[
+        function(|found| found.message, &MESSAGE, message_detour),
+        function(|found| found.rows, &ROWS, rows_detour),
+        function(|found| found.dm, &DM, dm_detour),
+        function(|found| found.targets[0], &TARGETS[0], target_detour::<0>),
+        function(|found| found.targets[1], &TARGETS[1], target_detour::<1>),
+    ],
+    ready: |found| {
+        let _ = MENUS.set(found);
+        Ok(())
+    },
+    ..patch::Patch::BASE
+};
 
 #[allow(clippy::too_many_arguments)]
 unsafe extern "C" fn message_detour(

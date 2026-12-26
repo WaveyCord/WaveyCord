@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Where a view's method table draws it as one node, then as a list.
 pub const DRAW: [usize; 2] = [0x48, 0x50];
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Nodes {
     /// Makes a node that shows nothing.
     pub empty: usize,

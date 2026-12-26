@@ -8,11 +8,18 @@ mod tests;
 
 use super::http::memory::HEAP;
 use crate::engine::{
-    find::icons::{Entry, Icons, Layer},
+    find::icons::{Entry, Layer, Table},
     hook,
+    patch::{Patch, function},
 };
 use shapes::SHAPES;
-use std::{ffi::c_void, sync::OnceLock};
+use std::{
+    ffi::c_void,
+    sync::{
+        OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 /// `load(out, assets, path, length) -> out`, whose result is a `Vec` of bytes for one that
 /// is found.
@@ -20,11 +27,19 @@ type LoadFn =
     unsafe extern "C" fn(*mut [usize; 3], *const c_void, *const u8, usize) -> *mut [usize; 3];
 
 static NAMES: OnceLock<Vec<String>> = OnceLock::new();
+/// Whether ours follow Discord's in the table.
+static ADDED: AtomicBool = AtomicBool::new(false);
 static LOAD: OnceLock<LoadFn> = OnceLock::new();
 
 /// Discord's id for the icon `name`: a Mana icon, or one of ours.
 pub(crate) fn icon(name: &str) -> Option<u16> {
-    let at = NAMES.get()?.iter().position(|icon| icon == name)?;
+    let names = NAMES.get()?;
+    let theirs = names.iter().position(|icon| icon == name);
+    let ours = || {
+        let at = SHAPES.iter().position(|shape| shape.name == name)?;
+        ADDED.load(Ordering::Acquire).then_some(names.len() + at)
+    };
+    let at = theirs.or_else(ours)?;
     u16::try_from(at).ok()
 }
 
@@ -41,29 +56,41 @@ pub(crate) fn mana_icon(name: &str) -> Option<u16> {
     icon(ours.map_or(name, |shape| shape.stand_in))
 }
 
-pub(super) fn install(found: Icons) -> Result<(), String> {
-    let Icons { mut names, table } = found;
-    let ours = table.and_then(|table| {
-        // SAFETY: Discord's threads have not started, and the detour has the signature of
-        // what it takes the place of. The table is the located one, kept for good.
+pub(super) static NAMED: Patch<Vec<String>> = Patch {
+    name: "Discord's icons",
+    plugins: &["every plugin"],
+    required: true,
+    find: |discord| Ok(discord.icons()?.names.clone()),
+    ready: |names| {
+        let _ = NAMES.set(names);
+        Ok(())
+    },
+    ..Patch::BASE
+};
+
+pub(super) static OURS: Patch<Table> = Patch {
+    name: "Our own icons",
+    plugins: &["every plugin"],
+    find: |discord| discord.icons()?.table.clone(),
+    replacement: &[function(|table| table.load, &LOAD, load_detour)],
+    ready: |table| {
+        let theirs = NAMES.get().map_or(0, Vec::len);
+        // SAFETY: Discord's threads have not started. The table is the located one, kept
+        // for good, and has a place for each name.
         unsafe {
-            let original = hook::entry(table.load, load_detour as *const () as usize)?;
-            let _ = LOAD.set(std::mem::transmute::<usize, LoadFn>(original));
-            let theirs = std::slice::from_raw_parts(table.entries as *const Entry, names.len());
+            let theirs = std::slice::from_raw_parts(table.entries as *const Entry, theirs);
             let all = theirs.iter().copied().chain(SHAPES.iter().map(entry));
             let all = &*Box::leak(all.collect::<Box<[_]>>());
             hook::words(&[
                 (table.head, all.as_ptr().addr()),
                 (table.head + size_of::<usize>(), all.len()),
-            ])
+            ])?;
         }
-    });
-    if ours.is_ok() {
-        names.extend(SHAPES.iter().map(|shape| shape.name.to_owned()));
-    }
-    let _ = NAMES.set(names);
-    ours
-}
+        ADDED.store(true, Ordering::Release);
+        Ok(())
+    },
+    ..Patch::BASE
+};
 
 /// The entry of one of ours, which fills its 24 by 24 square.
 fn entry(shape: &shapes::Shape) -> Entry {

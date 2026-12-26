@@ -10,8 +10,8 @@
 //! still, by a callback the row gives its text. Which message a callback is of is
 //! noted as the row gives it, and both ask that instead.
 use crate::engine::{
-    find::content::{Emojis, Rows},
-    hook,
+    find::content::{self, Emojis, Rows},
+    patch::{Patch, function},
 };
 use crate::guard;
 use std::{
@@ -60,7 +60,9 @@ const NO_SIZE: f32 = 0.01;
 pub type Hide = fn(message: u64) -> bool;
 
 static HIDES: RwLock<Vec<(Part, Hide)>> = RwLock::new(Vec::new());
-static BODY: OnceLock<(BodyFn, usize)> = OnceLock::new();
+static BODY: OnceLock<BodyFn> = OnceLock::new();
+/// Where a message keeps its id.
+static MESSAGE: OnceLock<usize> = OnceLock::new();
 static IMAGES: [OnceLock<EmojiFn>; 2] = [const { OnceLock::new() }; 2];
 static ROWS: OnceLock<Rows> = OnceLock::new();
 static RENDERER: OnceLock<RendererFn> = OnceLock::new();
@@ -99,30 +101,25 @@ fn hidden(part: Part, message: u64) -> bool {
     .unwrap_or(false)
 }
 
-pub fn install_emojis(found: Emojis) -> Result<(), String> {
-    let detours = [emoji_detour::<0> as EmojiFn, emoji_detour::<1>];
-    // SAFETY: Discord's threads have not started; every detour has the ABI of
-    // the located function it takes, and forwards.
-    unsafe {
-        for ((target, detour), slot) in found.images.into_iter().zip(detours).zip(&IMAGES) {
-            let original = hook::entry(target, detour as usize)?;
-            let _ = slot.set(std::mem::transmute::<usize, EmojiFn>(original));
-        }
-        let original = hook::entry(found.body, body_detour as *const () as usize)?;
-        let _ = BODY.set((
-            std::mem::transmute::<usize, BodyFn>(original),
-            found.message,
-        ));
-        let rows = ROWS.get_or_init(|| found.rows);
-        let original = hook::entry(rows.draw, draw_detour as *const () as usize)?;
-        let _ = DRAW.set(std::mem::transmute::<usize, DrawFn>(original));
-        let original = hook::entry(rows.give, give_detour as *const () as usize)?;
-        let _ = GIVE.set(std::mem::transmute::<usize, GiveFn>(original));
-        let original = hook::entry(rows.renderer, renderer_detour as *const () as usize)?;
-        let _ = RENDERER.set(std::mem::transmute::<usize, RendererFn>(original));
-    }
-    Ok(())
-}
+pub(super) static PATCH: Patch<Emojis> = Patch {
+    name: "Hiding emojis",
+    plugins: &["HideMedia"],
+    find: |discord| content::emojis(discord.index),
+    replacement: &[
+        function(|found| found.images[0], &IMAGES[0], emoji_detour::<0>),
+        function(|found| found.images[1], &IMAGES[1], emoji_detour::<1>),
+        function(|found| found.body, &BODY, body_detour),
+        function(|found| found.rows.draw, &DRAW, draw_detour),
+        function(|found| found.rows.give, &GIVE, give_detour),
+        function(|found| found.rows.renderer, &RENDERER, renderer_detour),
+    ],
+    ready: |found| {
+        let _ = MESSAGE.set(found.message);
+        let _ = ROWS.set(found.rows);
+        Ok(())
+    },
+    ..Patch::BASE
+};
 
 #[allow(clippy::too_many_arguments)]
 unsafe extern "C" fn body_detour(
@@ -135,12 +132,12 @@ unsafe extern "C" fn body_detour(
     a6: Word,
     a7: Word,
 ) -> Word {
-    let (original, id) = BODY.wait();
+    let id = *MESSAGE.wait();
     let id =
-        (!message.is_null()).then(|| unsafe { message.add(*id).cast::<u64>().read_unaligned() });
+        (!message.is_null()).then(|| unsafe { message.add(id).cast::<u64>().read_unaligned() });
     // A message may be built within another.
     let outer = enter(id);
-    let node = unsafe { original(message, a1, a2, a3, a4, a5, a6, a7) };
+    let node = unsafe { BODY.wait()(message, a1, a2, a3, a4, a5, a6, a7) };
     leave(outer);
     node
 }

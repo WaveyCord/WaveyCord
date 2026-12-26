@@ -198,13 +198,14 @@ Watcher state and logs:
 To see what a version of Discord would break, without starting it:
 
 ```sh
-waveycord-mod check /path/to/discord-phoenix
+waveycord-mod check /path/to/discord-phoenix 2.0.102227
 ```
 
 Every three hours, `.github/workflows/discord.yml` looks for new desktop versions of
 Discord, runs that on those WaveyCord supports (Linux), and writes what it finds to the
 branch `discord-versions`. A new version that breaks something also gets a comment on the
-latest commit, with the plugins it breaks. It cannot tell what only shows once Discord runs.
+latest commit, with the plugins it breaks. Once a day, older versions are tested again.
+It cannot tell what only shows once Discord runs.
 
 The watcher is not installed as a login service. It starts with Waveycord and
 can be stopped independently. No mod binaries are downloaded automatically.

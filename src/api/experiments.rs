@@ -1,6 +1,12 @@
 //! Puts a warning at the top of Discord's page of experiments.
 use super::views::{self, Node, Typography};
-use crate::{engine::hook, guard};
+use crate::{
+    engine::{
+        find::experiments,
+        patch::{Patch, function},
+    },
+    guard,
+};
 use std::sync::OnceLock;
 
 /// A card that warns: red, with a title and paragraphs.
@@ -35,15 +41,13 @@ pub fn warn(warning: &'static Warning) {
     let _ = WARNING.set(warning);
 }
 
-pub(super) fn install(page: usize) -> Result<(), String> {
-    // SAFETY: Discord's threads have not started, and the detour takes what the
-    // located function does and forwards it.
-    unsafe {
-        let original = hook::entry(page, page_detour as *const () as usize)?;
-        let _ = PAGE.set(std::mem::transmute::<usize, PageFn>(original));
-    }
-    Ok(())
-}
+pub(super) static PATCH: Patch<usize> = Patch {
+    name: "The warning about experiments",
+    plugins: &["CoreUtils"],
+    find: |discord| experiments::find(discord.index),
+    replacement: &[function(|found| *found, &PAGE, page_detour)],
+    ..Patch::BASE
+};
 
 #[allow(clippy::too_many_arguments)]
 unsafe extern "C" fn page_detour(

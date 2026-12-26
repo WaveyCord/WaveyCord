@@ -13,6 +13,11 @@ mod style;
 mod ui;
 mod web;
 
+/// Every change to Discord, for trying them against a version of it.
+pub fn patches() -> Vec<&'static dyn engine::patch::AnyPatch> {
+    [patches::settings::PATCHES, api::PATCHES].concat()
+}
+
 #[used]
 #[cfg_attr(target_os = "linux", unsafe(link_section = ".init_array"))]
 #[cfg_attr(target_os = "macos", unsafe(link_section = "__DATA,__mod_init_func"))]

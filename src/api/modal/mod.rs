@@ -6,7 +6,10 @@ mod keys;
 
 use crate::{
     api::{App, messages},
-    engine::{find::modal::Modals, hook},
+    engine::{
+        find::modal::{self, Modals},
+        patch::{Patch, function},
+    },
     guard,
     ui::AnyElement,
 };
@@ -79,24 +82,24 @@ pub fn ready() -> bool {
     LAYER.get().is_some() && guard::allowed(guard::Part::Modal)
 }
 
-pub(super) fn install(found: Modals) -> Result<(), String> {
-    let escape = found.escape.as_ref().map(|stack| {
-        let call = escape as *const () as usize;
-        let methods = std::ptr::with_exposed_provenance::<[usize; 3]>(stack.methods);
-        // SAFETY: the table that was found, in the mapped program.
-        let [_, size, align] = unsafe { methods.read() };
-        [0, size, align, call, call, call]
-    });
-    let layer = found.layer;
-    let _ = SYMBOLS.set(Symbols { found, escape });
-    // SAFETY: Discord's threads have not started, and the detour takes what the
-    // layer's render does.
-    unsafe {
-        let original = hook::entry(layer, layer_detour as *const () as usize)?;
-        let _ = LAYER.set(std::mem::transmute::<usize, LayerFn>(original));
-    }
-    Ok(())
-}
+pub(super) static PATCH: Patch<Modals> = Patch {
+    name: "Modals",
+    plugins: &["every plugin"],
+    find: |discord| modal::find(discord.index, discord.ui()?),
+    replacement: &[function(|found| found.layer, &LAYER, layer_detour)],
+    ready: |found| {
+        let escape = found.escape.as_ref().map(|stack| {
+            let call = escape as *const () as usize;
+            let methods = std::ptr::with_exposed_provenance::<[usize; 3]>(stack.methods);
+            // SAFETY: the table that was found, in the mapped program.
+            let [_, size, align] = unsafe { methods.read() };
+            [0, size, align, call, call, call]
+        });
+        let _ = SYMBOLS.set(Symbols { found, escape });
+        Ok(())
+    },
+    ..Patch::BASE
+};
 
 /// Opens a dialog for `prompt` over the settings.
 pub fn ask(prompt: Prompt, app: &App) {
