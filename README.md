@@ -195,6 +195,17 @@ Watcher state and logs:
 - Linux: `${XDG_CACHE_HOME:-~/.cache}/waveycord-mod/updates/`
 - macOS: `~/Library/Caches/Waveycord/updates/`
 
+To see what a version of Discord would break, without starting it:
+
+```sh
+waveycord-mod check /path/to/discord-phoenix
+```
+
+Every three hours, `.github/workflows/discord.yml` looks for new desktop versions of
+Discord, runs that on those WaveyCord supports (Linux), and writes what it finds to the
+branch `discord-versions`. A new version that breaks something also gets a comment on the
+latest commit, with the plugins it breaks. It cannot tell what only shows once Discord runs.
+
 The watcher is not installed as a login service. It starts with Waveycord and
 can be stopped independently. No mod binaries are downloaded automatically.
 

@@ -3,6 +3,7 @@
 //!
 //! Only Linux on x86-64 is supported. Elsewhere [`image::Image::loaded`] and
 //! the functions of [`hook`] report so.
+pub mod check;
 pub mod find;
 pub mod hook;
 pub mod image;
@@ -25,7 +26,19 @@ pub fn one<T: Ord>(mut found: Vec<T>, what: &str) -> Result<T, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::one;
+    use super::{check, image::Image, index::Index, one};
+
+    /// Against Discord's own binary: `WAVEYCORD_BINARY=... cargo test -- --ignored`.
+    #[test]
+    #[ignore = "needs WAVEYCORD_BINARY"]
+    fn finds_everything_in_discord() {
+        let path = std::env::var_os("WAVEYCORD_BINARY").expect("WAVEYCORD_BINARY");
+        let index = Index::new(Image::open(path.as_ref()).unwrap()).unwrap();
+        let missing = check::check(&index)
+            .into_iter()
+            .filter_map(|part| Some(format!("{}: {}", part.name, part.problem?)));
+        assert_eq!(missing.collect::<Vec<_>>(), [""; 0]);
+    }
 
     #[test]
     fn one_demands_exactly_one_distinct_item() {

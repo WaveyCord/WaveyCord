@@ -1,5 +1,9 @@
 use std::{env, io};
-use waveycord_mod::{elf::Image, plugins};
+use waveycord_mod::{
+    elf,
+    engine::{check, image::Image, index::Index},
+    plugins,
+};
 
 fn main() {
     if let Err(error) = run() {
@@ -50,6 +54,12 @@ fn run() -> io::Result<()> {
                 .ok_or_else(|| io::Error::other("prepare requires a Phoenix executable path"))?;
             updates::prepare(std::path::Path::new(&binary))
         }
+        Some("check") => {
+            let binary = args
+                .next()
+                .ok_or_else(|| io::Error::other("check requires a Phoenix executable path"))?;
+            check(std::path::Path::new(&binary))
+        }
         Some("watch") => {
             if args.next().as_deref() == Some(std::ffi::OsStr::new("stop")) {
                 updates::stop()
@@ -62,7 +72,7 @@ fn run() -> io::Result<()> {
                 .next()
                 .ok_or_else(|| io::Error::other("inspect requires a Phoenix binary path"))?;
             let bytes = std::fs::read(file)?;
-            let image = Image::parse(&bytes)?;
+            let image = elf::Image::parse(&bytes)?;
             for (id, kind) in [
                 ("$Root", 0),
                 ("developer_section", 1),
@@ -88,6 +98,7 @@ fn run() -> io::Result<()> {
                  inspect <binary>  Locate native settings descriptors without modifying anything\n\
                   launch [args...]  Start Phoenix with the native settings adapter\n\n\
                   prepare <binary>  Validate hooks before a downloaded update starts\n\
+                  check <binary>    Tell which plugins a version of Discord would break\n\
                   watch [stop]      Run or stop background update preparation\n\n\
                  install           Add a separate Waveycord application shortcut\n\
                  uninstall         Remove only Waveycord's shortcuts\n\n\
@@ -98,6 +109,28 @@ fn run() -> io::Result<()> {
         _ => Err(io::Error::other("unknown command; use --help")),
     }
 }
+
+/// Writes a table of what plugins need of Discord, and fails if any of it is missing.
+fn check(binary: &std::path::Path) -> io::Result<()> {
+    let index = Index::new(Image::open(binary)?).map_err(io::Error::other)?;
+    let parts = check::check(&index);
+    println!("| Part of Discord | Works | Plugins that need it |\n| --- | --- | --- |");
+    for part in &parts {
+        let works = part.problem.as_ref().map_or("yes".into(), |problem| {
+            format!("**no**, {}", problem.replace('|', "/"))
+        });
+        println!("| {} | {works} | {} |", part.name, part.plugins.join(", "));
+    }
+    let broken = parts.iter().filter(|part| part.problem.is_some()).count();
+    if broken > 0 {
+        return Err(io::Error::other(format!(
+            "{broken} of {} parts would not work",
+            parts.len()
+        )));
+    }
+    Ok(())
+}
+
 mod install;
 mod platform;
 mod updates;

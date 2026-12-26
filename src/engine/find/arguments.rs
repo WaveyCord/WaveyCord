@@ -1,5 +1,4 @@
-//! Checks that a hook passes on all that the hooked function takes. Those past the first
-//! six are on the stack, where one that is not passed on is whatever was there before.
+//! How many arguments a function takes past the first six, which are on the stack.
 use crate::engine::index::Index;
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
 
