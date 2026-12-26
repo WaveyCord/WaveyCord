@@ -50,7 +50,7 @@ pub const PLUGIN: Plugin = Plugin {
             decorations::everywhere(shows());
             show_badges();
         },
-        settings: Some(|_| kit::open(NAME)),
+        settings: Some(|app| kit::open(NAME, app)),
     }),
     page: Some(draw),
 };

@@ -1,6 +1,7 @@
 //! Messages that were on screen stay when they are deleted, in red, and show what they said before an edit.
 //! Nothing is written to disk.
 mod events;
+mod history;
 mod log;
 mod look;
 mod menu;
@@ -14,17 +15,18 @@ use crate::{
     api::{
         self,
         deleted::{self, Keeper},
-        flux,
+        flux, groups,
         menus::{self, Menu},
         messages::{self},
         texts, theme, user,
+        views::{self, View},
     },
     plugins::{Controls, Plugin},
     ui::kit,
 };
 use events::{learn, logged};
 use log::log;
-use look::{above, highlighted, look};
+use look::{above, attachments, collapsed, embeds, highlighted, look, stickers};
 use menu::{channel_items, items};
 use page::draw;
 use settings::SETTINGS;
@@ -40,18 +42,21 @@ pub const PLUGIN: Plugin = Plugin {
     needs: &[
         &deleted::PATCH,
         &flux::PATCH,
+        &groups::PATCH,
         &menus::PATCH,
         &texts::PATCH,
         &theme::PATCH,
         &user::CLIENTS,
         &user::PATCH,
+        &views::GRAY,
+        &views::STICKERS,
     ],
     start: Some(start),
     controls: Some(&Controls {
         ready: || READY.load(Ordering::Acquire),
         enabled: || SETTINGS.get().enabled,
         switch: || SETTINGS.change(|settings| settings.enabled = !settings.enabled),
-        settings: Some(|_| kit::open(NAME)),
+        settings: Some(|app| kit::open(NAME, app)),
     }),
     page: Some(draw),
 };
@@ -73,6 +78,11 @@ fn start() -> Result<(), String> {
     deleted::keep(Keeper { wants, kept });
     messages::restyle(look);
     texts::above(above);
+    texts::on_edited(history::wanted, history::open);
+    groups::collapse(collapsed);
+    views::patch(View::Attachments, attachments);
+    views::patch(View::Embeds, embeds);
+    views::patch(View::Stickers, stickers);
     // A deleted message has no buttons.
     texts::without_buttons(|id| SETTINGS.get().enabled && highlighted(&log(), id));
     menus::patch(Menu::Message, items);

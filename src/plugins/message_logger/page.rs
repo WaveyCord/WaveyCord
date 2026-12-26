@@ -23,6 +23,13 @@ pub(super) fn draw(page: &mut Page) {
         |_| SETTINGS.change(|settings| settings.log_deletes = !settings.log_deletes),
     );
     page.toggle(
+        "collapse",
+        "Collapse Deleted",
+        "Whether to collapse deleted messages, similar to blocked messages",
+        now.collapse_deleted,
+        |_| SETTINGS.change(|settings| settings.collapse_deleted = !settings.collapse_deleted),
+    );
+    page.toggle(
         "edits",
         "Log Edits",
         "Whether to log edited messages",

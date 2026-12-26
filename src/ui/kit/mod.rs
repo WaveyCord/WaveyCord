@@ -8,21 +8,16 @@ use super::{
     page::redraw,
     strings::keep,
     symbols::SYMBOLS,
-    wording::words,
+    wording::{body, words},
 };
 use crate::{
     api::{App, messages, modal},
     engine::find::ui::Ui as Symbols,
-    plugins::{PLUGINS, Plugin},
+    plugins::PLUGINS,
     style::{ALIGN_CENTER, Style},
 };
 pub use select::select;
-use std::{
-    cell::{Cell, RefCell},
-    collections::HashMap,
-    ffi::c_void,
-    rc::Rc,
-};
+use std::{cell::RefCell, collections::HashMap, ffi::c_void, rc::Rc};
 
 /// What a button or a press does.
 pub type Run = Rc<dyn Fn(&App)>;
@@ -33,8 +28,8 @@ thread_local! {
     static ACTIONS: RefCell<Vec<(Run, &'static Handler)>> = const { RefCell::new(Vec::new()) };
     /// What each field on the page last said.
     static TYPED: RefCell<HashMap<String, String>> = RefCell::default();
-    /// The plugin whose settings are open.
-    static OPENED: Cell<Option<&'static Plugin>> = const { Cell::new(None) };
+    /// What is open.
+    static OPENED: RefCell<Option<Rc<Sheet>>> = const { RefCell::new(None) };
 }
 
 /// Keeps `run` as the action `name` from now on, and gives its place.
@@ -82,24 +77,47 @@ unsafe extern "C" fn clicked(
     unsafe { run(at.cast::<usize>().read(), app) };
 }
 
-/// Opens the settings of the plugin `name`, over the list.
-pub fn open(name: &str) {
-    TYPED.with_borrow_mut(HashMap::clear);
-    OPENED.set(PLUGINS.iter().find(|plugin| plugin.name == name));
+/// Something to open in Discord's own modal, over all else.
+pub struct Sheet {
+    /// Tells what is on it from what is on others.
+    pub name: &'static str,
+    pub title: &'static str,
+    /// What it is about, or nothing.
+    pub about: &'static str,
+    pub draw: Rc<dyn Fn(&mut Page)>,
 }
 
-/// Closes them again, and tells whether they were open.
+/// Opens the settings of the plugin `name`.
+pub fn open(name: &str, app: &App) {
+    let found = PLUGINS.iter().find(|plugin| plugin.name == name);
+    if let Some((plugin, draw)) = found.and_then(|plugin| Some((plugin, plugin.page?))) {
+        let sheet = Sheet {
+            name: plugin.name,
+            title: plugin.name,
+            about: plugin.description,
+            draw: Rc::new(draw),
+        };
+        show(sheet, app);
+    }
+}
+
+pub fn show(sheet: Sheet, app: &App) {
+    TYPED.with_borrow_mut(HashMap::clear);
+    OPENED.set(Some(Rc::new(sheet)));
+    unsafe { redraw(app.as_ptr()) };
+}
+
+/// Closes what is open, and tells whether something was.
 pub fn close() -> bool {
     OPENED.take().is_some()
 }
 
-/// The plugin whose settings are open, and those.
+/// What is open, and all that is on it.
 ///
 /// # Safety
 /// `window` and `app` are the live ones of the current render.
-pub unsafe fn opened(window: *mut c_void, app: *mut c_void) -> Option<(&'static Plugin, Div)> {
-    let plugin = OPENED.get()?;
-    let draw = plugin.page?;
+pub unsafe fn opened(window: *mut c_void, app: *mut c_void) -> Option<(Rc<Sheet>, Div)> {
+    let sheet = OPENED.with_borrow(Clone::clone)?;
     let symbols = SYMBOLS.get()?;
     let style = symbols.style.as_ref()?;
     let mut page = Page {
@@ -109,16 +127,16 @@ pub unsafe fn opened(window: *mut c_void, app: *mut c_void) -> Option<(&'static 
             pen.shrinkable();
             pen.gap(1.5);
         })),
-        name: plugin.name,
+        name: sheet.name,
         changing: false,
         window,
         app,
     };
-    draw(&mut page);
+    (sheet.draw)(&mut page);
     if page.changing {
         unsafe { messages::next_frame(window, app) };
     }
-    Some((plugin, page.root?))
+    Some((sheet, page.root?))
 }
 
 /// One of a row of buttons.
@@ -160,6 +178,11 @@ impl Page<'_> {
 
     pub fn heading(&mut self, text: &str) {
         self.add(words(self.symbols, true, keep(text)));
+    }
+
+    /// Text as in a message, but for its formatting.
+    pub fn text(&mut self, text: &str) {
+        self.add(body(self.symbols, keep(text)));
     }
 
     pub fn line(&mut self, text: &str) {

@@ -25,6 +25,7 @@ use std::{ffi::c_void, sync::OnceLock};
 use toolbar::{
     ATTACH, REACT, RECEIVE, RECORD, attach_detour, react_detour, receive_detour, record_detour,
 };
+pub(super) use toolbar::{command_of, commands};
 pub use types::{
     Accessories, Accessory, Button, Colors, Link, Look, Message, Place, Press, Restyle, Strip,
 };

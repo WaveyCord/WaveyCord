@@ -117,6 +117,22 @@ pub fn find(index: &Index, text_color: usize) -> Result<Nodes, String> {
     })
 }
 
+/// `saturate(node, f32) -> node`, of all that is in it: a page of Discord's that shows what
+/// it can draw has something gray, which is not saturated at all.
+pub fn saturate(index: &Index) -> Result<usize, String> {
+    let shown = index.users(b"grayscale(100%)").into_iter();
+    let shown = shown.flat_map(|function| index.calls(function));
+    let found = shown.map(|(_, callee)| callee).filter(|&each| {
+        // It keeps a whole number, one more than how many hundredths there are.
+        index.function(each).is_some_and(|own| own.len() < 0xC0)
+            && index
+                .code(each)
+                .iter()
+                .any(|one| one.mnemonic() == Mnemonic::Inc && one.op0_register() == Register::AL)
+    });
+    one(found.collect(), "what takes the color out of a node")
+}
+
 /// The code of `function` up to where it returns, and what that calls.
 fn body(index: &Index, function: usize) -> (Vec<Instruction>, Vec<usize>) {
     let mut code = index.code(function);

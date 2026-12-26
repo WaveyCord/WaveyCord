@@ -1,6 +1,10 @@
 //! A chat row's text: what adds it to the row, what draws it once it is parsed, and
 //! what copies a parsed text. Also the buttons over a hovered row.
-use super::{calling, content};
+use super::{
+    calling, content,
+    edited::{self, Clicks},
+    message::Messages,
+};
 use crate::engine::{index::Index, one};
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
 use std::collections::BTreeSet;
@@ -26,12 +30,14 @@ pub struct Texts {
     pub buttons: usize,
     /// `free(&node)`.
     pub free: usize,
+    /// How to have the label take clicks.
+    pub clicks: Option<Clicks>,
 }
 
 /// A parsed text: a `Vec` of blocks, then two flags.
 pub const TEXT: usize = 0x20;
 
-pub fn find(index: &Index) -> Result<Texts, String> {
+pub fn find(index: &Index, messages: &Messages) -> Result<Texts, String> {
     let emojis = content::emojis(index)?;
     let body = emojis.body;
     let callees = |function: usize| {
@@ -120,6 +126,9 @@ pub fn find(index: &Index) -> Result<Texts, String> {
         drop,
         buttons: one(buttons.collect(), "a row's buttons")?,
         free: one(free.collect(), "what frees a node")?,
+        clicks: edited::find(index, messages)
+            .inspect_err(|error| eprintln!("[waveycord] \"(edited)\" takes no clicks: {error}"))
+            .ok(),
     })
 }
 

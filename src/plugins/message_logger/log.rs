@@ -31,6 +31,8 @@ pub(super) struct Log {
     /// Deleted ones that were let go of. They may be drawn once more before Discord has
     /// removed them, which must not have them logged again.
     pub(in crate::plugins) gone: HashSet<u64>,
+    /// When each edited message first said what is known of it.
+    pub(in crate::plugins) since: HashMap<u64, String>,
     /// What each edited message said before, the oldest first.
     pub(in crate::plugins) edits: HashMap<u64, Vec<Edit>>,
 }
@@ -53,8 +55,10 @@ impl Log {
             return;
         }
         let said = before["content"].as_str().unwrap_or_default().to_owned();
+        let since = said_at(before);
         *before = message.clone();
         if edits && !message["edited_timestamp"].is_null() && !said.is_empty() {
+            self.since.entry(id).or_insert(since);
             let texts = self.edits.entry(id).or_default();
             texts.push(Edit {
                 content: said,
@@ -64,7 +68,7 @@ impl Log {
                     .to_owned(),
             });
             if texts.len() > MOST_EDITS {
-                texts.remove(0);
+                self.since.insert(id, texts.remove(0).at);
             }
         }
     }
@@ -73,9 +77,26 @@ impl Log {
         if let Some(oldest) = self.order.pop_front() {
             self.seen.remove(&oldest);
             self.edits.remove(&oldest);
+            self.since.remove(&oldest);
             self.deleted.remove(&oldest);
             self.plain.remove(&oldest);
         }
+    }
+
+    /// All that the message `id` is known to have said and since when, the last being what
+    /// it says now.
+    pub(in crate::plugins) fn history(&self, id: u64) -> Option<Vec<Edit>> {
+        let now = self.seen.get(&id)?;
+        let edits = self.edits.get(&id).map_or(&[][..], Vec::as_slice);
+        let first = self.since.get(&id).cloned();
+        let since = [first.unwrap_or_else(|| said_at(now))];
+        let since = since
+            .into_iter()
+            .chain(edits.iter().map(|edit| edit.at.clone()));
+        let said = edits.iter().map(|edit| edit.content.clone());
+        let said = said.chain([now["content"].as_str().unwrap_or_default().to_owned()]);
+        let states = said.zip(since).map(|(content, at)| Edit { content, at });
+        Some(states.collect())
     }
 
     /// The messages of `channel` of which something is logged.
@@ -95,6 +116,7 @@ impl Log {
     /// Lets go of what was logged of a message, and gives it if it was deleted.
     pub(in crate::plugins) fn clear(&mut self, id: u64) -> Option<Value> {
         self.edits.remove(&id);
+        self.since.remove(&id);
         self.plain.remove(&id);
         if !self.deleted.remove(&id) {
             return None;
@@ -104,6 +126,13 @@ impl Log {
         self.order.retain(|known| *known != id);
         self.seen.remove(&id)
     }
+}
+
+/// Since when a message says what it does.
+fn said_at(message: &Value) -> String {
+    let edited = message["edited_timestamp"].as_str();
+    let at = edited.or_else(|| message["timestamp"].as_str());
+    at.unwrap_or_default().to_owned()
 }
 
 pub(super) fn log() -> MutexGuard<'static, Log> {

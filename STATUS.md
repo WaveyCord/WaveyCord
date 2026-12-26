@@ -17,7 +17,7 @@ enough. Update this table whenever a plugin is tried or changed.
 | CoreUtils | ✅ Works | Tried December 25, 2026. Not tried: the warning at the top of Experiments. Missing: the setting that puts Discord's developer menu in the toolbar |
 | ForceOwnerCrown | ✅ Works | Tried December 26, 2026 |
 | HideMedia | ✅ Works | Tried December 25, 2026 |
-| MessageLogger | ✅ Works | Tried December 25, 2026, but for what is missing below |
+| MessageLogger | ✅ Works | Tried December 25, 2026, but for what is not tried below |
 | MutedServersActivityBadge | ⬜ Not tried | Written December 26, 2026 |
 | NoMaskedUrlPaste | ✅ Works | Tried December 26, 2026 |
 | NoTypingAnimation | ✅ Works | Tried December 26, 2026 |
@@ -47,6 +47,6 @@ crashes like that again, `~/.config/waveycord-mod/last-crash.txt` has where.
 | Remove Message History, edited | ✅ Works | Tried December 25, 2026 |
 | Toggle Deleted Highlight | ✅ Works | Tried December 26, 2026 |
 | Clear Message Log | ✅ Works | Tried December 26, 2026 |
-| Edit history window | Missing | |
-| Collapse Deleted | Missing | |
-| Gray images on deleted messages | Missing | |
+| Edit history window | ⬜ Not tried | Written December 26, 2026. Shows the text without its formatting |
+| Collapse Deleted | ⬜ Not tried | Written December 26, 2026. Off by default. Messages already on screen follow once Discord restarts |
+| Gray images on deleted messages | ⬜ Not tried | Written December 26, 2026. Missing: the color coming back when hovered, emojis, and images in embeds that have text |

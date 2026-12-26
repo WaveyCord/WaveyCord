@@ -41,6 +41,17 @@ pub(super) fn muted(symbols: &Symbols, line: &'static str) -> Div {
 
 /// A line of Discord's own text, wrapping where it has to: a heading, or muted.
 pub(super) fn words(symbols: &Symbols, heading: bool, line: &'static str) -> Div {
+    set(symbols, heading.then_some(symbols.title), line)
+}
+
+/// Text in the size and the color of most of Discord's.
+pub(super) fn body(symbols: &Symbols, line: &'static str) -> Div {
+    const BODY: u32 = 0xF;
+    set(symbols, Some(BODY), line)
+}
+
+/// Text in one of Discord's styles, by its number, or muted.
+fn set(symbols: &Symbols, typography: Option<u32>, line: &'static str) -> Div {
     // Text wraps in a column as wide as its parent, which a row does not limit.
     let mut parent = column(symbols);
     if let Some(style) = &symbols.style {
@@ -51,7 +62,7 @@ pub(super) fn words(symbols: &Symbols, heading: bool, line: &'static str) -> Div
     let line = SharedString::new(line);
     // SAFETY: Discord's own builders, into buffers larger than their types.
     unsafe {
-        if heading {
+        if let Some(typography) = typography {
             std::mem::transmute::<
                 usize,
                 unsafe extern "C" fn(
@@ -62,7 +73,7 @@ pub(super) fn words(symbols: &Symbols, heading: bool, line: &'static str) -> Div
                 ) -> *mut Button,
             >(symbols.text_styled)(
                 &mut native,
-                symbols.title,
+                typography,
                 &line,
                 symbols.caller as *const c_void,
             );

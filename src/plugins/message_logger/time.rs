@@ -3,14 +3,43 @@
 /// A moment like `2026-12-25T17:32:13.67+00:00` as Discord has it in English, here:
 /// `Friday, December 25, 2026 at 5:32 PM`.
 pub(super) fn when(moment: &str) -> Option<String> {
-    let seconds = seconds(moment)?;
+    said(&here(seconds(moment)?)?)
+}
+
+/// A moment as Discord has it next to a name: `Today at 5:32 PM`, or `12/25/2026 5:32 PM`.
+pub(super) fn short(moment: &str) -> Option<String> {
+    let then = here(seconds(moment)?)?;
+    // SAFETY: it may be given nothing to write to.
+    let now = unsafe { libc::time(std::ptr::null_mut()) };
+    Some(near(&then, &here(now)?, &here(now - 86_400)?))
+}
+
+pub(super) fn near(then: &libc::tm, today: &libc::tm, yesterday: &libc::tm) -> String {
+    let of = |day: &libc::tm| (day.tm_year, day.tm_yday) == (then.tm_year, then.tm_yday);
+    let clock = clock(then);
+    if of(today) {
+        return format!("Today at {clock}");
+    }
+    if of(yesterday) {
+        return format!("Yesterday at {clock}");
+    }
+    let (month, day, year) = (then.tm_mon + 1, then.tm_mday, then.tm_year + 1900);
+    format!("{month:02}/{day:02}/{year} {clock}")
+}
+
+fn clock(here: &libc::tm) -> String {
+    let hour = (here.tm_hour + 11) % 12 + 1;
+    let half = if here.tm_hour < 12 { "AM" } else { "PM" };
+    format!("{hour}:{:02} {half}", here.tm_min)
+}
+
+/// A moment by this computer's clock.
+fn here(seconds: i64) -> Option<libc::tm> {
     // SAFETY: plain numbers, for which nothing is a value too.
     let mut here = unsafe { std::mem::zeroed::<libc::tm>() };
     // SAFETY: both are live, and it keeps neither.
-    if unsafe { libc::localtime_r(&raw const seconds, &raw mut here) }.is_null() {
-        return None;
-    }
-    said(&here)
+    let done = unsafe { libc::localtime_r(&raw const seconds, &raw mut here) };
+    (!done.is_null()).then_some(here)
 }
 
 pub(super) fn said(here: &libc::tm) -> Option<String> {
@@ -39,13 +68,11 @@ pub(super) fn said(here: &libc::tm) -> Option<String> {
     ];
     let day = DAYS.get(usize::try_from(here.tm_wday).ok()?)?;
     let month = MONTHS.get(usize::try_from(here.tm_mon).ok()?)?;
-    let hour = (here.tm_hour + 11) % 12 + 1;
-    let half = if here.tm_hour < 12 { "AM" } else { "PM" };
     Some(format!(
-        "{day}, {month} {}, {} at {hour}:{:02} {half}",
+        "{day}, {month} {}, {} at {}",
         here.tm_mday,
         here.tm_year + 1900,
-        here.tm_min
+        clock(here)
     ))
 }
 

@@ -130,3 +130,51 @@ fn a_channel_is_cleared_of_all_that_was_logged_in_it() {
     assert!(log.of_channel(7).is_empty());
     assert!(!log.seen.contains_key(&1) && log.seen.contains_key(&2));
 }
+
+#[test]
+fn the_history_has_each_text_with_when_it_was_first_said() {
+    let said = |text: &str, edited: Option<&str>| json!({ "content": text, "timestamp": "sent", "edited_timestamp": edited });
+    let states = |log: &Log| {
+        let states = log.history(1).unwrap().into_iter();
+        states
+            .map(|state| format!("{} {}", state.at, state.content))
+            .collect::<Vec<_>>()
+    };
+    let mut log = Log::default();
+    assert!(log.history(1).is_none());
+    log.note(1, &said("a", None), true);
+    assert_eq!(states(&log), ["sent a"]);
+    log.note(1, &said("b", Some("first")), true);
+    log.note(1, &said("c", Some("second")), true);
+    assert_eq!(states(&log), ["sent a", "first b", "second c"]);
+    // One that was edited before it was seen starts there.
+    let mut late = Log::default();
+    late.note(1, &said("b", Some("first")), true);
+    late.note(1, &said("c", Some("second")), true);
+    assert_eq!(states(&late), ["first b", "second c"]);
+    // When the oldest text is let go of, the next one keeps its own time.
+    for number in 0..MOST_EDITS {
+        log.note(
+            1,
+            &said(&number.to_string(), Some(&format!("at {number}"))),
+            true,
+        );
+    }
+    assert_eq!(states(&log)[0], "second c");
+    assert_eq!(states(&log).len(), MOST_EDITS + 1);
+}
+
+#[test]
+fn a_moment_is_told_by_how_near_it_is() {
+    // SAFETY: plain numbers.
+    let mut then = unsafe { std::mem::zeroed::<libc::tm>() };
+    (then.tm_year, then.tm_mon, then.tm_mday, then.tm_yday) = (126, 0, 1, 0);
+    (then.tm_hour, then.tm_min) = (17, 5);
+    let (mut next, mut later) = (then, then);
+    next.tm_yday = 1;
+    later.tm_yday = 2;
+    let near = super::time::near;
+    assert_eq!(near(&then, &then, &later), "Today at 5:05 PM");
+    assert_eq!(near(&then, &next, &then), "Yesterday at 5:05 PM");
+    assert_eq!(near(&then, &later, &next), "01/01/2026 5:05 PM");
+}

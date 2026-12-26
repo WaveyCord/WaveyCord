@@ -97,8 +97,12 @@ logged.
 
 The log is only in memory. It holds the last 2000 messages and is gone when Discord closes.
 
-Missing: the edit history window behind "(edited)", Collapse Deleted, and gray images on
-deleted messages.
+Click "(edited)" for a window with everything the message has said. Images of deleted
+messages are gray. **Collapse Deleted** in its settings puts deleted messages in one line, as
+Discord does with blocked ones.
+
+Missing: formatting in that window, color coming back when you hover a gray image, and gray
+emojis.
 
 ### PlatformIndicators
 
@@ -165,7 +169,8 @@ registers what it needs.
 | `api::composer` | Adds chat bar buttons |
 | `api::rail` | Adds buttons to the server list |
 | `api::deleted` | Keeps deleted messages |
-| `api::texts` | Shows earlier texts above a message and hides its hover buttons |
+| `api::groups` | Collapses messages into one line |
+| `api::texts` | Shows earlier texts above a message, takes clicks on "(edited)" and hides hover buttons |
 | `api::theme` | Gives parts of the drawing other theme colors |
 | `api::parts` | Hides a message's emojis |
 | `api::links` | Leaves out link warnings |
@@ -177,7 +182,7 @@ registers what it needs.
 | `api::read` | Marks servers as read |
 | `api::user` | Tells who is signed in |
 | `api::experiments` | Puts a warning at the top of Experiments |
-| `api::modal` | Asks for text in Discord's own modal |
+| `api::modal` | Opens Discord's own modal, to ask for text or for what `ui::kit` draws |
 | `api::http` | Sends REST requests through Discord's client, and changes, holds or blocks its requests |
 | `api::flux` | Drops, changes or dispatches gateway events |
 

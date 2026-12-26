@@ -32,6 +32,7 @@ type OneFn = unsafe extern "C" fn(*const u8, *const c_void) -> Node;
 type ManyFn = unsafe extern "C" fn(*mut [usize; 3], *const u8, *const c_void) -> *mut [usize; 3];
 type StyleFn = unsafe extern "C" fn(*const Node) -> *mut u8;
 type ChildFn = unsafe extern "C" fn(Node, Node) -> Node;
+type SaturateFn = unsafe extern "C" fn(Node, f32) -> Node;
 type EmptyFn = unsafe extern "C" fn() -> Node;
 /// `list(out, node) -> out`, a `Vec` holding `node`.
 type ListFn = unsafe extern "C" fn(*mut [usize; 3], Node) -> *mut [usize; 3];
@@ -58,6 +59,8 @@ pub enum Draw {
     Nothing,
     /// Built but not laid out, so that its images stay loaded for when it shows.
     Unseen,
+    /// As Discord draws it, but without any color.
+    Gray,
     /// As a line of Discord's small muted text, in italics.
     Text(&'static str),
 }
@@ -88,6 +91,7 @@ static LAYOUT: OnceLock<(StyleFn, usize)> = OnceLock::new();
 static LIST: OnceLock<ListFn> = OnceLock::new();
 static TEXT: OnceLock<Text> = OnceLock::new();
 static CHILD: OnceLock<ChildFn> = OnceLock::new();
+static SATURATE: OnceLock<SaturateFn> = OnceLock::new();
 static PATCHES: RwLock<Vec<(View, Patch)>> = RwLock::new(Vec::new());
 
 /// Has `patch` decide each time a `view` draws. The first to change it wins.
@@ -145,6 +149,26 @@ pub(crate) static STICKERS: patch::Patch<node::View> = patch::Patch {
     },
     ..patch::Patch::BASE
 };
+
+/// After [`install`].
+pub(crate) static GRAY: patch::Patch<usize> = patch::Patch {
+    name: "Gray images",
+    find: |discord| node::saturate(discord.index),
+    ready: |found| {
+        let _ = SATURATE.set(unsafe { std::mem::transmute::<usize, SaturateFn>(found) });
+        Ok(())
+    },
+    ..patch::Patch::BASE
+};
+
+/// `node` without any color, if that can be done.
+unsafe fn gray(node: Node) -> Node {
+    match SATURATE.get() {
+        // SAFETY: it takes the live node over and gives it back.
+        Some(saturate) => unsafe { saturate(node, 0.0) },
+        None => node,
+    }
+}
 
 fn take_over(view: node::View, one: OneFn, many: ManyFn, slot: &OnceLock<Original>) {
     let entry = |at: usize| (view.methods + at) as *mut usize;
@@ -326,6 +350,7 @@ unsafe extern "C" fn one_detour<const KIND: usize>(
             Draw::Keep => (original.one)(view, context),
             Draw::Nothing => EMPTY.wait()(),
             Draw::Unseen => unseen(original, view, context),
+            Draw::Gray => gray((original.one)(view, context)),
             Draw::Text(line) => text_node(line),
         }
     }
@@ -346,6 +371,15 @@ unsafe extern "C" fn many_detour<const KIND: usize>(
                 out
             }
             Draw::Unseen => LIST.wait()(out, unseen(original, view, context)),
+            Draw::Gray => {
+                let out = (original.many)(out, view, context);
+                let [_, nodes, length] = out.read();
+                let nodes = std::ptr::with_exposed_provenance_mut::<Node>(nodes);
+                for at in 0..length {
+                    nodes.add(at).write(gray(nodes.add(at).read()));
+                }
+                out
+            }
             Draw::Text(line) => LIST.wait()(out, text_node(line)),
         }
     }

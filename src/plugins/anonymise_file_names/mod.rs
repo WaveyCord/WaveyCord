@@ -29,7 +29,7 @@ pub const PLUGIN: Plugin = Plugin {
         ready: || READY.load(Ordering::Acquire),
         enabled: || SETTINGS.get().enabled,
         switch: || SETTINGS.change(|settings| settings.enabled = !settings.enabled),
-        settings: Some(|_| kit::open(NAME)),
+        settings: Some(|app| kit::open(NAME, app)),
     }),
     page: Some(draw),
 };

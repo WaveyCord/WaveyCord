@@ -7,6 +7,7 @@
 //! - [`composer`] adds buttons to the chat bar.
 //! - [`decorations`] adds icons after the name in a message.
 //! - [`deleted`] keeps messages that were deleted.
+//! - [`groups`] collapses messages into one line.
 //! - [`links`] leaves out warnings about links.
 //! - [`paste`] tells what a link pasted over text becomes.
 //! - [`activity`] keeps the voice badge of muted servers.
@@ -32,6 +33,7 @@ pub mod decorations;
 pub mod deleted;
 pub mod experiments;
 pub mod flux;
+pub mod groups;
 pub mod http;
 mod icons;
 pub mod links;
@@ -94,6 +96,7 @@ pub static PATCHES: &[&dyn AnyPatch] = &[
     &views::PATCH,
     &parts::PATCH,
     &views::STICKERS,
+    &views::GRAY,
     &decorations::PATCH,
     &experiments::PATCH,
     &ui::TOOLTIPS,
@@ -117,6 +120,7 @@ pub static PATCHES: &[&dyn AnyPatch] = &[
     &theme::PATCH,
     &texts::PATCH,
     &deleted::PATCH,
+    &groups::PATCH,
     &flux::PATCH,
 ];
 

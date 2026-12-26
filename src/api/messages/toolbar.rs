@@ -4,7 +4,12 @@ use super::{
     registry::{BUTTONS, list},
     seen::{BUILDING, PRESSES, get},
 };
-use crate::{api::App, engine::find::message::COMMAND_MESSAGE, guard, ui::SharedString};
+use crate::{
+    api::{App, texts},
+    engine::find::message::COMMAND_MESSAGE,
+    guard,
+    ui::SharedString,
+};
 use std::{ffi::c_void, sync::OnceLock};
 
 pub(super) type Node = *mut c_void;
@@ -114,9 +119,23 @@ pub(super) fn press(message: u64, button: &'static str) -> u64 {
     })
 }
 
+/// What a command that is a press of `button` has for its message.
+pub(in crate::api) fn command_of(message: u64, button: &'static str) -> u64 {
+    OURS | press(message, button)
+}
+
+/// Tells how Discord's commands about one message open.
+pub(in crate::api) fn commands(tags: [u64; 2]) {
+    let _ = COMMAND.set(tags);
+}
+
 /// Runs the click of the button that `press` stands for.
 pub(super) unsafe fn click(press: u64, app: *mut c_void) {
     let press = PRESSES.with_borrow(|presses| presses.get(usize::try_from(press).ok()?).copied());
+    if let Some((message, texts::EDITED)) = press {
+        texts::pressed(message, &unsafe { App::new(app) });
+        return;
+    }
     let Some((message, button)) = press.and_then(|(message, id)| {
         let button = list(&BUTTONS).into_iter().find(|button| button.id == id)?;
         Some((get(message)?, button))

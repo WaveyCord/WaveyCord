@@ -32,8 +32,8 @@ pub(super) unsafe extern "C" fn layer_detour(
             let app = cx.read();
             let asked = OPEN.with_borrow(|prompt| ask(symbols, prompt.as_ref()?, window, app));
             let dialog = asked.or_else(|| {
-                let (plugin, body) = kit::opened(window, app)?;
-                modal(symbols, plugin.name, plugin.description, body, None)
+                let (sheet, body) = kit::opened(window, app)?;
+                modal(symbols, sheet.title, sheet.about, body, None)
             });
             if let Some(dialog) = dialog {
                 guard::acting(guard::Part::Modal);
@@ -76,7 +76,9 @@ unsafe fn modal(
         let new: unsafe extern "C" fn(*mut Scratch, *const SharedString) -> *mut Scratch =
             std::mem::transmute(found.new);
         new(&mut empty, &SharedString::new(title));
-        empty.put(found.subtitle, SharedString::new(subtitle));
+        if !subtitle.is_empty() {
+            empty.put(found.subtitle, SharedString::new(subtitle));
+        }
         empty.put(found.on_close, CLOSE.boxed());
         let child: unsafe extern "C" fn(*mut Scratch, *mut Scratch, *mut Div) -> *mut Scratch =
             std::mem::transmute(found.child);
