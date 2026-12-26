@@ -15,7 +15,7 @@ enough. Update this table whenever a plugin is tried or changed.
 | AnonymiseFileNames | ✅ Works | Tried December 25, 2026, its settings too |
 | ClearURLs | ✅ Works | Tried December 25, 2026 |
 | CoreUtils | ✅ Works | Tried December 25, 2026. Not tried: the warning at the top of Experiments. Missing: the setting that puts Discord's developer menu in the toolbar |
-| ForceOwnerCrown | ⬜ Not tried | Written December 26, 2026 |
+| ForceOwnerCrown | ✅ Works | Tried December 26, 2026 |
 | GifProviderSwitcher | ❌ Broken | Discord's server ignores the provider and always gives Klipy's GIFs, seen December 26, 2026 |
 | HideMedia | ✅ Works | Tried December 25, 2026 |
 | MessageLogger | ✅ Works | Tried December 25, 2026, but for what is missing below |
