@@ -271,15 +271,6 @@ pub(super) unsafe fn words(line: &'static str, typography: Typography) -> Option
     unsafe { typeset(&SharedString::new(line), number, "text-default") }
 }
 
-/// A node with a short `line`, in the text style of that number and a color of the theme.
-///
-/// # Safety
-/// As for [`words`].
-pub(super) unsafe fn line(line: &str, typography: u32, color: &str) -> Option<Node> {
-    // SAFETY: as for this function.
-    unsafe { typeset(&SharedString::short(line), typography, color) }
-}
-
 /// `line` has to own nothing.
 unsafe fn typeset(line: &SharedString, typography: u32, color: &str) -> Option<Node> {
     const WHITE: u32 = 0xFFFF_FFFF;

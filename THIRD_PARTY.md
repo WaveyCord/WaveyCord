@@ -22,8 +22,8 @@ by Waveycord. `src/api/http` sends requests with Discord's own request function,
 signed-in account. It keeps no copy of Discord's requests or of the account's token.
 
 The plugin list in `src/plugins` takes the names and descriptions of its plugins from [Vencord](https://github.com/Vendicated/Vencord), Copyright (c)
-Vendicated and contributors, GPL-3.0-or-later. Except for Translate, how
-CallTimer words a duration, and the colors in MessageLogger's stylesheets, none of their code is included:
+Vendicated and contributors, GPL-3.0-or-later. Except for Translate
+and the colors in MessageLogger's stylesheets, none of their code is included:
 the plugins that work are written natively, and the others are not written yet.
 Translate is ported from Vencord's plugin and from
 [Equicord#1453](https://github.com/Equicord/Equicord/pull/1453), both
@@ -58,7 +58,6 @@ designs they follow are the work of:
 | BetterYouTubeEmbeds | coolelectronics, lillith <3, V |
 | BiggerStreamPreview | phil |
 | BlurNSFW | V |
-| CallTimer | V |
 | CharacterCounter | thororen, creations |
 | ClearURLs | adryd, thororen |
 | ClientTheme | Nuckyz |

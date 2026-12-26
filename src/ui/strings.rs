@@ -34,20 +34,6 @@ impl SharedString {
         String::from_utf8_lossy(bytes).into_owned()
     }
 
-    /// A text of at most 23 bytes, which it has in itself. A longer one is cut.
-    pub(crate) fn short(text: &str) -> Self {
-        const MOST: usize = 23;
-        let end = (0..=text.len().min(MOST))
-            .rev()
-            .find(|&end| text.is_char_boundary(end))
-            .unwrap_or_default();
-        let mut bytes = [0; size_of::<Self>()];
-        bytes[0] = end as u8;
-        bytes[1..=end].copy_from_slice(&text.as_bytes()[..end]);
-        // SAFETY: as large, and any bytes are one that is told apart by the first.
-        unsafe { std::mem::transmute::<[u8; size_of::<Self>()], Self>(bytes) }
-    }
-
     pub const fn new(text: &'static str) -> Self {
         Self {
             tag: 0x18,

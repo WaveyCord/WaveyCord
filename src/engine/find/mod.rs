@@ -30,7 +30,6 @@ pub mod tooltip;
 pub mod typing;
 pub mod ui;
 pub mod user;
-pub mod voice;
 
 use super::index::Index;
 
