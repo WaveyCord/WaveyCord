@@ -1,14 +1,17 @@
 //! What closes or saves it.
 use super::{
-    SYMBOLS, Scratch, Symbols,
+    SYMBOLS, Scratch,
     field::{FIELD, OPEN, VIEW, text},
 };
 use crate::{
     api::{App, messages},
-    engine::find::modal::Escape as Stack,
+    engine::{
+        find::modal::{self, Escape},
+        patch::Patch,
+    },
     ui::{self, Handler},
 };
-use std::ffi::c_void;
+use std::{ffi::c_void, sync::OnceLock};
 
 pub(super) static SAVE: Handler = Handler::new([save; 3]);
 
@@ -20,12 +23,30 @@ pub(super) unsafe fn dismiss(app: *mut c_void) {
     }
 }
 
+/// The stack, and the methods of what Escape runs: like those of Discord's own closure, but
+/// with our call and nothing to drop.
+static STACK: OnceLock<(Escape, [usize; 6])> = OnceLock::new();
+
+/// Without this, Escape closes the settings along with the dialog.
+pub(crate) static PATCH: Patch<Escape> = Patch {
+    name: "Escape in modals",
+    shared: true,
+    find: |discord| modal::escape(discord.index),
+    ready: |stack| {
+        let call = escape as *const () as usize;
+        let methods = std::ptr::with_exposed_provenance::<[usize; 3]>(stack.methods);
+        // SAFETY: the table that was found, in the mapped program.
+        let [_, size, align] = unsafe { methods.read() };
+        let _ = STACK.set((stack, [0, size, align, call, call, call]));
+        Ok(())
+    },
+    ..Patch::BASE
+};
+
 /// Has Escape close the dialog before the settings, for this frame.
-pub(super) unsafe fn on_escape(symbols: &Symbols, window: *mut c_void, app: *mut c_void) {
+pub(super) unsafe fn on_escape(window: *mut c_void, app: *mut c_void) {
     const NAME: &str = "waveycord-prompt";
-    let (Some(stack), Some(methods)): (Option<&Stack>, _) =
-        (symbols.found.escape.as_ref(), &symbols.escape)
-    else {
+    let Some((stack, methods)) = STACK.get() else {
         return;
     };
     let mut config = Scratch::new();
@@ -74,7 +95,7 @@ pub(super) unsafe extern "C" fn save(
 ) {
     let Some(text) = SYMBOLS
         .get()
-        .and_then(|symbols| unsafe { text(&symbols.found.field, FIELD.get()?, app) })
+        .and_then(|symbols| unsafe { text(&symbols.field, FIELD.get()?, app) })
     else {
         return;
     };

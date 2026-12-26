@@ -1,6 +1,6 @@
 //! The dialog and what is behind it.
 use super::{
-    LAYER, Prompt, SYMBOLS, Scratch, Symbols,
+    LAYER, Modals, Prompt, SYMBOLS, Scratch,
     field::{Entity, ON_CARD, OPEN, VIEW, input},
     keys::{CLOSE, SAVE, dismiss, on_escape},
 };
@@ -34,7 +34,7 @@ pub(super) unsafe extern "C" fn layer_detour(
             if let Some(dialog) = dialog {
                 guard::acting(guard::Part::Modal);
                 ui::cover(out, dialog);
-                on_escape(symbols, window, app);
+                on_escape(window, app);
             }
         }
     }
@@ -42,12 +42,12 @@ pub(super) unsafe extern "C" fn layer_detour(
 }
 
 pub(super) unsafe fn dialog(
-    symbols: &Symbols,
+    symbols: &Modals,
     prompt: &Prompt,
     window: *mut c_void,
     app: *mut c_void,
 ) -> Option<Div> {
-    let found = &symbols.found;
+    let found = &symbols;
     let mut input = unsafe { input(symbols, prompt, window, app)? };
     let mut save = ui::button("waveycord-prompt-save", "Save", &SAVE)?;
     let mut body = ui::full_column()?;
@@ -127,7 +127,7 @@ pub(super) unsafe extern "C" fn scrim_press(
         return;
     }
     unsafe {
-        app.byte_add(symbols.found.propagate).cast::<u8>().write(0);
+        app.byte_add(symbols.propagate).cast::<u8>().write(0);
         if !ON_CARD.replace(false) {
             dismiss(app);
         }

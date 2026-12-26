@@ -16,7 +16,7 @@ use crate::{
 use dialog::layer_detour;
 use field::{Entity, FILL, OPEN, VIEW};
 pub use field::{kept_field, refill};
-use keys::escape;
+pub(crate) use keys::PATCH as ESCAPE;
 use std::{ffi::c_void, sync::OnceLock};
 
 /// `render(out, layer, window, context) -> out`.
@@ -39,13 +39,6 @@ pub struct Prompt {
 
 pub type Save = Box<dyn Fn(&str, &App)>;
 
-struct Symbols {
-    found: Modals,
-    /// The methods of what Escape runs: like those of Discord's own closure, but
-    /// with our call and nothing to drop.
-    escape: Option<[usize; 6]>,
-}
-
 #[repr(C, align(16))]
 struct Scratch([u8; 0x800]);
 
@@ -56,7 +49,7 @@ struct Context {
     weak: Entity,
 }
 
-static SYMBOLS: OnceLock<Symbols> = OnceLock::new();
+static SYMBOLS: OnceLock<Modals> = OnceLock::new();
 
 static LAYER: OnceLock<LayerFn> = OnceLock::new();
 
@@ -88,14 +81,7 @@ pub(crate) static PATCH: Patch<Modals> = Patch {
     find: |discord| modal::find(discord.index, discord.ui()?),
     replacement: &[function(|found| found.layer, &LAYER, layer_detour)],
     ready: |found| {
-        let escape = found.escape.as_ref().map(|stack| {
-            let call = escape as *const () as usize;
-            let methods = std::ptr::with_exposed_provenance::<[usize; 3]>(stack.methods);
-            // SAFETY: the table that was found, in the mapped program.
-            let [_, size, align] = unsafe { methods.read() };
-            [0, size, align, call, call, call]
-        });
-        let _ = SYMBOLS.set(Symbols { found, escape });
+        let _ = SYMBOLS.set(found);
         Ok(())
     },
     ..Patch::BASE

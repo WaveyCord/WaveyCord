@@ -1,7 +1,7 @@
 //! What the Escape key does.
 use super::types::Escape;
 use crate::engine::{
-    find::{calling, names_source},
+    find::calling,
     index::Index,
     trace::{Value, trace},
 };
@@ -34,9 +34,12 @@ pub(super) fn propagate(index: &Index) -> Result<usize, String> {
 }
 
 /// Whatever Escape closes is entered the same way: `join` moves its arguments over
-/// for a function that also takes an option, and gives none.
-pub(super) fn escape(index: &Index) -> Result<Escape, String> {
+/// for a function that also takes an option, and gives none. The later its kind, the more
+/// it covers, and so the sooner it closes: the last that is common is that of whole pages.
+pub fn escape(index: &Index) -> Result<Escape, String> {
     const LAST_KIND: u64 = 0x40;
+    /// How many functions have to enter something of a kind for it to be common.
+    const COMMON: usize = 3;
     let joins = index.search(0x20..0x30, |code| {
         let moves = |to, from| {
             code.iter().take(6).any(|one| {
@@ -55,10 +58,6 @@ pub(super) fn escape(index: &Index) -> Result<Escape, String> {
     let mut found = Vec::new();
     for join in joins {
         for user in calling(index, join) {
-            // Other things are of other kinds.
-            if !names_source(index, user, "modal.rs") {
-                continue;
-            }
             let mut entered = Vec::new();
             trace(&index.code(user), |one, held| {
                 let Some(callee) = index.callee(one) else {
@@ -90,7 +89,12 @@ pub(super) fn escape(index: &Index) -> Result<Escape, String> {
     }
     found.sort_unstable();
     found.dedup();
-    for (entry, join, kind) in found {
+    let of = |wanted| found.iter().filter(move |(.., kind)| *kind == wanted);
+    let whole = (0..LAST_KIND)
+        .rev()
+        .find(|&kind| of(kind).count() >= COMMON)
+        .ok_or("no kind of what Escape closes is common")?;
+    for &(entry, join, kind) in of(whole) {
         // Last, it boxes the closure it is given and stores that box's methods.
         let code = index.code(entry);
         let end = code

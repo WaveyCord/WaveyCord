@@ -1,5 +1,5 @@
 //! Text fields, which keep what is typed.
-use super::{Context, Prompt, SYMBOLS, Symbols, dialog::show};
+use super::{Context, Modals, Prompt, SYMBOLS, dialog::show};
 use crate::{api::messages::ViewId, engine::find::modal::Field, ui::AnyElement};
 use std::{
     cell::{Cell, RefCell},
@@ -42,12 +42,12 @@ thread_local! {
 
 /// The text field, given the prompt's value when the dialog opens.
 pub(super) unsafe fn input(
-    symbols: &Symbols,
+    symbols: &Modals,
     prompt: &Prompt,
     window: *mut c_void,
     app: *mut c_void,
 ) -> Option<AnyElement> {
-    let found = &symbols.found.field;
+    let found = &symbols.field;
     unsafe {
         let field = field(found, &FIELD, window, app)?;
         if FILL.replace(false) {
@@ -68,7 +68,7 @@ pub unsafe fn kept_field(
     window: *mut c_void,
     app: *mut c_void,
 ) -> Option<(AnyElement, String)> {
-    let found = &SYMBOLS.get()?.found.field;
+    let found = &SYMBOLS.get()?.field;
     let known = FIELDS.with_borrow(|fields| fields.get(name).copied());
     unsafe {
         let field = match known {
@@ -92,7 +92,7 @@ pub unsafe fn kept_field(
 pub unsafe fn refill(name: &str, value: &str, app: *mut c_void) {
     let field = FIELDS.with_borrow(|fields| fields.get(name).copied());
     if let (Some(field), Some(symbols), false) = (field, SYMBOLS.get(), app.is_null()) {
-        unsafe { fill(&symbols.found.field, &field, value, app) };
+        unsafe { fill(&symbols.field, &field, value, app) };
     }
 }
 

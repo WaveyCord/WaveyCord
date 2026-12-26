@@ -9,7 +9,8 @@ use crate::engine::{
     find::{calling, names_source, ui::Ui},
     index::Index,
 };
-use escape::{escape, propagate};
+pub use escape::escape;
+use escape::propagate;
 use field::field;
 use parts::{converts, most_used, moved, parts};
 pub use types::{Escape, Field, Modals};
@@ -68,8 +69,5 @@ pub fn find(index: &Index, ui: &Ui) -> Result<Modals, String> {
             .max_by_key(|&function| index.function(function).map_or(0, |own| own.len()))
             .ok_or("the layer of the settings not found")?,
         field: field(index)?,
-        escape: escape(index)
-            .map_err(|error| eprintln!("[waveycord] Escape closes the settings too: {error}"))
-            .ok(),
     })
 }

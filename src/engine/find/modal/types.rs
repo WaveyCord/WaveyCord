@@ -17,8 +17,6 @@ pub struct Modals {
     /// `render(out, layer, window, context) -> out` of User Settings.
     pub layer: usize,
     pub field: Field,
-    /// Without this, Escape closes the settings along with the modal.
-    pub escape: Option<Escape>,
 }
 
 /// A text field, whose state is an entity of the app's.

@@ -107,6 +107,7 @@ pub static PATCHES: &[&dyn AnyPatch] = &[
     &composer::PATCH,
     &menus::PATCH,
     &modal::PATCH,
+    &modal::ESCAPE,
     &http::PATCH,
     &links::PATCH,
     &paste::PATCH,
