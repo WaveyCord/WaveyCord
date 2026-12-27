@@ -14,7 +14,7 @@ pub const PLUGIN: Plugin = Plugin {
     description: "Opens Discord's developer tools",
     required: false,
     lines: None,
-    patches: &[&patch::PATCH, &patch::RECORDER],
+    patches: &[&patch::PATCH, &patch::RECORDER, &patch::PAGE],
     needs: &[],
     start: Some(api::install),
     controls: Some(&Controls {

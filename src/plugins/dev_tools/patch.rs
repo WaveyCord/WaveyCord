@@ -1,7 +1,7 @@
 //! Lets everyone use the developer tools, and record requests in them, while the plugin is
 //! on.
 use super::{
-    find::{STEPS, find, recorder},
+    find::{STEPS, find, page, recorder},
     settings::SETTINGS,
 };
 use crate::engine::patch::{Patch, call, function};
@@ -53,4 +53,31 @@ pub(crate) static RECORDER: Patch<[usize; STEPS]> = Patch {
 unsafe extern "C" fn staff_detour<const STEP: usize>(client: *const c_void) -> bool {
     let staff = unsafe { STAFF[STEP].wait()(client) };
     staff || enabled()
+}
+
+type BeginFn = unsafe extern "C" fn(*mut u8, *mut c_void) -> usize;
+
+static BEGIN: OnceLock<BeginFn> = OnceLock::new();
+static BODIES: OnceLock<usize> = OnceLock::new();
+
+pub(crate) static PAGE: Patch<(usize, usize)> = Patch {
+    name: "Recording bodies",
+    find: |discord| page(discord.index),
+    replacement: &[function(|&(begin, _)| begin, &BEGIN, begin_detour)],
+    ready: |(_, bodies)| {
+        let _ = BODIES.set(bodies);
+        Ok(())
+    },
+    ..Patch::BASE
+};
+
+/// Runs once for each page, as it opens. The switch on it works as ever after.
+unsafe extern "C" fn begin_detour(page: *mut u8, app: *mut c_void) -> usize {
+    if let Some(&bodies) = BODIES.get()
+        && enabled()
+    {
+        // SAFETY: a `bool` of the page, which is being made.
+        unsafe { page.add(bodies).write(1) };
+    }
+    unsafe { BEGIN.wait()(page, app) }
 }

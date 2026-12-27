@@ -1,5 +1,6 @@
 //! What decides who gets Discord's developer tools, and what opens them.
 use crate::engine::{index::Index, one};
+use iced_x86::{Instruction, Mnemonic, OpKind, Register};
 
 /// `allowed(accounts, app) -> bool`.
 pub fn find(index: &Index) -> Result<usize, String> {
@@ -52,4 +53,31 @@ pub fn recorder(index: &Index) -> Result<[usize; STEPS], String> {
     let count = sites.len();
     let changed = |_| format!("the network recorder has {count} steps");
     sites.try_into().map_err(changed)
+}
+
+/// `begin(page, app)`, by which the page of requests starts to record as it opens, and where
+/// the page has whether to record bodies too.
+pub fn page(index: &Index) -> Result<(usize, usize), String> {
+    let begin = one(
+        index.users(b"Requests can't be recorded: {reason}"),
+        "the start of the page of requests",
+    )?;
+    let code = index.code(begin);
+    let start = &code[..code.len().min(30)];
+    let moved = |one: &&Instruction| {
+        one.mnemonic() == Mnemonic::Mov
+            && one.op0_kind() == OpKind::Register
+            && one.op1_kind() == OpKind::Register
+            && one.op1_register() == Register::RDI
+    };
+    let page = start.iter().find(moved).map(Instruction::op0_register);
+    let bodies = start.iter().filter(|one| {
+        one.op0_kind() == OpKind::Register
+            && one.op1_kind() == OpKind::Memory
+            && Some(one.memory_base()) == page
+            && one.memory_index() == Register::None
+            && one.memory_size().size() == 1
+    });
+    let bodies = bodies.map(|one| one.memory_displacement64() as usize);
+    Ok((begin, one(bodies.collect(), "whether to record bodies")?))
 }
