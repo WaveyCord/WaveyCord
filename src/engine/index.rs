@@ -63,6 +63,25 @@ pub struct Location {
     pub column: u32,
 }
 
+impl Location {
+    /// Whether it is in a source file whose path ends with `file`, however that is spelled.
+    pub fn is_in(&self, file: &str) -> bool {
+        spellings(file).any(|file| self.file.ends_with(&file))
+    }
+}
+
+/// The ways a build spells the end of a path `file`: as it is, and as one for Windows has
+/// it, which joins by backslashes what follows a crate's `src`, or all of it where that
+/// is no part of it.
+fn spellings(file: &str) -> impl Iterator<Item = String> {
+    let (kept, joined) = file
+        .rfind("src/")
+        .map_or(("", file), |at| file.split_at(at + 3));
+    let on_windows = format!("{kept}{}", joined.replace('/', "\\"));
+    let other = (on_windows != file).then_some(on_windows);
+    [Some(file.to_owned()), other].into_iter().flatten()
+}
+
 impl Index {
     pub fn new(image: Image) -> Result<Self, String> {
         let functions = functions(&image).ok_or("where the functions are could not be read")?;
@@ -268,7 +287,8 @@ impl Index {
     /// ends with `file`.
     pub fn naming(&self, file: &str) -> Vec<usize> {
         const LONGEST: usize = 512;
-        let places = self.text(file.as_bytes()).into_iter().flat_map(|at| {
+        let ends = spellings(file).flat_map(|file| self.text(file.as_bytes()));
+        let places = ends.flat_map(|at| {
             let end = at + file.len();
             // A `&str` that ends there starts at most that long before.
             let starts = (end + 1).saturating_sub(LONGEST)..at + 1;
@@ -277,7 +297,7 @@ impl Index {
                 .filter(move |&(start, slot)| self.image.word(slot + 8) == Some(end - start));
             held.map(|(_, slot)| slot)
         });
-        self.referrers(places)
+        self.referrers(places.collect::<Vec<_>>())
     }
 
     /// The starts of the functions that refer to any of `targets`.
@@ -363,8 +383,18 @@ fn functions(image: &Image) -> Option<Vec<(u32, u32)>> {
     match &image.bounds {
         Bounds::EhFrameHdr(header) => frames(image, *header),
         Bounds::Starts(starts) => Some(between(image, starts)),
+        Bounds::Ranges(ranges) => Some(within(image, ranges)),
         Bounds::Unknown => None,
     }
+}
+
+/// Functions of which the starts and the ends are known.
+fn within(image: &Image, ranges: &[(usize, usize)]) -> Vec<(u32, u32)> {
+    let offset = |at: usize| u32::try_from(at.checked_sub(image.base)?).ok();
+    let bounds = ranges
+        .iter()
+        .filter_map(|&(start, end)| Some((offset(start)?, offset(end)?)));
+    bounds.collect()
 }
 
 /// Functions of which only the starts are known: each goes on up to the next one
@@ -482,7 +512,27 @@ fn scan(image: &Image, functions: &[(u32, u32)]) -> (Refs, Refs) {
 mod tests {
     use super::*;
 
-    #[cfg(all(any(target_os = "linux", target_os = "macos"), target_arch = "x86_64"))]
+    #[test]
+    fn a_place_is_found_by_either_spelling_of_its_file() {
+        let place = |file| Location {
+            file,
+            line: 1,
+            column: 1,
+        };
+        let windows = place(r"external/desktop/crates/client/src\ops\read_states.rs");
+        assert!(windows.is_in("ops/read_states.rs"));
+        assert!(windows.is_in("client/src/ops/read_states.rs"));
+        assert!(!windows.is_in("ops/read_state.rs"));
+        let linux = place("external/desktop/crates/client/src/ops/read_states.rs");
+        assert!(linux.is_in("ops/read_states.rs") && linux.is_in("/src/ops/read_states.rs"));
+        // The file a crate starts with is spelled the same everywhere.
+        assert!(place("crates/http/src/lib.rs").is_in("http/src/lib.rs"));
+    }
+
+    #[cfg(all(
+        any(target_os = "linux", target_os = "macos", target_os = "windows"),
+        target_arch = "x86_64"
+    ))]
     #[test]
     fn indexes_this_very_program() {
         #[inline(never)]

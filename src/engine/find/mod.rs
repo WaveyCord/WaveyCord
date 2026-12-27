@@ -36,7 +36,7 @@ pub(crate) fn names_source(index: &Index, function: usize, file: &str) -> bool {
         instruction.is_ip_rel_memory_operand()
             && index
                 .location(instruction.ip_rel_memory_address() as usize)
-                .is_some_and(|location| location.file.ends_with(file))
+                .is_some_and(|location| location.is_in(file))
     })
 }
 
