@@ -5,7 +5,7 @@ use crate::engine::{
     index::Index,
     one,
 };
-use iced_x86::{Instruction, OpKind, Register};
+use iced_x86::{Instruction, Mnemonic, OpKind, Register};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Window {
@@ -17,6 +17,8 @@ pub struct Window {
     pub show: usize,
     /// Where a window keeps its handle.
     pub handle: usize,
+    /// The call of `middle(out, any, display, app, width, height) -> out`, where it opens.
+    pub middle: usize,
     /// `state(app)`, of the tools' window, or null. It starts with whether there is one.
     pub state: usize,
     /// `close(app)`, by which that window goes along with Discord's.
@@ -77,7 +79,26 @@ pub fn window(index: &Index) -> Result<Window, String> {
         shortcut,
         show,
         handle: handle(index, defer)?,
+        middle: middle(index, open)?,
     })
+}
+
+/// The middle of the screen is asked for with the size that it opens with.
+fn middle(index: &Index, open: usize) -> Result<usize, String> {
+    const SIZE: [f32; 2] = [800.0, 600.0];
+    let sizes = index.code(open).into_iter().filter_map(|one| {
+        let scales = one.mnemonic() == Mnemonic::Mulss && one.is_ip_rel_memory_operand();
+        let number = index.image.read(one.ip_rel_memory_address() as usize, 4);
+        let number = number.filter(|_| scales)?.try_into().ok()?;
+        Some((one.ip() as usize, f32::from_le_bytes(number)))
+    });
+    let sizes = sizes.collect::<Vec<_>>();
+    let both = sizes.windows(2).filter(|two| [two[0].1, two[1].1] == SIZE);
+    let after = both.map(|two| two[1].0).collect::<Vec<_>>();
+    let after = one(after, "how large the tools' window is")?;
+    let calls = index.calls(open);
+    let next = calls.iter().find(|call| call.0 > after);
+    Ok(next.ok_or("where the tools' window opens not found")?.0)
 }
 
 /// Where the button for it copies the window's handle from, in three parts.

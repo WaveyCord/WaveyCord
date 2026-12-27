@@ -5,6 +5,7 @@ mod find;
 mod overrides;
 mod page;
 mod patch;
+mod requests;
 mod settings;
 mod tabs;
 mod window;
@@ -28,6 +29,7 @@ pub const PLUGIN: Plugin = Plugin {
         &patch::RECORDER,
         &patch::PAGE,
         &address::PATCH,
+        &requests::PATCH,
         &elements::PATCH,
         &elements::MARKS,
         &tabs::PATCH,

@@ -165,6 +165,20 @@ impl Pen<'_> {
         self.lengths(self.at.corner_radii, 4, rems);
     }
 
+    /// A thin line on the left.
+    pub fn outline_left(&self) {
+        self.pixels(self.at.border_widths + 3 * 8, 1.0);
+    }
+
+    pub fn wide(&self, rems: f32) {
+        self.lengths(self.at.size, 1, rems);
+    }
+
+    /// As wide as `length` says, one of Discord's own.
+    pub fn width(&self, length: u64) {
+        self.put(self.at.size, length);
+    }
+
     /// As wide as the parent.
     pub fn full_width(&self) {
         self.put(self.at.size, FULL);

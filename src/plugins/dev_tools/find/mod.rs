@@ -2,6 +2,7 @@
 mod elements;
 mod highlight;
 mod recorder;
+mod requests;
 mod tabs;
 mod window;
 
@@ -10,6 +11,7 @@ use crate::engine::{index::Index, one};
 pub use elements::{Elements, SHARED, elements};
 pub use highlight::{Highlight, NODE, highlight};
 pub use recorder::{STEPS, address, page, recorder};
+pub use requests::{Requests, requests};
 pub use tabs::{Tabs, tabs};
 pub use window::{Window, window};
 

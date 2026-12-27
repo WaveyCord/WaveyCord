@@ -12,6 +12,13 @@ use std::ffi::c_void;
 #[repr(C, align(16))]
 pub struct Div(pub(super) [u8; layout::DIV]);
 
+impl Div {
+    /// Room for one.
+    pub const fn room() -> Self {
+        Self([0; layout::DIV])
+    }
+}
+
 pub(super) fn chain(address: usize, mut div: Div) -> Div {
     let mut out = Div([0; layout::DIV]);
     unsafe { std::mem::transmute::<usize, ChainFn>(address)(&mut out, &mut div) };
@@ -59,6 +66,38 @@ pub fn full_column() -> Option<Div> {
     Some(styled(symbols.style.as_ref()?, column(symbols), |pen| {
         pen.full_width();
     }))
+}
+
+/// A row, with a style that `write` gives it.
+pub fn row(write: impl FnOnce(&Pen)) -> Option<Div> {
+    let symbols = SYMBOLS.get()?;
+    Some(styled(symbols.style.as_ref()?, element(symbols), write))
+}
+
+/// Changes the style of a `div` of Discord's.
+///
+/// # Safety
+/// It is a live one, with nobody else changing it.
+pub unsafe fn restyle(div: *mut Div, write: impl FnOnce(&Pen)) {
+    let style = SYMBOLS.get().and_then(|symbols| symbols.style.as_ref());
+    // SAFETY: as for this function.
+    if let Some(pen) = style.and_then(|style| unsafe { style.pen(div.cast()) }) {
+        write(&pen);
+    }
+}
+
+/// Puts `child` in a `parent` of Discord's, and that in `out`, where it has room for it.
+///
+/// # Safety
+/// `parent` is a live one, which is given away.
+pub unsafe fn add(out: *mut Div, parent: *mut Div, mut child: Div) -> *mut Div {
+    if let Some(symbols) = SYMBOLS.get() {
+        // SAFETY: Discord's own builder. A `child` only comes from there being symbols.
+        unsafe {
+            std::mem::transmute::<usize, ChildFn>(symbols.div_child_div)(out, parent, &mut child)
+        };
+    }
+    out
 }
 
 pub fn push_child(parent: &mut Div, child: &mut AnyElement) {
@@ -174,5 +213,10 @@ pub struct AnyElement(pub [u8; layout::ANY_ELEMENT]);
 impl AnyElement {
     pub const fn empty() -> Self {
         Self([0; layout::ANY_ELEMENT])
+    }
+
+    /// Whether there is none. It starts with a pointer.
+    pub fn is_empty(&self) -> bool {
+        self.0[..8] == [0; 8]
     }
 }

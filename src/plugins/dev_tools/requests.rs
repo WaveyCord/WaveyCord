@@ -1,0 +1,156 @@
+//! Lays the page of requests out like the ones of browsers: one row of tools, and the
+//! details of a request next to the list. All of it still is Discord's own.
+use super::{
+    find::{Requests, requests},
+    patch::enabled,
+};
+use crate::{
+    engine::patch::{Patch, call, function, keep},
+    ui::{self, AnyElement, Div},
+};
+use std::{cell::Cell, ffi::c_void, sync::OnceLock};
+
+type PageFn = unsafe extern "C" fn(*mut Div, *mut c_void, *mut c_void, *mut c_void) -> *mut Div;
+type AddFn = unsafe extern "C" fn(*mut Div, *mut Div, *mut c_void) -> *mut Div;
+type DetailsFn =
+    unsafe extern "C" fn(*mut AnyElement, *mut c_void, *mut c_void, *mut c_void) -> *mut AnyElement;
+type TallFn = unsafe extern "C" fn(*mut Div, *mut Div, u64) -> *mut Div;
+type WideFn = unsafe extern "C" fn(*mut Div, *mut Div) -> *mut Div;
+type ClipFn = unsafe extern "C" fn(*mut Div, *mut Div) -> *mut Div;
+
+static PAGE: OnceLock<PageFn> = OnceLock::new();
+static SWITCH: OnceLock<AddFn> = OnceLock::new();
+static LIST: OnceLock<AddFn> = OnceLock::new();
+static DETAILS: OnceLock<DetailsFn> = OnceLock::new();
+static TALL: OnceLock<TallFn> = OnceLock::new();
+static WIDE: OnceLock<WideFn> = OnceLock::new();
+static CLIP: OnceLock<ClipFn> = OnceLock::new();
+
+thread_local! {
+    /// What the page is being drawn with: itself, its window and its context.
+    static DRAWING: Cell<Option<[*mut c_void; 3]>> = const { Cell::new(None) };
+}
+
+pub(crate) static PATCH: Patch<Requests> = Patch {
+    name: "The layout of requests",
+    find: |discord| requests(discord.index),
+    replacement: &[
+        function(|found| found.page, &PAGE, page_detour),
+        call(|found| found.switch, &SWITCH, switch_detour),
+        call(|found| found.list, &LIST, list_detour),
+        call(|found| found.details, &DETAILS, details_detour),
+        call(|found| found.tall, &TALL, tall_detour),
+        call(|found| found.wide, &WIDE, wide_detour),
+        keep(|found| found.clip, &CLIP),
+    ],
+    ..Patch::BASE
+};
+
+unsafe extern "C" fn page_detour(
+    out: *mut Div,
+    page: *mut c_void,
+    window: *mut c_void,
+    context: *mut c_void,
+) -> *mut Div {
+    DRAWING.set(enabled().then_some([page, window, context]));
+    let drawn = unsafe { PAGE.wait()(out, page, window, context) };
+    DRAWING.set(None);
+    drawn
+}
+
+/// It takes as much room as there is, so it gets a box that has little.
+unsafe extern "C" fn switch_detour(
+    out: *mut Div,
+    toolbar: *mut Div,
+    switch: *mut c_void,
+) -> *mut Div {
+    const WIDE: f32 = 12.0;
+    let add = SWITCH.wait();
+    let narrow = DRAWING.get().and_then(|_| {
+        ui::row(|pen| {
+            pen.wide(WIDE);
+            pen.no_shrink();
+        })
+    });
+    // SAFETY: Discord's own, which are given away. `out` is room for the toolbar.
+    unsafe {
+        let Some(mut narrow) = narrow else {
+            return add(out, toolbar, switch);
+        };
+        let mut boxed = Div::room();
+        add(&raw mut boxed, &raw mut narrow, switch);
+        ui::add(out, toolbar, boxed)
+    }
+}
+
+/// Has the list and the details share a row, for which the details are made first.
+unsafe extern "C" fn list_detour(out: *mut Div, page: *mut Div, list: *mut c_void) -> *mut Div {
+    let row = DRAWING.get().and_then(|drawing| {
+        let row = ui::row(|pen| {
+            pen.full_width();
+            pen.share();
+            pen.least_height(0.0);
+        })?;
+        // It would be no narrower than its columns, and the details out of sight.
+        let left = ui::row(|pen| pen.share())?;
+        Some((drawing, row, left))
+    });
+    // SAFETY: Discord's own, which are given away. The page is drawn with these, and nothing
+    // else is while this is.
+    unsafe {
+        let Some(([state, window, context], mut row, mut left)) = row else {
+            return LIST.wait()(out, page, list);
+        };
+        ui::push_child(&mut left, &mut *list.cast::<AnyElement>());
+        let mut clipped = Div::room();
+        CLIP.wait()(&raw mut clipped, &raw mut left);
+        let mut both = Div::room();
+        ui::add(&raw mut both, &raw mut row, clipped);
+        let mut details = AnyElement::empty();
+        DETAILS.wait()(&raw mut details, state, window, context);
+        if !details.is_empty() {
+            ui::push_child(&mut both, &mut details);
+        }
+        ui::add(out, page, both)
+    }
+}
+
+/// They are next to the list already.
+unsafe extern "C" fn details_detour(
+    out: *mut AnyElement,
+    page: *mut c_void,
+    window: *mut c_void,
+    context: *mut c_void,
+) -> *mut AnyElement {
+    if DRAWING.get().is_none() {
+        return unsafe { DETAILS.wait()(out, page, window, context) };
+    }
+    // SAFETY: room for one, or for none as here.
+    unsafe { out.write(AnyElement::empty()) };
+    out
+}
+
+unsafe extern "C" fn tall_detour(out: *mut Div, details: *mut Div, length: u64) -> *mut Div {
+    /// All of the page, as one of Discord's lengths.
+    const FULL: u64 = 0x3F80_0000_0000_0002;
+    let length = if DRAWING.get().is_some() {
+        FULL
+    } else {
+        length
+    };
+    unsafe { TALL.wait()(out, details, length) }
+}
+
+unsafe extern "C" fn wide_detour(out: *mut Div, details: *mut Div) -> *mut Div {
+    const HALF: u64 = 0x3F00_0000_0000_0002;
+    unsafe {
+        WIDE.wait()(out, details);
+        if DRAWING.get().is_some() {
+            ui::restyle(out, |pen| {
+                pen.width(HALF);
+                pen.outline_left();
+            });
+        }
+    }
+    out
+}

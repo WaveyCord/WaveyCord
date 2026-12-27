@@ -15,6 +15,7 @@ type ShowFn = unsafe extern "C" fn(bool, *mut c_void);
 type OpenFn = unsafe extern "C" fn(*mut c_void, *const Handle);
 
 type StateFn = unsafe extern "C" fn(*mut c_void) -> *const u32;
+type MiddleFn = unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_void, f32, f32) -> *mut c_void;
 type CloseFn = unsafe extern "C" fn(*mut c_void);
 
 static SHORTCUT: OnceLock<ShortcutFn> = OnceLock::new();
@@ -22,6 +23,7 @@ static SHOW: OnceLock<ShowFn> = OnceLock::new();
 static OPEN: OnceLock<OpenFn> = OnceLock::new();
 static STATE: OnceLock<StateFn> = OnceLock::new();
 static CLOSE: OnceLock<CloseFn> = OnceLock::new();
+static MIDDLE: OnceLock<MiddleFn> = OnceLock::new();
 static HANDLE: OnceLock<usize> = OnceLock::new();
 
 thread_local! {
@@ -35,6 +37,7 @@ pub(crate) static PATCH: Patch<Window> = Patch {
     replacement: &[
         call(|found| found.show, &SHOW, show_detour),
         function(|found| found.shortcut, &SHORTCUT, shortcut_detour),
+        call(|found| found.middle, &MIDDLE, middle_detour),
         keep(|found| found.open, &OPEN),
         keep(|found| found.state, &STATE),
         keep(|found| found.close, &CLOSE),
@@ -62,6 +65,20 @@ unsafe extern "C" fn shortcut_detour(view: *mut c_void, window: *const u8, conte
 pub(super) unsafe fn shown(app: *mut c_void) -> bool {
     let state = STATE.get().map(|state| unsafe { state(app) });
     state.is_some_and(|state| !state.is_null() && unsafe { state.read() } != 0)
+}
+
+/// Opens larger, so that the filters of requests fit in a row. No larger than the screen,
+/// which is seen to in there.
+unsafe extern "C" fn middle_detour(
+    out: *mut c_void,
+    any: u64,
+    display: u64,
+    app: *mut c_void,
+    width: f32,
+    height: f32,
+) -> *mut c_void {
+    let [wider, taller] = if enabled() { [1.375, 1.2] } else { [1.0, 1.0] };
+    unsafe { MIDDLE.wait()(out, any, display, app, width * wider, height * taller) }
 }
 
 /// Hiding them in Discord's window is left to it.
