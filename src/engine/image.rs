@@ -7,6 +7,7 @@ const DYNAMIC: u32 = 2;
 const EH_FRAME_HDR: u32 = 0x6474_e550;
 const EXECUTE: u32 = 1;
 const WRITE: u32 = 2;
+#[cfg(target_os = "linux")]
 const NOTE: u32 = 4;
 
 pub struct Segment {
