@@ -50,6 +50,7 @@ if [[ -z "$app" ]]; then
         "/Applications/Discord Development.app" \
         "/Applications/Discord Canary.app" \
         "$HOME/Applications/Discord Phoenix.app" \
+        "$HOME/Applications/Discord Phoenix"*.app \
         "$HOME/Applications/Discord Development.app" \
         "$HOME/Applications/Discord Canary.app" \
         "$HOME/Library/Application Support/discordcanary"/phoenix-[0-9]*.[0-9]*.[0-9]*/*.app; do

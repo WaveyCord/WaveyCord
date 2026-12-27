@@ -11,28 +11,37 @@ repo=$(cd "$here/.." && pwd)
 version=${WAVEYCORD_TEST_VERSION:-$pinned_version}
 app_source=${WAVEYCORD_TEST_APP:-}
 distro_source=${WAVEYCORD_TEST_DISTRO:-}
+install_app=
+icon_from=
 report=$PWD/waveycord-report.txt
 timeout_secs=75
 do_build=0
 use_cache=0
 run_check=0
 keep_log=0
+no_test=0
 
 usage() {
     cat <<'USAGE'
 Usage: macos-test.sh [options]
 
 Options:
-  --build            Build x86_64 WaveyCord from source before running
-  --app <path>       Test a disposable copy of a local Discord Phoenix .app
-  --distro <path>    Unpack a local full.distro instead of downloading
-  --version <ver>    Download another Discord Phoenix canary version
-  --cache            Keep the downloaded .distro in ~/.cache/waveycord-mod
-  --check            Append `waveycord-mod check` output to the report
-  --timeout <secs>   Stop Discord if it is still running after N seconds (default: 75)
-  --report <path>    Where to write the report (default: ./waveycord-report.txt)
-  --keep-log         Save discord.log and sign.log next to the report
-  -h, --help         Show this help
+  --build                Build x86_64 WaveyCord from source before running
+  --app <path>           Test a disposable copy of a local Discord Phoenix .app
+  --distro <path>        Unpack a local full.distro instead of downloading
+  --version <ver>        Download another Discord Phoenix canary version
+  --cache                Keep the downloaded .distro in ~/.cache/waveycord-mod
+  --install-app [path]   Clone & rename the Canary Phoenix app into a separate bundle
+                         (default: ~/Applications/Discord Phoenix Canary.app), keeping
+                         /Applications/Discord Canary.app and /Applications/Discord Phoenix.app untouched
+  --icon-from <path>     Copy the .icns icon from this .app into the cloned app
+                         (default: /Applications/Discord Phoenix.app if installed)
+  --no-test              Skip the 20s self-test (useful with --install-app)
+  --check                Append `waveycord-mod check` output to the report
+  --timeout <secs>       Stop Discord if it is still running after N seconds (default: 75)
+  --report <path>        Where to write the report (default: ./waveycord-report.txt)
+  --keep-log             Save discord.log and sign.log next to the report
+  -h, --help             Show this help
 USAGE
 }
 
@@ -43,6 +52,15 @@ while (($# > 0)); do
         --distro) distro_source=${2:?--distro requires a path}; shift 2 ;;
         --version) version=${2:?--version requires a version}; shift 2 ;;
         --cache) use_cache=1; shift ;;
+        --install-app)
+            if (($# >= 2)) && [[ $2 != -* ]]; then
+                install_app=$2; shift 2
+            else
+                install_app="$HOME/Applications/Discord Phoenix Canary.app"; shift
+            fi
+            ;;
+        --icon-from) icon_from=${2:?--icon-from requires a path}; shift 2 ;;
+        --no-test) no_test=1; shift ;;
         --check) run_check=1; shift ;;
         --timeout) timeout_secs=${2:?--timeout requires seconds}; shift 2 ;;
         --report) report=${2:?--report requires a path}; shift 2 ;;
@@ -54,6 +72,14 @@ done
 
 if [[ -n $app_source && -n $distro_source ]]; then
     echo "Use either --app or --distro, not both." >&2
+    exit 2
+fi
+if ((no_test)) && [[ -z $install_app ]]; then
+    echo "--no-test requires --install-app." >&2
+    exit 2
+fi
+if [[ -n $install_app && $install_app != *.app ]]; then
+    echo "--install-app destination must end in .app: $install_app" >&2
     exit 2
 fi
 if ! [[ $timeout_secs =~ ^[0-9]+$ ]] || ((timeout_secs < 1)); then
@@ -124,7 +150,7 @@ for candidate in \
     [[ -n $wrong_arch_lib ]] || wrong_arch_lib=$candidate
 done
 
-if [[ -z $library ]]; then
+if ((! no_test)) && [[ -z $library ]]; then
     if [[ -n $wrong_arch_lib ]]; then
         have=$(lipo -archs "$wrong_arch_lib" 2>/dev/null || echo unknown)
         echo "Found $wrong_arch_lib ($have), but Discord's tested build needs x86_64." >&2
@@ -244,6 +270,55 @@ if [[ -z $executable || $executable == */* || ! -x $target ]]; then
     echo "Discord executable not found: $target" >&2
     exit 1
 fi
+
+if [[ -n $install_app ]]; then
+    cloned="$box/cloned.app"
+    /usr/bin/ditto "$app" "$cloned"
+    display_name=$(basename "$install_app" .app)
+    plist="$cloned/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName $display_name" "$plist" 2>/dev/null \
+        || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string $display_name" "$plist"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleName $display_name" "$plist" 2>/dev/null \
+        || /usr/libexec/PlistBuddy -c "Add :CFBundleName string $display_name" "$plist"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.hnc.DiscordPhoenix" "$plist"
+
+    # Keep the Phoenix icon if installed (or passed via --icon-from), without touching that app.
+    icon_source=$icon_from
+    if [[ -z $icon_source ]]; then
+        for candidate in "/Applications/Discord Phoenix.app" "$HOME/Applications/Discord Phoenix.app"; do
+            if [[ -d $candidate && $candidate != "$install_app" ]]; then
+                icon_source=$candidate
+                break
+            fi
+        done
+    fi
+    if [[ -n $icon_source && -f "$icon_source/Contents/Info.plist" ]]; then
+        icon_file=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$icon_source/Contents/Info.plist" 2>/dev/null || echo "Discord.icns")
+        [[ $icon_file == *.icns ]] || icon_file="$icon_file.icns"
+        if [[ -f "$icon_source/Contents/Resources/$icon_file" ]]; then
+            cp "$icon_source/Contents/Resources/$icon_file" "$cloned/Contents/Resources/Discord.icns"
+            /usr/libexec/PlistBuddy -c "Set :CFBundleIconFile Discord" "$plist" 2>/dev/null \
+                || /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string Discord" "$plist"
+            /usr/libexec/PlistBuddy -c "Delete :CFBundleIconName" "$plist" 2>/dev/null || true
+            echo "Copied icon from $icon_source"
+        fi
+    fi
+
+    if ! codesign --force --deep --sign - "$cloned" 2> "$box/install-sign.log"; then
+        echo "Signing cloned app failed:" >&2
+        cat "$box/install-sign.log" >&2
+        exit 1
+    fi
+    mkdir -p "$(dirname "$install_app")"
+    rm -rf -- "$install_app"
+    mv "$cloned" "$install_app"
+    touch "$install_app"
+    echo "Installed $install_app ($version)"
+    if ((no_test)); then
+        exit 0
+    fi
+fi
+
 target_archs=$(lipo -archs "$target" 2>/dev/null || echo unknown)
 lib_archs=$(lipo -archs "$library" 2>/dev/null || echo unknown)
 if ! has_arch "$target" x86_64; then
