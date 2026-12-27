@@ -60,7 +60,7 @@ plugins that are not written yet.
 | AnonymiseFileNames | Renames files you upload | Random characters, a name you choose or the time |
 | ClearURLs | Removes tracking from links you send or edit | Downloads the ClearURLs rules from GitHub while on |
 | CoreUtils | Opens hidden settings pages | See [below](#coreutils) |
-| DevTools | Opens Discord's own developer tools with **Ctrl+Shift+I**, in the window or one of their own | **Requests**, under **»**, records what Discord sends and gets |
+| DevTools | Opens Discord's own developer tools with **Ctrl+Shift+I**, on its live list of requests | Its settings have overrides: answers of yours for requests, which then never reach Discord. Exported recordings may have private codes and tokens in them |
 | ForceOwnerCrown | Shows the server owner's crown in every server | |
 | HideMedia | Hides the media in messages | See [below](#hidemedia) |
 | MessageLogger | Keeps deleted messages and shows edits | See [below](#messagelogger) |

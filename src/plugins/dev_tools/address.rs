@@ -2,12 +2,18 @@
 //! may be private: codes, tokens and the names of files.
 use super::{find::address, patch::enabled};
 use crate::{
-    api::http::memory::{Buffer, HEAP},
+    api::http::{
+        self,
+        memory::{Buffer, HEAP},
+    },
     engine::patch::{Patch, call},
 };
 use std::sync::OnceLock;
 
 type ShortenFn = unsafe extern "C" fn(*mut Buffer, *const u8, usize) -> *mut Buffer;
+
+/// Goes after the address of one that got an answer of the user's.
+const OVERRIDDEN: &str = " (overridden)";
 
 static SHORTEN: OnceLock<ShortenFn> = OnceLock::new();
 
@@ -29,8 +35,12 @@ unsafe extern "C" fn shorten_detour(
             && enabled()
         {
             // SAFETY: Discord's own `&str`, and the `String` it just made of it.
-            let whole = without_scheme(std::slice::from_raw_parts(url, length));
-            (*out).replace(heap, whole);
+            let url = std::slice::from_raw_parts(url, length);
+            // An overridden one is made to us instead.
+            let asked = std::str::from_utf8(url).ok().and_then(http::asked);
+            let asked = asked.map(|asked| asked + OVERRIDDEN);
+            let url = asked.as_ref().map_or(url, |asked| asked.as_bytes());
+            (*out).replace(heap, without_scheme(url));
         }
         out
     }

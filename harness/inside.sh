@@ -16,6 +16,12 @@ sleep "$SECONDS_TO_RUN"
 shot() { import -window root "/out/$1.png"; }
 move() { xdotool mousemove "$1" "$2"; sleep 0.4; }
 click() { move "$1" "$2"; xdotool click "${3:-1}"; sleep "${4:-0.6}"; }
+# `scroll X Y STEPS`, up if there are fewer than none.
+scroll() {
+    local button=5 steps=$3
+    if [ "$steps" -lt 0 ]; then button=4 steps=$((-steps)); fi
+    move "$1" "$2"; xdotool click --repeat "$steps" --delay 30 "$button"; sleep 0.8
+}
 key() { xdotool key "$1"; sleep 0.5; }
 # Has the server tell of an event: `event MESSAGE_DELETE '{"id":"1",…}'`.
 event() { curl -s --cacert /tls/ca.pem -d "[\"$1\",$2]" https://discord.com/api/v9/harness > /dev/null; sleep 0.5; }

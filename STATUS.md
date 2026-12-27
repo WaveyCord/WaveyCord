@@ -15,7 +15,7 @@ enough. Update this table whenever a plugin is tried or changed.
 | AnonymiseFileNames | ✅ Works | Tried December 25, 2026, its settings too |
 | ClearURLs | ✅ Works | Tried December 25, 2026 |
 | CoreUtils | ✅ Works | Tried December 25, 2026. Not tried: the warning at the top of Experiments. Missing: the setting that puts Discord's developer menu in the toolbar |
-| DevTools | ✅ Works | Tried December 27, 2026: opening it. Not tried: recording requests |
+| DevTools | ✅ Works | Tried December 27, 2026: opening it. Only tried with a mock account: requests first, with bodies and whole addresses, and overrides. Missing: a page of elements |
 | ForceOwnerCrown | ✅ Works | Tried December 26, 2026 |
 | HideMedia | ✅ Works | Tried December 25, 2026 |
 | MessageLogger | ✅ Works | Tried December 25, 2026, but for what is not tried below. |

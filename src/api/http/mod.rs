@@ -6,6 +6,7 @@
 mod client;
 mod hold;
 pub(crate) mod memory;
+mod reply;
 
 use crate::engine::{
     find::http::{self, Http},
@@ -20,6 +21,7 @@ use std::{
 };
 
 pub(super) use client::drive;
+pub use reply::{Answer, asked};
 
 /// `send(&transport, request) -> future`, which takes the request over.
 type SendFn = unsafe extern "C" fn(*const c_void, *mut c_void) -> Object;
@@ -82,6 +84,8 @@ pub enum Action {
         path: Option<String>,
         body: Option<Vec<u8>>,
     },
+    /// It gets this answer, and never reaches the network.
+    Answer(Answer),
     /// It waits, without holding up others, for what this decides on a thread of
     /// its own.
     Wait(Box<dyn FnOnce() -> Action + Send>),
@@ -255,7 +259,7 @@ fn decide(intercepts: &[Intercept], outgoing: &Outgoing<'_>) -> Action {
 fn go_on(action: Action, rest: &[Intercept], outgoing: &Outgoing<'_>) -> Action {
     let (path, body) = match action {
         Action::Pass => return decide(rest, outgoing),
-        Action::Block => return Action::Block,
+        Action::Block | Action::Answer(_) => return action,
         Action::Change { path, body } => (path, body),
         Action::Wait(wait) => {
             let (method, url) = (outgoing.method.to_owned(), outgoing.url.to_owned());
@@ -297,7 +301,7 @@ fn go_on(action: Action, rest: &[Intercept], outgoing: &Outgoing<'_>) -> Action 
 fn merge(path: Option<String>, body: Option<Vec<u8>>, later: Action) -> Action {
     match later {
         Action::Pass => Action::Change { path, body },
-        Action::Block => Action::Block,
+        Action::Block | Action::Answer(_) => later,
         Action::Change {
             path: new_path,
             body: new_body,
@@ -333,6 +337,15 @@ unsafe fn apply(action: Action, url: &str, request: &mut Raw) {
         // The transport fails an empty URL before it connects.
         Action::Block => {
             target.length = 0;
+            return;
+        }
+        Action::Answer(answer) => {
+            match (reply::address(url, answer), HEAP.get()) {
+                (Some(address), Some(heap)) => unsafe {
+                    target.replace(heap, address.as_bytes());
+                },
+                _ => target.length = 0,
+            }
             return;
         }
         Action::Change { path, body } => (path, body),

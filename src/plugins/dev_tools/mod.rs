@@ -1,18 +1,23 @@
 //! Opens Discord's own developer tools, which only its staff get to see otherwise.
 mod address;
 mod find;
+mod overrides;
+mod page;
 mod patch;
 mod settings;
 mod tabs;
 
 use crate::{
-    api,
+    api::{self, http},
     plugins::{Controls, Plugin},
+    ui::kit,
 };
 use settings::SETTINGS;
 
+const NAME: &str = "DevTools";
+
 pub const PLUGIN: Plugin = Plugin {
-    name: "DevTools",
+    name: NAME,
     description: "Opens Discord's developer tools",
     required: false,
     lines: None,
@@ -24,12 +29,18 @@ pub const PLUGIN: Plugin = Plugin {
         &tabs::PATCH,
     ],
     needs: &[],
-    start: Some(api::install),
+    start: Some(start),
     controls: Some(&Controls {
         ready: patch::ready,
         enabled: || SETTINGS.get().enabled,
         switch: || SETTINGS.change(|settings| settings.enabled = !settings.enabled),
-        settings: None,
+        settings: Some(|app| kit::open(NAME, app)),
     }),
-    page: None,
+    page: Some(page::draw),
 };
+
+fn start() -> Result<(), String> {
+    api::install()?;
+    http::intercept(overrides::answer);
+    Ok(())
+}
