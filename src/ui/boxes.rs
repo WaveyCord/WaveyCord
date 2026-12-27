@@ -86,6 +86,28 @@ pub unsafe fn restyle(div: *mut Div, write: impl FnOnce(&Pen)) {
     }
 }
 
+/// Where the style of a `div` of Discord's is, for as long as that is not drawn.
+///
+/// # Safety
+/// As for [`restyle`].
+pub unsafe fn style_of(div: *mut Div) -> Option<*mut u8> {
+    let style = SYMBOLS.get()?.style.as_ref()?;
+    // SAFETY: as for this function.
+    unsafe { style.pen(div.cast()) }.map(|pen| pen.start())
+}
+
+/// Changes the style of a line of a list, which has it right at its start.
+///
+/// # Safety
+/// As for [`restyle`].
+pub unsafe fn restyle_line(line: *mut c_void, write: impl FnOnce(&Pen)) {
+    let style = SYMBOLS.get().and_then(|symbols| symbols.style.as_ref());
+    // SAFETY: as for this function.
+    if let Some(pen) = style.and_then(|style| unsafe { style.refine(line.cast()) }) {
+        write(&pen);
+    }
+}
+
 /// Puts `child` in a `parent` of Discord's, and that in `out`, where it has room for it.
 ///
 /// # Safety

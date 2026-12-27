@@ -170,8 +170,53 @@ impl Pen<'_> {
         self.pixels(self.at.border_widths + 3 * 8, 1.0);
     }
 
+    /// Takes no room, nor shows.
+    pub fn gone(&self) {
+        const NONE: u8 = 3;
+        self.put(self.at.display, NONE);
+    }
+
+    /// Has what is in it be in the middle of its height.
+    pub fn middle(&self) {
+        const FLEX: u8 = 1;
+        self.put(self.at.display, FLEX);
+        self.align_items(ALIGN_CENTER);
+    }
+
+    /// Has what is in it be at the right.
+    pub fn to_the_right(&self) {
+        const END: u8 = 1;
+        self.put(self.at.justify_content, END);
+    }
+
+    /// The color of the text in it, as `0xRRGGBBAA`.
+    pub fn text_color(&self, color: u32) {
+        self.put(self.at.text_color, 1u32);
+        self.put(self.at.text_color + 4, hsla(color));
+    }
+
+    /// A background, unless there is one.
+    pub fn stripe(&self, color: u32) {
+        /// What a background starts with where it is one color.
+        const PLAIN: u64 = 0;
+        // SAFETY: the first word of the style's background.
+        let kind = unsafe {
+            self.ptr
+                .add(self.at.background)
+                .cast::<u64>()
+                .read_unaligned()
+        };
+        if kind != PLAIN {
+            self.background(color);
+        }
+    }
+
     pub fn wide(&self, rems: f32) {
         self.lengths(self.at.size, 1, rems);
+    }
+
+    pub fn start(&self) -> *mut u8 {
+        self.ptr
     }
 
     /// As wide as `length` says, one of Discord's own.

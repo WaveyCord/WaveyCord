@@ -1,5 +1,9 @@
 //! Lays the page of requests out like the ones of browsers: one row of tools, and the
 //! details of a request next to the list. All of it still is Discord's own.
+mod name;
+mod table;
+mod tools;
+
 use super::{
     find::{Requests, requests},
     patch::enabled,
@@ -9,6 +13,8 @@ use crate::{
     ui::{self, AnyElement, Div},
 };
 use std::{cell::Cell, ffi::c_void, sync::OnceLock};
+pub(super) use table::PATCH as TABLE;
+pub(super) use tools::PATCH as TOOLS;
 
 type PageFn = unsafe extern "C" fn(*mut Div, *mut c_void, *mut c_void, *mut c_void) -> *mut Div;
 type AddFn = unsafe extern "C" fn(*mut Div, *mut Div, *mut c_void) -> *mut Div;
@@ -24,11 +30,15 @@ static LIST: OnceLock<AddFn> = OnceLock::new();
 static DETAILS: OnceLock<DetailsFn> = OnceLock::new();
 static TALL: OnceLock<TallFn> = OnceLock::new();
 static WIDE: OnceLock<WideFn> = OnceLock::new();
+static TABS: OnceLock<AddFn> = OnceLock::new();
+static CLOSE: OnceLock<AddFn> = OnceLock::new();
 static CLIP: OnceLock<ClipFn> = OnceLock::new();
 
 thread_local! {
     /// What the page is being drawn with: itself, its window and its context.
     static DRAWING: Cell<Option<[*mut c_void; 3]>> = const { Cell::new(None) };
+    /// The tabs over the details, until what goes before them is there.
+    static HELD: Cell<Option<Div>> = const { Cell::new(None) };
 }
 
 pub(crate) static PATCH: Patch<Requests> = Patch {
@@ -41,6 +51,8 @@ pub(crate) static PATCH: Patch<Requests> = Patch {
         call(|found| found.details, &DETAILS, details_detour),
         call(|found| found.tall, &TALL, tall_detour),
         call(|found| found.wide, &WIDE, wide_detour),
+        call(|found| found.bar[0], &TABS, tabs_detour),
+        call(|found| found.bar[1], &CLOSE, close_detour),
         keep(|found| found.clip, &CLIP),
     ],
     ..Patch::BASE
@@ -108,6 +120,7 @@ unsafe extern "C" fn list_detour(out: *mut Div, page: *mut Div, list: *mut c_voi
         ui::add(&raw mut both, &raw mut row, clipped);
         let mut details = AnyElement::empty();
         DETAILS.wait()(&raw mut details, state, window, context);
+        table::narrow(!details.is_empty());
         if !details.is_empty() {
             ui::push_child(&mut both, &mut details);
         }
@@ -153,4 +166,28 @@ unsafe extern "C" fn wide_detour(out: *mut Div, details: *mut Div) -> *mut Div {
         }
     }
     out
+}
+
+/// Keeps the tabs for later, and puts an empty box in their place.
+unsafe extern "C" fn tabs_detour(out: *mut Div, bar: *mut Div, tabs: *mut c_void) -> *mut Div {
+    let empty = DRAWING.get().and_then(|_| ui::row(|pen| pen.gone()));
+    unsafe {
+        let Some(mut empty) = empty else {
+            return TABS.wait()(out, bar, tabs);
+        };
+        // SAFETY: Discord's own box, in more room than it takes, which is given away.
+        HELD.set(Some(tabs.cast::<Div>().read()));
+        TABS.wait()(out, bar, (&raw mut empty).cast())
+    }
+}
+
+unsafe extern "C" fn close_detour(out: *mut Div, bar: *mut Div, button: *mut c_void) -> *mut Div {
+    unsafe {
+        let Some(mut tabs) = HELD.take() else {
+            return CLOSE.wait()(out, bar, button);
+        };
+        let mut first = Div::room();
+        CLOSE.wait()(&raw mut first, bar, button);
+        TABS.wait()(out, &raw mut first, (&raw mut tabs).cast())
+    }
 }

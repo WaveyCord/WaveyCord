@@ -13,7 +13,7 @@ pub use elements::{Elements, SHARED, elements};
 pub use highlight::{Highlight, NODE, highlight};
 pub use pick::{Pick, pick};
 pub use recorder::{STEPS, address, page, recorder};
-pub use requests::{Requests, requests};
+pub use requests::{COLUMNS, MIDDLE, Requests, Sizes, Table, requests, sizes, table};
 pub use tabs::{Tabs, tabs};
 pub use window::{Window, window};
 

@@ -86,6 +86,21 @@ pub(super) fn dressed(looks: &Looks, mut button: Button, look: Look) -> Button {
     button
 }
 
+/// Has a `button` of Discord's be of the smallest of Mana's sizes.
+///
+/// # Safety
+/// It is a live one, which is not in an element yet.
+pub unsafe fn shrink(button: *mut Button) {
+    const SMALL: u8 = 0;
+    let looks = SYMBOLS
+        .get()
+        .and_then(|it| it.controls.as_ref()?.looks.as_ref());
+    if let Some(looks) = looks {
+        // SAFETY: the located field of it.
+        unsafe { button.cast::<u8>().add(looks.size).write(SMALL) };
+    }
+}
+
 /// `button` with no background or border, even while it is hovered or pressed: only
 /// its icon changes color then.
 pub(super) fn plain(looks: &Looks, mut button: Button) -> Button {

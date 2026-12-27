@@ -13,9 +13,10 @@ mod tests;
 mod wording;
 
 pub use boxes::{
-    AnyElement, Div, add, backdrop, cover, full_column, place, push_child, restyle, row,
+    AnyElement, Div, add, backdrop, cover, full_column, place, push_child, restyle, restyle_line,
+    row, style_of,
 };
-pub use buttons::{Button, button};
+pub use buttons::{Button, button, shrink};
 pub use handlers::{Handler, PressVtable, pressed};
 pub use page::{redraw, render};
 pub use rows::{accessory, behind, below, beside, label_first, signs_after, signs_before};
