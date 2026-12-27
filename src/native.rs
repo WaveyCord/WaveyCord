@@ -21,6 +21,12 @@ pub extern "C" fn initialize() {
     if !preparing && is_helper(env::args_os().skip(1)) {
         return;
     }
+    // Discord starts itself over at once to have macOS take its memory settings, and marks
+    // that. Until then nothing is to be done but to stay in the environment.
+    #[cfg(target_os = "macos")]
+    if env::var_os("DISCORD_DESKTOP_MALLOC_REEXEC").is_none() {
+        return;
+    }
     // Child processes must not inherit an injected library of the wrong architecture.
     #[cfg(target_os = "macos")]
     unsafe {

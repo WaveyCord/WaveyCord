@@ -1,8 +1,8 @@
 # macOS
 
 **macOS is unfinished.** Plugins report the platform as unsupported and Discord is left as
-it is. WaveyCord has read Discord's Intel build, 2.0.102247, and 18 of its 53 parts fit. It
-has not run inside Discord on a Mac.
+it is. WaveyCord has read Discord's Intel build, 2.0.102247, and 18 of its 53 parts fit. On an
+Intel Mac it was loaded into a signed copy of Discord, and could change its code.
 
 ## Where it stands
 
@@ -78,6 +78,8 @@ It is the same program with the same layouts, as far as seen, but another compil
 - Calls are direct, not through a table.
 - Small steps are more often functions of their own, such as moving a view to the heap.
 - What the Linux linker keeps once may be there several times, such as the names of icons.
+- Discord starts itself over right away, with `DISCORD_DESKTOP_MALLOC_REEXEC` set, so that
+  macOS takes its memory settings. WaveyCord does its work in that second start.
 - **Some internal functions take other arguments.** What draws the settings pages has its
   page in `rdi`, where on Linux it comes later. So a function that is found is not enough:
   its detour has to be compared with the code too, or Discord would crash.

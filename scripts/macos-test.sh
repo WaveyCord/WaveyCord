@@ -23,7 +23,10 @@ fi
 box=$(mktemp -d "${TMPDIR:-/tmp}/waveycord-test.XXXXXX")
 running=
 clean() {
-    if [[ -n $running ]]; then kill "$running" 2>/dev/null || true; fi
+    if [[ -n $running ]]; then
+        kill "$running" 2>/dev/null || true
+        wait "$running" 2>/dev/null || true
+    fi
     rm -rf -- "$box"
 }
 trap clean EXIT
@@ -63,9 +66,12 @@ env HOME="$box/home" CFFIXED_USER_HOME="$box/home" LIBDISCORD_DATA_DIR="$box/hom
     DYLD_INSERT_LIBRARIES="$box/libwaveycord_mod.dylib" \
     "$target" --multi-instance --no-tray --secrets file > "$box/discord.log" 2>&1 &
 running=$!
-while kill -0 "$running" 2>/dev/null && ((SECONDS - started < 120)); do sleep 1; done
+while kill -0 "$running" 2>/dev/null && ((SECONDS - started < 75)); do sleep 1; done
 if kill -0 "$running" 2>/dev/null; then
-    echo "FAIL it had to be stopped after 120 seconds" >> "$report"
+    echo "FAIL it had to be stopped after 75 seconds" >> "$report"
+    # What it was busy with, by the names of functions.
+    sample "$running" 2 -mayDie 2>/dev/null | grep -m 25 -E "^ +[+!:| ]*[0-9]+ " | cut -c 1-160 >> "$report" || true
+    tail -n 5 "$box/discord.log" | cut -c 1-300 | sed "s#$box#box#g; s#$HOME#~#g" >> "$report" || true
 else
     status=0
     wait "$running" || status=$?
