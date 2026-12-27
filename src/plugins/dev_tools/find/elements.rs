@@ -24,8 +24,6 @@ pub struct Elements {
 pub fn elements(index: &Index) -> Result<Elements, String> {
     const TAB: &[u8] = b"DESKTOP_DEVTOOLS_TAB_LAYERS";
     let names = one(index.users(TAB), "the names of the tabs")?;
-    let mut write = index.users(b"active_descendant_focus");
-    write.retain(|&function| names_source(index, function, "/window/a11y/debug.rs"));
     let inspector = one(
         index.users(b"accessibility-inspector"),
         "Discord's own view of elements",
@@ -47,13 +45,20 @@ pub fn elements(index: &Index) -> Result<Elements, String> {
         )?,
         names,
         tab: number(index, names, TAB)?,
-        write: one(write, "what writes elements out")?,
+        write: writer(index)?,
         reader: reader(index, known.memory_displacement64())?,
         left: one(
             index.users(b"DISCORD_DESKTOP_DEVTOOLS_OPEN"),
             "how the developer tools were left",
         )?,
     })
+}
+
+/// What writes all elements of a window out.
+pub(super) fn writer(index: &Index) -> Result<usize, String> {
+    let mut write = index.users(b"active_descendant_focus");
+    write.retain(|&function| names_source(index, function, "/window/a11y/debug.rs"));
+    one(write, "what writes elements out")
 }
 
 /// The flag that each frame starts by looking at, to say whether elements are `known` in it.

@@ -29,6 +29,7 @@ pub const PLUGIN: Plugin = Plugin {
         &patch::PAGE,
         &address::PATCH,
         &elements::PATCH,
+        &elements::MARKS,
         &tabs::PATCH,
         &window::PATCH,
     ],

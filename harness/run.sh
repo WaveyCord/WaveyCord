@@ -4,7 +4,7 @@
 #   harness/run.sh DISCORD OUT [STEPS]
 # DISCORD is an unpacked phoenix-… folder that `waveycord-mod prepare` was run on. OUT gets
 # the logs and a picture, taken once STEPS are done: a script that may use what
-# `inside.sh` has for clicking around.
+# `inside.sh` has for clicking around. With SCALE=1.5 all is drawn that much larger.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd) discord=$(realpath "$1") steps=()
 if [ -n "${3:-}" ]; then steps=(--ro-bind "$(realpath "$3")" /steps.sh); fi
@@ -30,4 +30,5 @@ exec timeout -k 5 90 bwrap --die-with-parent --unshare-all --new-session --clear
   --ro-bind "$discord" /discord --ro-bind "$here" /harness --ro-bind "$here/../target/release/libwaveycord_mod.so" /waveycord.so "${steps[@]}" \
   --setenv HOME /home/test --setenv XDG_RUNTIME_DIR /run/user/0 --setenv PATH /node/bin:/usr/bin --setenv LANG C.UTF-8 \
   --setenv OUT /out --setenv SECONDS_TO_RUN 4 --setenv SSL_CERT_FILE /tls/ca.pem \
+  --setenv GPUI_X11_SCALE_FACTOR "${SCALE:-1}" \
   dbus-run-session bash /harness/inside.sh

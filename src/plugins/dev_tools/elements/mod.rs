@@ -1,4 +1,5 @@
 //! A page of all elements of Discord's window, in the room of a page nobody needs.
+mod highlight;
 mod tree;
 
 use super::{
@@ -18,6 +19,7 @@ use crate::{
         kit::{self, Branch, Choice, Page},
     },
 };
+pub(super) use highlight::PATCH as MARKS;
 use std::{
     cell::{Cell, RefCell},
     collections::HashSet,
@@ -142,6 +144,19 @@ unsafe extern "C" fn page_detour(out: *mut Div, state: *const c_void) -> *mut Di
     unsafe { PAGE.wait()(out, state) }
 }
 
+/// Whether the tools are there, in a window of their own or Discord's, with our page open.
+unsafe fn shows(app: *mut c_void) -> bool {
+    let Some(left) = LEFT.get() else {
+        return false;
+    };
+    /// Above the tab is whether they are open in Discord's window.
+    const OPEN: u32 = TAB + 8;
+    // SAFETY: the live app, on its thread.
+    let (left, own) = unsafe { (left(app), super::window::shown(app)) };
+    let open = own || (left >> OPEN) as u8 == 1;
+    enabled() && open && Some((left >> TAB) as u8) == tab()
+}
+
 /// Has the elements of Discord's window known from its next frame on, or no longer. They
 /// only are for screen readers otherwise. One that is there is left alone.
 unsafe fn ask(known: bool) {
@@ -166,7 +181,10 @@ unsafe fn read(app: *mut c_void) {
     // SAFETY: the live window. What is written is a `String`, or there is none.
     let written = unsafe {
         ask(true);
-        App::new(app).redraw_messages();
+        // They are known once the window is drawn, which may not happen by itself.
+        if STATE.with_borrow(|state| state.tree.count() == 0) {
+            highlight::refresh(app);
+        }
         let mut out = Buffer {
             capacity: usize::MAX,
             start: ptr::null_mut(),
@@ -208,7 +226,8 @@ fn draw(page: &mut Page) {
         return;
     }
     page.buttons(vec![Choice::new("refresh", "Refresh", false, |app| {
-        again(app)
+        mark(app);
+        again(app);
     })]);
     if let Some((element, details)) = details {
         page.divider();
@@ -247,10 +266,27 @@ fn press(id: &str, app: &App) {
         }
         state.chosen = Some(id.to_owned());
     });
+    mark(app);
     again(app);
 }
 
+/// Marks the selected element on the window, where it is by now.
+fn mark(app: &App) {
+    let chosen = STATE.with_borrow(|state| {
+        let chosen = state.chosen.clone()?;
+        let (element, _) = state.tree.details(&chosen)?;
+        Some((chosen, element))
+    });
+    if let Some((id, element)) = chosen {
+        // SAFETY: the live app, for the length of a click.
+        unsafe { highlight::mark(&id, &element, app.as_ptr()) };
+    }
+}
+
+/// Draws the page again, and the window, for what is on it by then.
 fn again(app: &App) {
+    // SAFETY: the live app, for the length of a click.
+    unsafe { highlight::refresh(app.as_ptr()) };
     if let Some(view) = STATE.with_borrow(|state| state.view) {
         app.redraw_view(view);
     }

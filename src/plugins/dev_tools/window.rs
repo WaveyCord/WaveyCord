@@ -55,6 +55,15 @@ unsafe extern "C" fn shortcut_detour(view: *mut c_void, window: *const u8, conte
     FROM.set(None);
 }
 
+/// Whether the tools have a window of their own.
+///
+/// # Safety
+/// `app` is the live app, on its thread.
+pub(super) unsafe fn shown(app: *mut c_void) -> bool {
+    let state = STATE.get().map(|state| unsafe { state(app) });
+    state.is_some_and(|state| !state.is_null() && unsafe { state.read() } != 0)
+}
+
 /// Hiding them in Discord's window is left to it.
 unsafe extern "C" fn show_detour(show: bool, app: *mut c_void) {
     let theirs = || unsafe { SHOW.wait()(show, app) };
