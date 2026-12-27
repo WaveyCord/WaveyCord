@@ -1,6 +1,6 @@
 //! x86-64: a near jump over a function's first instructions, which run relocated
 //! in a trampoline; a new target for one call; new words in a table.
-use super::os::{page_near, protect, protection};
+use super::os::{EXECUTE, READ, WRITE, page_near, protect, protection};
 use iced_x86::{
     BlockEncoder, BlockEncoderOptions, Code, Decoder, DecoderOptions, FlowControl, Instruction,
     InstructionBlock,
@@ -15,7 +15,7 @@ pub(super) const REACH: usize = 1 << 30;
 pub(super) const STEP: usize = 1 << 20;
 /// `jmp [rip+0]`, followed by where to.
 const FAR_JUMP: [u8; 6] = [0xFF, 0x25, 0, 0, 0, 0];
-const READ_EXECUTE: i32 = libc::PROT_READ | libc::PROT_EXEC;
+const READ_EXECUTE: i32 = READ | EXECUTE;
 
 fn far_jump(to: usize) -> [u8; 14] {
     let mut code = [0; 14];
@@ -45,7 +45,7 @@ pub(super) unsafe fn overwrite(addr: usize, bytes: &[u8]) -> Result<(), String> 
     }
     let start = addr & !(PAGE - 1);
     let length = addr + bytes.len() - start;
-    protect(start, length, before | libc::PROT_WRITE)?;
+    protect(start, length, before | WRITE)?;
     // SAFETY: just made writable; forwarded from the caller.
     unsafe { (addr as *mut u8).copy_from_nonoverlapping(bytes.as_ptr(), bytes.len()) };
     protect(start, length, before)
