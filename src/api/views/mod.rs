@@ -26,9 +26,9 @@ use std::{
 };
 
 use text::{TEXT, Text, text_node};
-pub(super) use text::{Typography, words};
+pub(crate) use text::{Typography, words};
 
-pub(super) type Node = *mut c_void;
+pub(crate) type Node = *mut c_void;
 /// `draw(&view, &context) -> node`.
 type OneFn = unsafe extern "C" fn(*const u8, *const c_void) -> Node;
 /// `draw_all(out, &view, &context) -> out`.
@@ -255,7 +255,7 @@ unsafe fn decide<const KIND: usize>(view: *const u8, original: &Original) -> Dra
 }
 
 /// A node with nothing in it, once those can be made.
-pub(super) fn empty() -> Option<Node> {
+pub(crate) fn empty() -> Option<Node> {
     // SAFETY: Discord's own, which takes nothing.
     EMPTY.get().map(|empty| unsafe { empty() })
 }
@@ -264,7 +264,7 @@ pub(super) fn empty() -> Option<Node> {
 ///
 /// # Safety
 /// Both are live nodes, which this takes over, after [`empty`] gave one.
-pub(super) unsafe fn child(parent: Node, child: Node) -> Node {
+pub(crate) unsafe fn child(parent: Node, child: Node) -> Node {
     unsafe { CHILD.wait()(parent, child) }
 }
 
@@ -272,7 +272,7 @@ pub(super) unsafe fn child(parent: Node, child: Node) -> Node {
 ///
 /// # Safety
 /// It is a live node, which this takes over.
-pub(super) unsafe fn refined(node: Node, write: impl FnOnce(&Pen)) -> Option<Node> {
+pub(crate) unsafe fn refined(node: Node, write: impl FnOnce(&Pen)) -> Option<Node> {
     let (style, _) = LAYOUT.get()?;
     let at = ui::elements()?.style.as_ref()?;
     write(&unsafe { at.refine(style(&raw const node)) }?);

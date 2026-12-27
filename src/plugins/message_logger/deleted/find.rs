@@ -1,6 +1,6 @@
 //! What takes deleted messages out of the store: the event that says so, and before that
 //! the request of whoever deletes one here.
-use super::calling;
+use crate::engine::find::calling;
 use crate::engine::{index::Index, one};
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
 use std::collections::BTreeSet;

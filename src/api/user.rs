@@ -46,7 +46,7 @@ pub fn current() -> Option<u64> {
     (id != 0).then_some(id)
 }
 
-pub(super) fn account() -> Option<Account> {
+pub(crate) fn account() -> Option<Account> {
     ACCOUNT.get()
 }
 

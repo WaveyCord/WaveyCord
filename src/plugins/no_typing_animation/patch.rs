@@ -1,8 +1,9 @@
 //! Tells whether the dots that show that someone types move.
-use crate::engine::{
-    find::typing::{self, TIMES, Typing},
-    patch::{Patch, function},
+use super::{
+    find::{TIMES, Typing, find},
+    settings::SETTINGS,
 };
+use crate::engine::patch::{Patch, function};
 use std::sync::OnceLock;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -43,12 +44,6 @@ type NamedFn = unsafe extern "C" fn(usize, usize, *const Animation, usize, usize
 
 static PHASE: OnceLock<PhaseFn> = OnceLock::new();
 static NAMED: OnceLock<NamedFn> = OnceLock::new();
-static ASKED: OnceLock<fn() -> bool> = OnceLock::new();
-
-/// Keeps the dots still while `asked` says so.
-pub fn still(asked: fn() -> bool) {
-    let _ = ASKED.set(asked);
-}
 
 pub fn ready() -> bool {
     NAMED.get().is_some()
@@ -56,7 +51,7 @@ pub fn ready() -> bool {
 
 pub(crate) static PATCH: Patch<Typing> = Patch {
     name: "Typing dots",
-    find: |discord| typing::find(discord.index),
+    find: |discord| find(discord.index),
     replacement: &[
         function(|found| found.phase, &PHASE, phase_detour),
         function(|found| found.named, &NAMED, named_detour),
@@ -70,8 +65,7 @@ pub(crate) static PATCH: Patch<Typing> = Patch {
 /// `animation` is one of Discord's.
 unsafe fn instead(animation: *const Animation) -> *const Animation {
     let dots = unsafe { (*animation).times } == TIMES.map(time);
-    let asked = || ASKED.get().is_some_and(|asked| asked());
-    if dots && std::panic::catch_unwind(asked).unwrap_or(false) {
+    if dots && enabled() {
         return &raw const STILL;
     }
     animation
@@ -94,4 +88,8 @@ unsafe extern "C" fn named_detour(
     cx: usize,
 ) -> Phase {
     unsafe { NAMED.wait()(name, length, instead(animation), window, cx) }
+}
+
+fn enabled() -> bool {
+    std::panic::catch_unwind(|| SETTINGS.get().enabled).unwrap_or(false)
 }

@@ -19,6 +19,7 @@ pub const PLUGIN: Plugin = Plugin {
     description: "Automatically removes tracking elements from URLs you send",
     required: false,
     lines: None,
+    patches: &[],
     needs: &[],
     start: Some(start),
     controls: Some(&Controls {

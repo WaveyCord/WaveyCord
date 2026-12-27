@@ -13,13 +13,15 @@
 
 ## Change Discord
 
-Each change is a `Patch`, listed in `PATCHES` in `src/api/mod.rs`:
+Each change is a `Patch`. One that only a single plugin is there for lies next to it, in
+`patch.rs`, with how it is found in `find.rs`, and is listed under the plugin's `patches`.
+One that several plugins use belongs to an API, is listed in `PATCHES` in `src/api/mod.rs`,
+and under `needs` of each plugin that does not work without it:
 
 ```rust
-pub(super) static PATCH: Patch<Links> = Patch {
+pub(crate) static PATCH: Patch<Links> = Patch {
     name: "Link warnings",
-    plugins: &["AlwaysTrust", "ClearURLs"],
-    find: |discord| links::find(discord.index),
+    find: |discord| find(discord.index),
     replacement: &[
         function(|found| found.judge, &JUDGE, judge_detour),
         function(|found| found.download, &DOWNLOAD, download_detour),
@@ -41,22 +43,18 @@ Discord gives the original. `waveycord-mod check` tries all of them against a ve
 
 ## Add a plugin
 
-Create a module under `src/plugins/` exporting a `PLUGIN: Plugin` constant with
-an id, name, description, authors, availability, required state, and optional
-`start` callback. Register it in `PLUGINS` in `src/plugins/mod.rs`.
-Authors contain a display name and numeric Discord id; Waveycord uses the
-unlinked placeholder `id: 0` (the equivalent of Vencord's `0n`).
-
-Use `start: None` and `Status::Planned` for an unavailable plugin. Do not give
-placeholders switches that imply they work. Native patches belong in a separate
-module under `src/patches/`, not in the definition or renderer.
+Create a folder in `src/plugins/` whose `mod.rs` has a `PLUGIN: Plugin`: its name and
+description, whether it is required, its `patches` and what it `needs`, how it starts, and
+its `controls` and `page`. Add it to `PLUGINS` in `src/plugins/mod.rs`, take it out of
+`src/plugins/planned.rs`, which has those still to be written, and give it a row in
+`STATUS.md`.
 
 The current CoreUtils plugin is required. Others have a switch, and
 what they keep goes through `src/storage.rs`. Vencord's JavaScript plugins do not run here.
 
 ## Native patch rules
 
-Use Waveycord's locators in `src/engine/find/` rather than build-specific
+Use Waveycord's locators, as in `src/engine/find/`, rather than build-specific
 addresses. Discover
 and validate every function and layout before installing a hook. Keep native
 function ABIs explicit, use ARM64 return-slot thunks where required, and call

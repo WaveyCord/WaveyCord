@@ -3,6 +3,7 @@
 //! The client keeps where someone is online from in stores of its own. The same is in
 //! the gateway events that fill those, so it is read off them.
 mod icons;
+mod mobile;
 mod page;
 mod presence;
 mod settings;
@@ -14,7 +15,7 @@ use crate::{
         badges::{self, Position, ProfileBadge},
         decorations,
         flux::{self, Action},
-        mobile, user,
+        user,
     },
     plugins::{Controls, Plugin},
     ui::{TOOLTIPS, ZOOM, kit},
@@ -31,11 +32,11 @@ pub const PLUGIN: Plugin = Plugin {
     description: "Adds platform indicators (Desktop, Mobile, Web...) to users",
     required: false,
     lines: None,
+    patches: &[&mobile::PATCH],
     needs: &[
         &badges::PATCH,
         &decorations::PATCH,
         &flux::PATCH,
-        &mobile::PATCH,
         &user::CLIENTS,
         &user::PATCH,
         &TOOLTIPS,

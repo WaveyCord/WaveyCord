@@ -1,6 +1,8 @@
 //! Messages that were on screen stay when they are deleted, in red, and show what they said before an edit.
 //! Nothing is written to disk.
+mod deleted;
 mod events;
+mod groups;
 mod history;
 mod log;
 mod look;
@@ -13,9 +15,7 @@ mod time;
 
 use crate::{
     api::{
-        self,
-        deleted::{self, Keeper},
-        flux, groups,
+        self, flux,
         menus::{self, Menu},
         messages::{self},
         texts, theme, user,
@@ -24,6 +24,7 @@ use crate::{
     plugins::{Controls, Plugin},
     ui::kit,
 };
+use deleted::Keeper;
 use events::{learn, logged};
 use log::log;
 use look::{above, attachments, collapsed, embeds, highlighted, look, stickers};
@@ -39,10 +40,9 @@ pub const PLUGIN: Plugin = Plugin {
     description: "Temporarily logs deleted and edited messages.",
     required: false,
     lines: None,
+    patches: &[&deleted::PATCH, &groups::PATCH],
     needs: &[
-        &deleted::PATCH,
         &flux::PATCH,
-        &groups::PATCH,
         &menus::PATCH,
         &texts::PATCH,
         &theme::PATCH,

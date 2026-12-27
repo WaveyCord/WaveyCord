@@ -1,7 +1,7 @@
 //! The messages that Discord collapses into one line, as those of people who are blocked:
 //! what says so of a message, and what says so to the user.
-use super::{calling, message::COUNTED};
 use crate::engine::{
+    find::{calling, message::COUNTED},
     index::Index,
     one,
     trace::{Value, trace},

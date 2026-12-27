@@ -1,8 +1,10 @@
 //! Pastes a link over selected text as it is.
+mod find;
+mod patch;
 mod settings;
 
 use crate::{
-    api::paste,
+    api,
     plugins::{Controls, Plugin},
 };
 use settings::SETTINGS;
@@ -12,19 +14,14 @@ pub const PLUGIN: Plugin = Plugin {
     description: "Pasting a link while having text selected will not paste as masked URL",
     required: false,
     lines: None,
-    needs: &[&paste::PATCH],
-    start: Some(start),
+    patches: &[&patch::PATCH],
+    needs: &[],
+    start: Some(api::install),
     controls: Some(&Controls {
-        ready: paste::ready,
+        ready: patch::ready,
         enabled: || SETTINGS.get().enabled,
         switch: || SETTINGS.change(|settings| settings.enabled = !settings.enabled),
         settings: None,
     }),
     page: None,
 };
-
-fn start() -> Result<(), String> {
-    crate::api::install()?;
-    paste::plainly(|| SETTINGS.get().enabled);
-    Ok(())
-}

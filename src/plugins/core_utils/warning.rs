@@ -1,5 +1,10 @@
 //! What Discord's page of experiments starts with.
-use crate::api::experiments::Warning;
+
+/// A card that warns: red, with a title and paragraphs.
+pub(super) struct Warning {
+    pub(super) title: &'static str,
+    pub(super) paragraphs: &'static [&'static str],
+}
 
 pub(super) static WARNING: Warning = Warning {
     title: "Hold on!!",

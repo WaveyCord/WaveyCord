@@ -20,7 +20,7 @@ pub(super) struct Text {
 
 /// How words look.
 #[derive(Clone, Copy)]
-pub(in crate::api) enum Typography {
+pub(crate) enum Typography {
     /// As a heading.
     Title,
     /// 14 pixels large.
@@ -31,7 +31,7 @@ pub(in crate::api) enum Typography {
 ///
 /// # Safety
 /// On the render thread, while Discord draws something.
-pub(in crate::api) unsafe fn words(line: &'static str, typography: Typography) -> Option<Node> {
+pub(crate) unsafe fn words(line: &'static str, typography: Typography) -> Option<Node> {
     const BODY: u32 = 0xF;
     let number = match typography {
         Typography::Title => ui::elements()?.title,

@@ -148,7 +148,7 @@ const COUNTS: usize = 2 * size_of::<usize>();
 unsafe extern "C" fn give_detour(out: Word, settings: Word, callback: Word, table: Word) -> Word {
     if table == ROWS.wait().table {
         CALLBACKS.with_borrow_mut(|callbacks| {
-            match super::messages::building() {
+            match crate::api::messages::building() {
                 Some(message) => callbacks.insert(callback + COUNTS, message),
                 None => callbacks.remove(&(callback + COUNTS)),
             };

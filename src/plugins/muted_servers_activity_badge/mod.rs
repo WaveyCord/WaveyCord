@@ -1,8 +1,10 @@
 //! Keeps the badge of who is in voice on muted servers.
+mod find;
+mod patch;
 mod settings;
 
 use crate::{
-    api::activity,
+    api,
     plugins::{Controls, Plugin},
 };
 use settings::SETTINGS;
@@ -12,19 +14,14 @@ pub const PLUGIN: Plugin = Plugin {
     description: "Keeps the servers activity badge visible even when server is muted.",
     required: false,
     lines: None,
-    needs: &[&activity::PATCH],
-    start: Some(start),
+    patches: &[&patch::PATCH],
+    needs: &[],
+    start: Some(api::install),
     controls: Some(&Controls {
-        ready: activity::ready,
+        ready: patch::ready,
         enabled: || SETTINGS.get().enabled,
         switch: || SETTINGS.change(|settings| settings.enabled = !settings.enabled),
         settings: None,
     }),
     page: None,
 };
-
-fn start() -> Result<(), String> {
-    crate::api::install()?;
-    activity::keep_muted(|| SETTINGS.get().enabled);
-    Ok(())
-}

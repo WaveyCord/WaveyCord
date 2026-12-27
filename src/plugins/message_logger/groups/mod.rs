@@ -3,13 +3,13 @@
 //!
 //! The kind here is one of our own. Discord only ever looks whether two are the same, but
 //! for the icon and the text of the line, which are given here.
+mod find;
+
 use crate::{
-    engine::{
-        find::groups::{self, BLOCKED, Groups},
-        patch::{Patch, function},
-    },
+    engine::patch::{Patch, function},
     guard,
 };
+use find::{BLOCKED, Groups, find};
 use std::{
     cell::Cell,
     ffi::c_void,
@@ -64,7 +64,7 @@ pub fn collapse(deleted: fn(message: u64) -> bool) {
 
 pub(crate) static PATCH: Patch<(Groups, usize)> = Patch {
     name: "Collapsed messages",
-    find: |discord| Ok((groups::find(discord.index)?, discord.messages()?.id)),
+    find: |discord| Ok((find(discord.index)?, discord.messages()?.id)),
     replacement: &[
         function(|(found, _)| found.fill, &FILL, fill_detour),
         function(|(found, _)| found.said, &SAID, said_detour),

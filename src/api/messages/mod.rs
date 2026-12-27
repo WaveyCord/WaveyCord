@@ -20,9 +20,10 @@ use redraws::redraw_changed;
 pub use redraws::{ViewId, changed, changed_by, current_view, next_frame, redraw};
 use registry::{ACCESSORIES, LOOKS, STRIPS, list};
 pub use registry::{add_accessory, add_button, restyle, strip_components};
+pub(crate) use seen::building;
 pub use seen::get;
 use seen::{DRAWING, ROW_OF, read_row};
-pub(super) use seen::{building, drawing, shared_id, view};
+pub(super) use seen::{drawing, shared_id, view};
 use std::{ffi::c_void, sync::OnceLock};
 use toolbar::{
     ATTACH, REACT, RECEIVE, RECORD, attach_detour, react_detour, receive_detour, record_detour,

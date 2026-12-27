@@ -1,11 +1,9 @@
 //! Opens the pages of Discord's settings that only staff see.
+mod find;
+mod patch;
 mod warning;
 
-use crate::{
-    api::{self, experiments},
-    patches::settings,
-    plugins::Plugin,
-};
+use crate::{api, patches::settings, plugins::Plugin};
 
 pub const PLUGIN: Plugin = Plugin {
     name: "CoreUtils",
@@ -13,7 +11,8 @@ pub const PLUGIN: Plugin = Plugin {
     // It opens the page that has ours.
     required: true,
     lines: None,
-    needs: &[&experiments::PATCH],
+    patches: &[&patch::PATCH],
+    needs: &[],
     start: Some(start),
     controls: None,
     page: None,
@@ -21,7 +20,6 @@ pub const PLUGIN: Plugin = Plugin {
 
 fn start() -> Result<(), String> {
     settings::install()?;
-    experiments::warn(&warning::WARNING);
     // The pages are of use without it.
     if let Err(error) = api::install() {
         eprintln!("[waveycord] Experiments have no warning: {error}");

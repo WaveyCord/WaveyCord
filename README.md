@@ -156,8 +156,8 @@ you delete them.
 
 ### Plugin APIs
 
-Plugins change Discord only through `src/api`. A plugin calls `api::install()`, then
-registers what it needs.
+What more than one plugin needs is in `src/api`: a plugin calls `api::install()`, then
+registers what it wants. What only one plugin changes is a patch of its own, in its folder.
 
 | API | What it does |
 | --- | --- |
@@ -168,20 +168,9 @@ registers what it needs.
 | `api::badges` | Adds and removes profile badges |
 | `api::composer` | Adds chat bar buttons |
 | `api::rail` | Adds buttons to the server list |
-| `api::deleted` | Keeps deleted messages |
-| `api::groups` | Collapses messages into one line |
 | `api::texts` | Shows earlier texts above a message, takes clicks on "(edited)" and hides hover buttons |
 | `api::theme` | Gives parts of the drawing other theme colors |
-| `api::parts` | Hides a message's emojis |
-| `api::links` | Leaves out link warnings |
-| `api::paste` | Changes what pasting a link over text does |
-| `api::typing` | Keeps typing dots still |
-| `api::activity` | Keeps the voice badge of muted servers |
-| `api::crown` | Shows the server owner's crown |
-| `api::mobile` | Chooses whose status is drawn as a phone |
-| `api::read` | Marks servers as read |
 | `api::user` | Tells who is signed in |
-| `api::experiments` | Puts a warning at the top of Experiments |
 | `api::modal` | Opens Discord's own modal, to ask for text or for what `ui::kit` draws |
 | `api::http` | Sends REST requests through Discord's client, and changes, holds or blocks its requests |
 | `api::flux` | Drops, changes or dispatches gateway events |

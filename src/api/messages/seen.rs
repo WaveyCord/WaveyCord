@@ -49,7 +49,7 @@ pub(in crate::api) fn drawing() -> Option<Rc<Message>> {
 }
 
 /// The message whose row is being built.
-pub(in crate::api) fn building() -> Option<u64> {
+pub(crate) fn building() -> Option<u64> {
     ROW_OF.get()
 }
 

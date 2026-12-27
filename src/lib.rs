@@ -15,7 +15,12 @@ mod web;
 
 /// Every change to Discord, for trying them against a version of it.
 pub fn patches() -> Vec<&'static dyn engine::patch::AnyPatch> {
-    [patches::settings::PATCHES, api::PATCHES].concat()
+    [
+        patches::settings::PATCHES,
+        api::PATCHES,
+        &plugins::patches(),
+    ]
+    .concat()
 }
 
 /// The plugins that go without `part` if it does not fit.
@@ -25,7 +30,7 @@ pub fn needing(part: &engine::patch::Fit) -> Vec<&'static str> {
     }
     plugins::PLUGINS
         .iter()
-        .filter(|plugin| plugin.needs.iter().any(|patch| patch.name() == part.name))
+        .filter(|plugin| plugin.all().any(|patch| patch.name() == part.name))
         .map(|plugin| plugin.name)
         .collect()
 }

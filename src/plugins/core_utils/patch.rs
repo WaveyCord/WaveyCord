@@ -1,19 +1,14 @@
 //! Puts a warning at the top of Discord's page of experiments.
-use super::views::{self, Node, Typography};
+use super::{
+    find::find,
+    warning::{WARNING, Warning},
+};
 use crate::{
-    engine::{
-        find::experiments,
-        patch::{Patch, function},
-    },
+    api::views::{self, Node, Typography},
+    engine::patch::{Patch, function},
     guard,
 };
 use std::sync::OnceLock;
-
-/// A card that warns: red, with a title and paragraphs.
-pub struct Warning {
-    pub title: &'static str,
-    pub paragraphs: &'static [&'static str],
-}
 
 /// The last eight are on the stack, of which some versions of Discord take but five.
 type PageFn = unsafe extern "C" fn(
@@ -34,16 +29,10 @@ type PageFn = unsafe extern "C" fn(
 ) -> Node;
 
 static PAGE: OnceLock<PageFn> = OnceLock::new();
-static WARNING: OnceLock<&'static Warning> = OnceLock::new();
-
-/// Shows `warning` above the experiments. The first one stays.
-pub fn warn(warning: &'static Warning) {
-    let _ = WARNING.set(warning);
-}
 
 pub(crate) static PATCH: Patch<usize> = Patch {
     name: "The warning about experiments",
-    find: |discord| experiments::find(discord.index),
+    find: |discord| find(discord.index),
     replacement: &[function(|found| *found, &PAGE, page_detour)],
     ..Patch::BASE
 };
@@ -66,13 +55,12 @@ unsafe extern "C" fn page_detour(
     k: usize,
 ) -> Node {
     let above = std::panic::catch_unwind(|| {
-        let warning = WARNING.get()?;
         if !guard::allowed(guard::Part::Experiments) {
             return None;
         }
         guard::acting(guard::Part::Experiments);
         // SAFETY: on the render thread, while Discord draws the page.
-        unsafe { card(warning) }
+        unsafe { card(&WARNING) }
     });
     let content = match above.ok().flatten() {
         // SAFETY: both are live nodes, which the new one takes over.

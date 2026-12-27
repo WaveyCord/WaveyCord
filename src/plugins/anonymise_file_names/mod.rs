@@ -23,6 +23,7 @@ pub const PLUGIN: Plugin = Plugin {
     description: "Anonymise uploaded file names",
     required: false,
     lines: None,
+    patches: &[],
     needs: &[],
     start: Some(start),
     controls: Some(&Controls {

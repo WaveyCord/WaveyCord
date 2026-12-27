@@ -25,7 +25,9 @@ pub struct Plugin {
     pub required: bool,
     /// How many lines the one that is still to be written has in Vencord, if known.
     pub lines: Option<usize>,
-    /// The patches that it does not work without. What every plugin needs says so itself.
+    /// The changes to Discord that are only its own.
+    pub patches: &'static [&'static dyn AnyPatch],
+    /// Those of `api` that it does not work without. What every plugin needs says so itself.
     pub needs: &'static [&'static dyn AnyPatch],
     /// Starts it, unless it is still to be written.
     pub start: Option<fn() -> Result<(), String>>,
@@ -56,6 +58,7 @@ pub static PLUGINS: LazyLock<Vec<Plugin>> = LazyLock::new(|| {
             description,
             required: false,
             lines,
+            patches: &[],
             needs: &[],
             start: None,
             controls: None,
@@ -83,7 +86,18 @@ pub static PLUGINS: LazyLock<Vec<Plugin>> = LazyLock::new(|| {
     plugins
 });
 
+/// The patches that plugins have of their own.
+pub fn patches() -> Vec<&'static dyn AnyPatch> {
+    let patches = PLUGINS.iter().flat_map(|plugin| plugin.patches);
+    patches.copied().collect()
+}
+
 impl Plugin {
+    /// Every patch that it does not work without.
+    pub fn all(&self) -> impl Iterator<Item = &'static dyn AnyPatch> {
+        self.patches.iter().chain(self.needs).copied()
+    }
+
     /// Whether `search`, in lowercase, finds it: by name, by
     /// the capitals of its name, or by description.
     pub fn found_by(&self, search: &str) -> bool {
@@ -187,9 +201,12 @@ mod tests {
                     path.clone()
                 });
                 let patches = code.split("pub(crate) static ").skip(1);
-                let own = patches
-                    .filter(|patch| !patch.split("..").next().unwrap().contains("shared: true"));
-                (own.count() > 0).then(|| path.file_stem().unwrap().to_str().unwrap().to_owned())
+                let shared = patches
+                    .map(|patch| patch.split("..").next().unwrap().contains("shared: true"))
+                    .collect::<Vec<_>>();
+                // One that has a shared patch too is of use without the others.
+                let own = !shared.is_empty() && !shared.contains(&true);
+                own.then(|| path.file_stem().unwrap().to_str().unwrap().to_owned())
             })
             .collect::<Vec<_>>();
         assert!(

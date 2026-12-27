@@ -1,26 +1,18 @@
 //! Finds what the client mod needs in Discord by what Discord does with it:
 //! the text and source files a function names, who calls it and with what.
-pub mod activity;
 pub mod arguments;
 pub mod badges;
 pub mod content;
-pub mod crown;
-pub mod deleted;
 pub mod edited;
-pub mod experiments;
 pub mod gateway;
-pub mod groups;
 pub mod header;
 pub mod http;
 pub mod icons;
 pub mod inline;
-pub mod links;
 pub mod menus;
 pub mod message;
-pub mod mobile;
 pub mod modal;
 pub mod node;
-pub mod paste;
 pub mod rail;
 pub mod read;
 pub mod scale;
@@ -30,7 +22,6 @@ pub mod style;
 pub mod texts;
 pub mod theme;
 pub mod tooltip;
-pub mod typing;
 pub mod ui;
 pub mod user;
 
@@ -48,7 +39,7 @@ fn names_source(index: &Index, function: usize, file: &str) -> bool {
 }
 
 /// The functions that call `target`.
-fn calling(index: &Index, target: usize) -> Vec<usize> {
+pub(crate) fn calling(index: &Index, target: usize) -> Vec<usize> {
     let mut found = index
         .callers(target)
         .into_iter()

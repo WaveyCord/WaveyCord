@@ -3,6 +3,7 @@
 mod emojis;
 mod keywords;
 mod media;
+mod parts;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -12,13 +13,13 @@ use crate::{
         self, App,
         menus::{self, Item, Menu, Target},
         messages::{self, Accessory, Button, Look, Message, Place},
-        parts::{self, Part},
         views::{self, Draw, View},
     },
     plugins::{Controls, Plugin},
 };
 pub use keywords::{edit_keywords, keywords};
 use media::with_media;
+use parts::Part;
 use state::{MAX_CHOICES, hidden, save, shown_on, state};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -31,7 +32,8 @@ pub const PLUGIN: Plugin = Plugin {
     description: "Hide attachments, embeds, stickers and emojis for individual messages via hover button",
     required: false,
     lines: None,
-    needs: &[&menus::PATCH, &parts::PATCH, &views::STICKERS],
+    patches: &[&parts::PATCH],
+    needs: &[&menus::PATCH, &views::STICKERS],
     start: Some(start),
     controls: Some(&Controls {
         ready,

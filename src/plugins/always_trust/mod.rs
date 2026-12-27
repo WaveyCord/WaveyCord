@@ -1,9 +1,11 @@
 //! Opens links and downloads without Discord's warnings.
+mod find;
 mod page;
+mod patch;
 mod settings;
 
 use crate::{
-    api::links::{self, Warning},
+    api,
     plugins::{Controls, Plugin},
     ui::kit,
 };
@@ -17,26 +19,14 @@ pub const PLUGIN: Plugin = Plugin {
     description: "Removes the annoying untrusted domain and suspicious file popup",
     required: false,
     lines: None,
-    needs: &[&links::PATCH],
-    start: Some(start),
+    patches: &[&patch::PATCH],
+    needs: &[],
+    start: Some(api::install),
     controls: Some(&Controls {
-        ready: links::ready,
+        ready: patch::ready,
         enabled: || SETTINGS.get().enabled,
         switch: || SETTINGS.change(|settings| settings.enabled = !settings.enabled),
         settings: Some(|app| kit::open(NAME, app)),
     }),
     page: Some(draw),
 };
-
-fn start() -> Result<(), String> {
-    crate::api::install()?;
-    links::trust(|warning| {
-        let settings = SETTINGS.get();
-        settings.enabled
-            && match warning {
-                Warning::Website => settings.domain,
-                Warning::Download => settings.file,
-            }
-    });
-    Ok(())
-}

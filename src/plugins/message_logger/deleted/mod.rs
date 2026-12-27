@@ -1,9 +1,11 @@
 //! Keeps messages that were deleted in Discord's own store, so they stay where they are.
-use super::flux::{self, Action};
-use crate::engine::{
-    find::deleted::{self, Deletes, READ},
-    patch::{Patch, function},
+mod find;
+
+use crate::{
+    api::flux::{self, Action},
+    engine::patch::{Patch, function},
 };
+use find::{Deletes, READ, find};
 use std::{
     ffi::c_void,
     sync::{OnceLock, PoisonError, RwLock},
@@ -82,7 +84,7 @@ fn kept(channel: u64, message: u64) -> bool {
 
 pub(crate) static PATCH: Patch<Deletes> = Patch {
     name: "Keeping deleted messages",
-    find: |discord| deleted::find(discord.index),
+    find: |discord| find(discord.index),
     replacement: &[
         function(|found| found.read, &READ_EVENT, read_detour),
         function(|found| found.begin, &BEGIN, begin_detour),

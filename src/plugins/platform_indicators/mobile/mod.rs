@@ -1,8 +1,8 @@
 //! Tells whose status is drawn as a phone.
-use crate::engine::{
-    find::mobile::{self, Mobile},
-    patch::{Patch, byte, function},
-};
+mod find;
+
+use crate::engine::patch::{Patch, byte, function};
+use find::{Mobile, find};
 use std::sync::{OnceLock, PoisonError, RwLock};
 
 /// Whether someone, by id, is on a phone, whatever their status is.
@@ -34,7 +34,7 @@ pub fn add(on_phone: OnPhone) {
 /// on one.
 pub(crate) static PATCH: Patch<Mobile> = Patch {
     name: "Phones in any color",
-    find: |discord| mobile::find(discord.index),
+    find: |discord| find(discord.index),
     replacement: &[
         byte(
             |found| found.asks[0].0,

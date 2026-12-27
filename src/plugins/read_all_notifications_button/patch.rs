@@ -1,8 +1,10 @@
 //! Marks servers as read as Discord's own menus do, which its server keeps.
-use super::{App, http::memory::HEAP, user};
-use crate::engine::{
-    find::read::{self, Read},
-    patch::{Patch, keep},
+use crate::{
+    api::{App, http::memory::HEAP, user},
+    engine::{
+        find::read::{self, Read},
+        patch::{Patch, keep},
+    },
 };
 use std::{ffi::c_void, sync::OnceLock};
 
@@ -24,10 +26,10 @@ pub fn ready() -> bool {
 }
 
 /// Marks everything in `servers` as read. It is only called on the render thread.
-pub fn servers(servers: &[u64], app: &App) -> Result<(), String> {
+pub fn mark(servers: &[u64], app: &App) -> Result<(), String> {
     /// From the server list, for Discord's statistics.
     const LIST: u32 = 0;
-    let mark = MARK.get().ok_or("this build cannot be told to")?;
+    let marks = MARK.get().ok_or("this build cannot be told to")?;
     let heap = HEAP.get().ok_or("Discord's allocator was not found")?;
     let [first, second] = user::account().ok_or("no account is known yet")?;
     if servers.is_empty() {
@@ -43,7 +45,7 @@ pub fn servers(servers: &[u64], app: &App) -> Result<(), String> {
             start,
             count: servers.len(),
         };
-        mark(&raw mut list, LIST, first, second, app.as_ptr());
+        marks(&raw mut list, LIST, first, second, app.as_ptr());
     }
     Ok(())
 }
