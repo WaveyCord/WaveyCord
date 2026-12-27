@@ -3,6 +3,7 @@ on: [push, pull_request]
 jobs:
   rust:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
