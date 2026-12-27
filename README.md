@@ -140,6 +140,11 @@ until WaveyCord or Discord changes. Set `WAVEYCORD_NO_RESTART=1` to turn restart
 
 Watcher logs are in `${XDG_CACHE_HOME:-~/.cache}/waveycord-mod/updates/`.
 
+Some plugins may not work on a version of Discord yet. At each start, WaveyCord asks
+[WaveyCord/discord-versions](https://github.com/WaveyCord/discord-versions) which are known to
+be broken on yours, and keeps those off. A notice over Discord's window then says so, until you
+close it. All that GitHub gets to know is your version of Discord.
+
 ## Remove
 
 Quit the modded Discord and use Discord's own launcher again. To remove the shortcuts:
@@ -184,6 +189,8 @@ undo that. User, server and folder menus are not supported yet.
 ```sh
 target/release/waveycord-mod check /path/to/discord-phoenix 2.0.102227
 ```
+
+With `--json`, it tells the same as data, and why each broken plugin is.
 
 This lists what would break, without starting Discord. The version is optional.
 [WaveyCord/discord-versions](https://github.com/WaveyCord/discord-versions) runs it on new

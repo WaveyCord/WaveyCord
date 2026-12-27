@@ -29,6 +29,7 @@ pub fn install(patches: &[&'static dyn AnyPatch], discord: &Discord) -> Result<(
     for (patch, look) in wanted.iter().zip(looks) {
         if let Err(error) = look.and_then(|ready| ready()) {
             let name = patch.name();
+            crate::broken::unfit(name);
             eprintln!("[waveycord] {name} unavailable on this build: {error}");
         }
     }

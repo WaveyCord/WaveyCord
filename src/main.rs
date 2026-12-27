@@ -62,11 +62,14 @@ fn run() -> io::Result<()> {
             let binary = args
                 .next()
                 .ok_or_else(|| io::Error::other("check requires a Phoenix executable path"))?;
-            let version = args.next().map(|text| {
+            let mut rest = args.collect::<Vec<_>>();
+            let json = rest.iter().position(|arg| arg == "--json");
+            let json = json.map(|at| rest.remove(at)).is_some();
+            let version = rest.into_iter().next().map(|text| {
                 let version = text.to_str().and_then(Version::parse);
                 version.ok_or_else(|| io::Error::other("a version looks like 2.0.102227"))
             });
-            check(std::path::Path::new(&binary), version.transpose()?)
+            check(std::path::Path::new(&binary), version.transpose()?, json)
         }
         Some("watch") => {
             if args.next().as_deref() == Some(std::ffi::OsStr::new("stop")) {
@@ -106,7 +109,7 @@ fn run() -> io::Result<()> {
                  inspect <binary>  Locate native settings descriptors without modifying anything\n\
                   launch [args...]  Start Phoenix with the native settings adapter\n\n\
                   prepare <binary>  Validate hooks before a downloaded update starts\n\
-                  check <binary> [version]  Tell which plugins a version of Discord would break\n\
+                  check <binary> [version] [--json]  Tell which plugins a version of Discord would break\n\
                   watch [stop]      Run or stop background update preparation\n\n\
                  install           Add a separate Waveycord application shortcut\n\
                  uninstall         Remove only Waveycord's shortcuts\n\n\
@@ -118,21 +121,15 @@ fn run() -> io::Result<()> {
     }
 }
 
-/// Writes a table of what plugins need of Discord, and fails if any of it is missing.
-fn check(binary: &std::path::Path, version: Option<Version>) -> io::Result<()> {
+/// Writes a table, or JSON, of what plugins need of Discord, and fails if any of it is missing.
+fn check(binary: &std::path::Path, version: Option<Version>, json: bool) -> io::Result<()> {
     let index = Index::new(Image::open(binary)?).map_err(io::Error::other)?;
     let version = version.or_else(|| Version::of(binary));
     let parts = patch::check(&waveycord_mod::patches(), &Discord::new(&index, version));
-    println!("| Part of Discord | Works | Plugins that need it |\n| --- | --- | --- |");
-    for part in &parts {
-        let works = part.problem.as_ref().map_or("yes".into(), |problem| {
-            format!("**no**, {}", problem.replace('|', "/"))
-        });
-        println!(
-            "| {} | {works} | {} |",
-            part.name,
-            waveycord_mod::needing(part).join(", ")
-        );
+    if json {
+        println!("{:#}", waveycord_mod::report::json(&parts));
+    } else {
+        table(&parts);
     }
     let broken = parts.iter().filter(|part| part.problem.is_some()).count();
     if broken > 0 {
@@ -142,6 +139,20 @@ fn check(binary: &std::path::Path, version: Option<Version>) -> io::Result<()> {
         )));
     }
     Ok(())
+}
+
+fn table(parts: &[patch::Fit]) {
+    println!("| Part of Discord | Works | Plugins that need it |\n| --- | --- | --- |");
+    for part in parts {
+        let works = part.problem.as_ref().map_or("yes".into(), |problem| {
+            format!("**no**, {}", problem.replace('|', "/"))
+        });
+        println!(
+            "| {} | {works} | {} |",
+            part.name,
+            waveycord_mod::needing(part).join(", ")
+        );
+    }
 }
 
 mod install;

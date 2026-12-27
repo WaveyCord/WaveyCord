@@ -1,10 +1,6 @@
 //! What marks an element on Discord's window, and where a window has its elements.
 use super::elements::writer;
-use crate::engine::{
-    index::Index,
-    one,
-    trace::{Value, trace},
-};
+use crate::engine::{find::window::refresh, index::Index, one};
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -35,33 +31,12 @@ pub fn highlight(index: &Index) -> Result<Highlight, String> {
     )?;
     Ok(Highlight {
         set,
-        refresh: refresh(index, set)?,
+        refresh: refresh(index)?,
         draw,
         nodes: nodes(&index.code(writer(index)?))?,
         scale: scale(index)?,
         height: height(&index.code(draw))?,
     })
-}
-
-/// Marks go on a layer above the window. What adds a layer and what takes one away again are
-/// given the window and the app last, and give just these to what has the window drawn.
-fn refresh(index: &Index, set: usize) -> Result<usize, String> {
-    let mut found = BTreeSet::new();
-    let layers = index.calls(set).into_iter().map(|call| call.1);
-    for layer in layers.collect::<BTreeSet<_>>() {
-        let calls = index.calls(layer);
-        trace(&index.code(layer), |one, held| {
-            let given = |last| {
-                held.argument(0) == Some(Value::Argument(last - 1, 0))
-                    && held.argument(1) == Some(Value::Argument(last, 0))
-            };
-            if one.mnemonic() == Mnemonic::Call && (3..6).any(given) {
-                let callee = calls.iter().find(|call| call.0 == one.ip() as usize);
-                found.extend(callee.map(|call| call.1));
-            }
-        });
-    }
-    one(found.into_iter().collect(), "what has a window drawn")
 }
 
 /// The label of a mark goes below it if there is room, for which it looks at how high the

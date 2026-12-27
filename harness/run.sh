@@ -27,7 +27,7 @@ exec timeout -k 5 90 bwrap --die-with-parent --unshare-all --new-session --clear
   --ro-bind /etc /etc --ro-bind "$out/hosts" /etc/hosts --proc /proc --dev /dev --dev-bind-try /dev/dri /dev/dri \
   --ro-bind /sys /sys --tmpfs /tmp --tmpfs /run --dir /run/user/0 --chmod 0700 /run/user/0 --dir /tmp/.X11-unix \
   --bind "$out/home" /home/test --bind "$out" /out --ro-bind "$out/tls" /tls --ro-bind "$node" /node \
-  --ro-bind "$discord" /discord --ro-bind "$here" /harness --ro-bind "$here/../target/release/libwaveycord_mod.so" /waveycord.so "${steps[@]}" \
+  --ro-bind "$discord" "/discord/$(basename "$discord")" --setenv DISCORD "/discord/$(basename "$discord")" --ro-bind "$here" /harness --ro-bind "$here/../target/release/libwaveycord_mod.so" /waveycord.so "${steps[@]}" \
   --setenv HOME /home/test --setenv XDG_RUNTIME_DIR /run/user/0 --setenv PATH /node/bin:/usr/bin --setenv LANG C.UTF-8 \
   --setenv OUT /out --setenv SECONDS_TO_RUN 4 --setenv SSL_CERT_FILE /tls/ca.pem \
   --setenv GPUI_X11_SCALE_FACTOR "${SCALE:-1}" \

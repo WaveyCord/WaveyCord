@@ -24,6 +24,7 @@ mod icons;
 pub mod menus;
 pub mod messages;
 pub mod modal;
+mod notice;
 pub mod rail;
 pub mod texts;
 pub mod theme;
@@ -95,6 +96,7 @@ pub static PATCHES: &[&dyn AnyPatch] = &[
     &theme::PATCH,
     &texts::PATCH,
     &flux::PATCH,
+    &notice::PATCH,
 ];
 
 /// Puts every patch in, once. Only those that plugins cannot do without fail it; another
