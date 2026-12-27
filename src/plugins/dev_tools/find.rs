@@ -1,5 +1,9 @@
 //! What decides who gets Discord's developer tools, and what opens them.
-use crate::engine::{index::Index, one};
+use crate::engine::{
+    find::{calling, names_source},
+    index::Index,
+    one,
+};
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
 
 /// `allowed(accounts, app) -> bool`.
@@ -80,4 +84,39 @@ pub fn page(index: &Index) -> Result<(usize, usize), String> {
     });
     let bodies = bodies.map(|one| one.memory_displacement64() as usize);
     Ok((begin, one(bodies.collect(), "whether to record bodies")?))
+}
+
+/// Where a request that is sent has its address shortened for the recorder, by
+/// `shorten(out, url, length)` into a `String`. What Discord writes to its files, and what it
+/// tells of errors, is shortened elsewhere.
+pub fn address(index: &Index) -> Result<usize, String> {
+    const LOG: &str = "/net/src/request_log.rs";
+    let parts = one(
+        index.users(b"{webhook_token}"),
+        "the shortening of addresses",
+    )?;
+    let logs = |&function: &usize| names_source(index, function, LOG);
+    // Of the two that shorten a whole address, one is for the log. What sends a request
+    // has it logged, and recorded.
+    let (logged, whole) = calling(index, parts)
+        .into_iter()
+        .partition::<Vec<_>, _>(|&function| calling(index, function).iter().any(logs));
+    let log = one(
+        calling(index, one(logged, "what the log keeps")?),
+        "the log",
+    )?;
+    let send = calling(index, log);
+    let whole = one(whole, "the shortening of whole addresses")?;
+    let sites = calling(index, whole).into_iter().filter(|&function| {
+        let callers = calling(index, function);
+        callers.iter().any(|caller| send.contains(caller))
+    });
+    let sites = sites.flat_map(|function| {
+        let calls = index.calls(function).into_iter();
+        calls.filter(move |&(_, callee)| callee == whole)
+    });
+    one(
+        sites.map(|(site, _)| site).collect(),
+        "the recorded address",
+    )
 }

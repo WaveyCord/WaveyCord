@@ -29,7 +29,7 @@ use super::index::Index;
 
 /// Whether the function at `function` names a place in a source file whose path
 /// ends with `file`.
-fn names_source(index: &Index, function: usize, file: &str) -> bool {
+pub(crate) fn names_source(index: &Index, function: usize, file: &str) -> bool {
     index.code(function).iter().any(|instruction| {
         instruction.is_ip_rel_memory_operand()
             && index

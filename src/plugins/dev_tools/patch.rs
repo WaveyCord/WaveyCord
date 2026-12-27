@@ -27,7 +27,7 @@ unsafe extern "C" fn allowed_detour(accounts: *const c_void, app: *mut c_void) -
     allowed || enabled()
 }
 
-fn enabled() -> bool {
+pub fn enabled() -> bool {
     std::panic::catch_unwind(|| SETTINGS.get().enabled).unwrap_or(false)
 }
 

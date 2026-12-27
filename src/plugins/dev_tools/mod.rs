@@ -1,4 +1,5 @@
 //! Opens Discord's own developer tools, which only its staff get to see otherwise.
+mod address;
 mod find;
 mod patch;
 mod settings;
@@ -14,7 +15,12 @@ pub const PLUGIN: Plugin = Plugin {
     description: "Opens Discord's developer tools",
     required: false,
     lines: None,
-    patches: &[&patch::PATCH, &patch::RECORDER, &patch::PAGE],
+    patches: &[
+        &patch::PATCH,
+        &patch::RECORDER,
+        &patch::PAGE,
+        &address::PATCH,
+    ],
     needs: &[],
     start: Some(api::install),
     controls: Some(&Controls {
