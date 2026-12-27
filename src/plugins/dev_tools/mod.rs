@@ -6,6 +6,7 @@ mod page;
 mod patch;
 mod settings;
 mod tabs;
+mod window;
 
 use crate::{
     api::{self, http},
@@ -27,6 +28,7 @@ pub const PLUGIN: Plugin = Plugin {
         &patch::PAGE,
         &address::PATCH,
         &tabs::PATCH,
+        &window::PATCH,
     ],
     needs: &[],
     start: Some(start),
