@@ -1,8 +1,9 @@
 //! What draws the items of the server list.
 use crate::engine::{index::Index, one};
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Rail {
     /// `draw(out, &rail, number, ..) -> out` of an element, for one item.
     pub draw: usize,

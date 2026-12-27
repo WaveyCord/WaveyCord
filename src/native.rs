@@ -61,6 +61,7 @@ pub extern "C" fn initialize() {
     }
     eprintln!("[waveycord] Loaded in {} ms.", begun.elapsed().as_millis());
     if preparing {
+        crate::broken::prepare();
         if prepared {
             eprintln!("[waveycord] Preparation complete.");
         }

@@ -2,9 +2,10 @@
 use super::elements::writer;
 use crate::engine::{find::window::refresh, index::Index, one};
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Highlight {
     /// `set(&mark, window, app)`, which takes the mark. There may be none.
     pub set: usize,

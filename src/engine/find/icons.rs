@@ -2,15 +2,16 @@
 //! gives their drawings.
 use crate::engine::{index::Index, one};
 use iced_x86::{Mnemonic, OpKind, Register};
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Icons {
     pub names: Vec<String>,
     /// Without it there are only Discord's own.
     pub table: Result<Table, String>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Table {
     /// Where Discord keeps the address of the table, and then how many entries it has.
     pub head: usize,
@@ -20,7 +21,7 @@ pub struct Table {
 }
 
 /// An icon in the table. Texts and lists are an address and a length.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[repr(C)]
 pub struct Entry {
     pub name: [usize; 2],
@@ -34,7 +35,7 @@ pub struct Entry {
     pub whole: usize,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[repr(C)]
 pub struct Layer {
     /// None, for one that takes the color it is shown in.

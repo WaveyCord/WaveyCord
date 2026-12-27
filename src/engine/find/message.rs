@@ -6,9 +6,10 @@ use crate::engine::{
     trace::{Value, trace},
 };
 use iced_x86::{FlowControl, Instruction, Mnemonic, OpKind, Register};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Messages {
     /// `row(out, row, ..) -> out`, and where `row` has the message's `Rc`.
     pub row: usize,
@@ -32,7 +33,7 @@ pub struct Messages {
 
 /// The buttons over a hovered message. Each is made by one shared function, which
 /// attaches the command a click sends, then records where the button is.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Toolbar {
     /// The call of `react(node, shown, &&context) -> node`, the first button.
     pub react: usize,

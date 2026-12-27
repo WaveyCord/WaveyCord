@@ -1,9 +1,10 @@
 //! What marks servers as read, on Discord's side too.
 use super::calling;
 use crate::engine::{index::Index, one};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Read {
     /// `mark(&mut servers, from: u8, account, account, app)`, with a `Vec` of ids that it
     /// takes over.

@@ -1,9 +1,10 @@
 //! Discord's own way to make API requests, and the transport they all leave by.
 use crate::engine::{index::Index, one};
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Http {
     /// `send(&transport, request) -> future`.
     pub send: usize,
@@ -14,7 +15,7 @@ pub struct Http {
 }
 
 /// What a route of Discord's makes its request with.
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Calls {
     /// `request(&mut call) -> Box<dyn Future>`, which takes the call over.
     pub request: usize,

@@ -1,9 +1,10 @@
 //! What decides on a link that is clicked: open it, or warn about it first.
 use crate::engine::{index::Index, one};
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Links {
     /// `judge(out, &state, url, length, flag) -> out`, a verdict that opens with its
     /// kind, then has the link.

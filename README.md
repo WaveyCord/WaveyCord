@@ -130,8 +130,9 @@ Each launch starts a background watcher. When Discord downloads an update, the w
 checks that the mod fits the new build, without opening another client. It is not a login
 service.
 
-The mod finds its hooks again on every start. A part that does not fit is left out and
-logged. Future Discord versions are not guaranteed to work. If an update restarts Discord
+The mod finds its hooks once for each build of Discord, which the watcher sees to before you
+restart into an update, and keeps them in `~/.cache/waveycord-mod/found`. A part that does not
+fit is left out and logged. Future Discord versions are not guaranteed to work. If an update restarts Discord
 without the mod, launch WaveyCord again.
 
 On Linux, if Discord crashes with WaveyCord in it, the watcher restarts it, at most three

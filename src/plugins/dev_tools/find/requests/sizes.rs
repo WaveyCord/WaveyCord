@@ -1,9 +1,10 @@
 //! Where the tools over the list of requests are told how large to be.
 use crate::engine::{index::Index, one};
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
+use serde::{Deserialize, Serialize};
 
 /// Mana has three sizes for each, and these are of the middle one.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Sizes {
     /// Where the code has that size itself: of the filters by status, and of the one for
     /// failures.

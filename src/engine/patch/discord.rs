@@ -44,12 +44,6 @@ impl<'a> Discord<'a> {
         ui.as_ref().map_err(Clone::clone)
     }
 
-    /// The elements that were looked for, to keep.
-    pub fn into_ui(self) -> Result<Ui, String> {
-        let _ = self.ui();
-        self.ui.into_inner().ok_or("the elements were given")?
-    }
-
     pub fn icons(&self) -> Result<&Icons, String> {
         let icons = self.icons.get_or_init(|| find::icons::find(self.index));
         icons.as_ref().map_err(Clone::clone)

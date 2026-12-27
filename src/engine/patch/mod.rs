@@ -23,7 +23,9 @@ use super::{find::arguments, hook, index::Index};
 pub use discord::Discord;
 use function::Slot;
 pub use function::{Argument, Function};
-pub use install::{Fit, check, install};
+pub use install::{Fit, check, install, recall};
+use serde::{Serialize, de::DeserializeOwned};
+use serde_json::Value;
 use std::sync::OnceLock;
 pub use version::Version;
 
@@ -147,11 +149,13 @@ pub trait AnyPatch: Sync {
     fn wanted(&self) -> bool;
     /// Whether it is for this version of Discord. An unknown one is taken for the newest.
     fn is_for(&self, version: Option<Version>) -> bool;
-    /// Looks whether all of it fits, without changing anything.
-    fn look(&'static self, discord: &Discord) -> Result<Ready, String>;
+    /// Looks whether all of it fits, without changing anything. Gives what it found, too.
+    fn look(&'static self, discord: &Discord) -> Result<(Ready, Value), String>;
+    /// The same for what it `found` in this build before.
+    fn recall(&'static self, found: Value) -> Result<Ready, String>;
 }
 
-impl<T: Send> AnyPatch for Patch<T> {
+impl<T: Send + Serialize + DeserializeOwned> AnyPatch for Patch<T> {
     fn name(&self) -> &'static str {
         self.name
     }
@@ -176,39 +180,60 @@ impl<T: Send> AnyPatch for Patch<T> {
             && self.max_version.is_none_or(|max| version <= max)
     }
 
-    fn look(&'static self, discord: &Discord) -> Result<Ready, String> {
+    fn look(&'static self, discord: &Discord) -> Result<(Ready, Value), String> {
         let found = (self.find)(discord)?;
-        let changes = self.replacement.iter().map(|one| one.look(&found, discord));
-        let changes = changes.collect::<Result<Vec<_>, _>>()?;
-        Ok(Box::new(move || {
+        for one in self.replacement {
+            one.fits(&found, discord)?;
+        }
+        let kept = serde_json::to_value(&found).map_err(|error| error.to_string())?;
+        Ok((self.with(found), kept))
+    }
+
+    fn recall(&'static self, found: Value) -> Result<Ready, String> {
+        let found = serde_json::from_value(found).map_err(|error| error.to_string())?;
+        Ok(self.with(found))
+    }
+}
+
+impl<T: Send> Patch<T> {
+    fn with(&'static self, found: T) -> Ready {
+        let changes = self.replacement.iter().map(|one| one.change(&found));
+        let changes = changes.collect::<Vec<_>>();
+        Box::new(move || {
             (self.ready)(found)?;
             // SAFETY: the patch has found what each is for, and patches go in before
             // Discord's threads start.
             changes
                 .into_iter()
                 .try_for_each(|change| unsafe { change.put() })
-        }))
+        })
     }
 }
 
 impl<T> Replacement<T> {
-    fn look(&self, found: &T, discord: &Discord) -> Result<Change, String> {
+    /// Whether what it is for takes what it does with it.
+    fn fits(&self, found: &T, discord: &Discord) -> Result<(), String> {
         let at = (self.matches)(found);
-        Ok(match self.with {
-            With::Function(detour, slot) => {
-                passes(discord.index, at, slot)?;
-                Change::Function(at, detour as usize, slot)
-            }
-            With::Call(detour, slot) => {
+        match self.with {
+            With::Function(_, slot) => passes(discord.index, at, slot),
+            With::Call(_, slot) => {
                 let call = discord.index.instruction(at);
                 let called = call.and_then(|one| discord.index.callee(&one));
                 let called = called.ok_or("a call to replace calls nothing known")?;
-                passes(discord.index, called, slot)?;
-                Change::Call(at, detour as usize, slot)
+                passes(discord.index, called, slot)
             }
+            With::Nothing(_) | With::Byte(_) => Ok(()),
+        }
+    }
+
+    fn change(&self, found: &T) -> Change {
+        let at = (self.matches)(found);
+        match self.with {
+            With::Function(detour, slot) => Change::Function(at, detour as usize, slot),
+            With::Call(detour, slot) => Change::Call(at, detour as usize, slot),
             With::Nothing(slot) => Change::Nothing(at, slot),
             With::Byte(replace) => Change::Byte(at, replace(found)),
-        })
+        }
     }
 }
 

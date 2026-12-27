@@ -6,12 +6,13 @@ use crate::engine::{
     trace::{Value, trace},
 };
 use iced_x86::{Mnemonic, OpKind};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// How many columns there are.
 pub const COLUMNS: usize = 10;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Table {
     /// The call of `rows(count, height) -> list`, once for each page.
     pub rows: usize,

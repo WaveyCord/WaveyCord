@@ -1,8 +1,9 @@
 //! What has the mouse point at an element, rather than do what it does otherwise.
 use crate::engine::{index::Index, one};
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Pick {
     /// `set(out, mode, window, app) -> out`, which starts or ends it, or tells what was
     /// pointed at.

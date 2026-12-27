@@ -1,5 +1,6 @@
 //! What is found.
 use crate::engine::find::{inline::Inline, style::Style};
+use serde::{Deserialize, Serialize};
 
 /// More than a `Div` takes, which is checked, and more than any other builder's
 /// type does.
@@ -9,7 +10,7 @@ pub const SCRATCH: usize = 0x800;
 
 pub const ANY_ELEMENT: usize = 0x20;
 
-#[derive(Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Ui {
     /// A `&Location`, which builders take to say who called them.
     pub caller: usize,
@@ -39,7 +40,7 @@ pub struct Ui {
 
 /// How Discord paints a box, and some of its theme's colors, as `0xRRGGBBAA`. All are
 /// see-through, which suits light themes and dark ones.
-#[derive(Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Paint {
     /// `background(out, div, color) -> out`, and the same for its border.
     pub background: usize,
@@ -51,7 +52,7 @@ pub struct Paint {
 }
 
 /// How to listen for presses on a `Div`.
-#[derive(Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Listen {
     /// Where a `Div`'s `Interactivity` has its `Vec` of mouse-down listeners.
     pub listeners: usize,
@@ -62,7 +63,7 @@ pub struct Listen {
 }
 
 /// Discord's button, the settings row that holds one, and its switch.
-#[derive(Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Controls {
     /// `Button::new(out, id, length, &label) -> out`.
     pub button_new: usize,
@@ -76,7 +77,7 @@ pub struct Controls {
 }
 
 /// How a button keeps its looks.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Looks {
     /// `Button::icon_only(out, id, length, icon: u32, &label) -> out`.
     pub icon_new: usize,

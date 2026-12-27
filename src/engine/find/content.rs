@@ -2,9 +2,10 @@
 use super::node::{DRAW, View};
 use crate::engine::{index::Index, one};
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Emojis {
     /// Builds a message's text, given the message.
     pub body: usize,
@@ -17,7 +18,7 @@ pub struct Emojis {
 
 /// How a chat row has its text drawn: later, once the row itself is done, by
 /// `renderer`, with settings that hold the row's own way to draw an emoji.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Rows {
     pub renderer: usize,
     /// Where the settings keep the row's callback: its data, then its table.

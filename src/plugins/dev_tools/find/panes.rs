@@ -6,8 +6,9 @@ use crate::engine::{
     trace::{Value, trace},
 };
 use iced_x86::Mnemonic;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Panes {
     /// `text_style(out, div, style) -> out`.
     pub text_style: usize,

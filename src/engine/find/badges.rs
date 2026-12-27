@@ -2,9 +2,10 @@
 use super::{calling, node::Nodes};
 use crate::engine::{index::Index, one};
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Badges {
     /// `draw(out, name, length, _, _, panel, row, app) -> out` of an element, which is
     /// empty for someone without any.
@@ -19,7 +20,7 @@ pub struct Badges {
 }
 
 /// What puts a drawing, by the path it is asked for by, in a node.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Drawing {
     /// `make(out, path, length, size: f32) -> out`, before the zoom.
     pub make: usize,

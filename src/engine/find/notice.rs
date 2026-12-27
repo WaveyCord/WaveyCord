@@ -2,9 +2,10 @@
 use super::window::refresh;
 use crate::engine::{index::Index, one};
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Notices {
     /// `list(out, state, context) -> out`, a `Vec` of the notices there are, then whether
     /// there are any.

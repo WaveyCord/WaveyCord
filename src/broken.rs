@@ -19,6 +19,8 @@ const LISTS: &str = "https://raw.githubusercontent.com/WaveyCord/discord-version
 const KEPT: &str = "broken-plugins";
 /// How long Discord's start may wait for the list. It is asked for well before.
 const PATIENCE: Duration = Duration::from_millis(1500);
+/// The same if there is one from before, which is mostly the same.
+const IMPATIENCE: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -66,22 +68,35 @@ pub(crate) fn ask() {
     };
     let (tell, told) = channel();
     *ASKED.lock().unwrap_or_else(PoisonError::into_inner) = Some(told);
-    std::thread::spawn(move || {
-        let answer = web::get(&format!("{LISTS}/{place}/broken-plugins.json"), &[]);
-        let list = match answer {
-            Ok(answer) if answer.status == 200 => serde_json::from_str::<List>(&answer.body).ok(),
-            // Nobody tested this version yet.
-            Ok(answer) if answer.status == 404 => Some(List::default()),
-            _ => None,
-        };
-        if let Some(text) = list
-            .as_ref()
-            .and_then(|list| serde_json::to_string(list).ok())
-        {
-            let _ = storage::save(KEPT, &file, &text);
-        }
-        let _ = tell.send(list);
-    });
+    std::thread::spawn(move || tell.send(fetch(&place, &file)));
+}
+
+/// Has the list be there for when this version starts, which it does not do now.
+pub(crate) fn prepare() {
+    /// Far less than preparing may take.
+    const LONGEST: Duration = Duration::from_secs(5);
+    ask();
+    let asked = ASKED.lock().unwrap_or_else(PoisonError::into_inner).take();
+    if let Some(told) = asked {
+        let _ = told.recv_timeout(LONGEST);
+    }
+}
+
+fn fetch(place: &str, file: &str) -> Option<List> {
+    let answer = web::get(&format!("{LISTS}/{place}/broken-plugins.json"), &[]);
+    let list = match answer {
+        Ok(answer) if answer.status == 200 => serde_json::from_str::<List>(&answer.body).ok(),
+        // Nobody tested this version yet.
+        Ok(answer) if answer.status == 404 => Some(List::default()),
+        _ => None,
+    };
+    if let Some(text) = list
+        .as_ref()
+        .and_then(|list| serde_json::to_string(list).ok())
+    {
+        let _ = storage::save(KEPT, file, &text);
+    }
+    list
 }
 
 /// Those that are known not to work, which stay off. There are none unless it was asked.
@@ -91,10 +106,10 @@ fn held() -> &'static [Entry] {
         let Some(told) = asked.take() else {
             return Vec::new();
         };
-        let list = told.recv_timeout(PATIENCE).ok().flatten().or_else(|| {
-            let kept = storage::read(KEPT, &file()?).ok()?;
-            serde_json::from_str::<List>(&kept).ok()
-        });
+        let kept = file().and_then(|file| storage::read(KEPT, &file).ok());
+        let kept = kept.and_then(|kept| serde_json::from_str::<List>(&kept).ok());
+        let patience = if kept.is_some() { IMPATIENCE } else { PATIENCE };
+        let list = told.recv_timeout(patience).ok().flatten().or(kept);
         let entries = list.unwrap_or_default().broken;
         entries.into_iter().filter(|entry| entry.reported).collect()
     })

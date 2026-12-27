@@ -7,6 +7,7 @@ pub mod find;
 pub mod hook;
 pub mod image;
 pub mod index;
+pub mod kept;
 pub mod patch;
 pub mod trace;
 
@@ -27,6 +28,24 @@ pub fn running() -> Result<Arc<index::Index>, String> {
     let index = Arc::new(index::Index::new(image::Image::loaded()?)?);
     *running = Some(index.clone());
     Ok(index)
+}
+
+/// Puts `patches` in: by what they found in this build before, or else by looking for it,
+/// in what `with` makes of Discord.
+pub fn put(
+    patches: &[&'static dyn patch::AnyPatch],
+    with: impl for<'a> FnOnce(patch::Discord<'a>) -> patch::Discord<'a>,
+) -> Result<(), String> {
+    let version = patch::Version::running();
+    let image = image::Image::loaded()?;
+    let known = kept::load(&image).and_then(|found| patch::recall(patches, version, found));
+    if let Some(installed) = known {
+        return installed;
+    }
+    let index = running()?;
+    let found = patch::install(patches, &with(patch::Discord::new(&index, version)))?;
+    kept::save(&image, found);
+    Ok(())
 }
 
 pub fn done() {

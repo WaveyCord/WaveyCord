@@ -7,8 +7,9 @@ use crate::engine::{
     trace::{Value, trace},
 };
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Inline {
     /// `Icon::into_any(out, &mut icon, &Location) -> out`.
     pub icon_into_any: usize,

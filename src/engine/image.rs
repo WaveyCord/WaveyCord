@@ -7,6 +7,7 @@ const DYNAMIC: u32 = 2;
 const EH_FRAME_HDR: u32 = 0x6474_e550;
 const EXECUTE: u32 = 1;
 const WRITE: u32 = 2;
+const NOTE: u32 = 4;
 
 pub struct Segment {
     pub addr: usize,
@@ -40,6 +41,75 @@ struct Header {
     addr: usize,
     file_size: usize,
     memory_size: usize,
+}
+
+/// What tells this build of the program from all others, and the same for WaveyCord. The
+/// linker makes these of all that is in a build.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub fn build_ids() -> Option<[String; 2]> {
+    unsafe extern "C" fn each(
+        info: *mut libc::dl_phdr_info,
+        _size: usize,
+        out: *mut std::ffi::c_void,
+    ) -> i32 {
+        // SAFETY: the loader's live record, and the ids passed below.
+        let (info, ids) = unsafe { (&*info, &mut *out.cast::<[Option<String>; 2]>()) };
+        let headers = unsafe { std::slice::from_raw_parts(info.dlpi_phdr, info.dlpi_phnum.into()) };
+        let base = info.dlpi_addr as usize;
+        let own = (build_ids as fn() -> Option<[String; 2]>) as usize;
+        let ours = headers.iter().any(|header| {
+            let start = base + header.p_vaddr as usize;
+            header.p_type == LOAD && (start..start + header.p_memsz as usize).contains(&own)
+        });
+        let first = ids[0].is_none();
+        if first || ours {
+            let id = headers.iter().filter(|header| header.p_type == NOTE);
+            let id = id.filter_map(|header| {
+                let start = (base + header.p_vaddr as usize) as *const u8;
+                // SAFETY: notes that the loader mapped for good.
+                build_id(unsafe { std::slice::from_raw_parts(start, header.p_memsz as usize) })
+            });
+            // An empty one does not count as one in the end.
+            let id = id.into_iter().next().unwrap_or_default();
+            if first {
+                ids[0] = Some(id.clone());
+            }
+            if ours {
+                ids[1] = Some(id);
+            }
+        }
+        0
+    }
+    let mut ids = [None::<String>, None];
+    // SAFETY: `each` only uses `ids` during this call.
+    unsafe { libc::dl_iterate_phdr(Some(each), (&raw mut ids).cast()) };
+    let [Some(program), Some(own)] = ids else {
+        return None;
+    };
+    (!program.is_empty() && !own.is_empty()).then_some([program, own])
+}
+
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+pub fn build_ids() -> Option<[String; 2]> {
+    None
+}
+
+/// The build id among `notes`, each of which has the lengths of its name and of what it says,
+/// a kind, and then both of these, padded.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn build_id(mut notes: &[u8]) -> Option<String> {
+    const KIND: u32 = 3;
+    loop {
+        let (header, rest) = notes.split_first_chunk::<12>()?;
+        let word = |at: usize| u32::from_le_bytes([0, 1, 2, 3].map(|byte| header[at + byte]));
+        let (name, says) = (word(0) as usize, word(4) as usize);
+        let start = name.next_multiple_of(4);
+        if word(8) == KIND && rest.get(..name)? == b"GNU\0" {
+            let id = rest.get(start..start + says)?;
+            return Some(id.iter().map(|byte| format!("{byte:02x}")).collect());
+        }
+        notes = rest.get(start + says.next_multiple_of(4)..)?;
+    }
 }
 
 impl Image {
@@ -201,5 +271,25 @@ impl Image {
 
     pub fn is_code(&self, addr: usize) -> bool {
         self.segment(addr).is_some_and(Segment::executable)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_build_id_is_read_past_other_notes() {
+        let note = |kind: u8, says: &[u8]| {
+            let mut note = vec![4, 0, 0, 0, says.len() as u8, 0, 0, 0, kind, 0, 0, 0];
+            note.extend(b"GNU\0");
+            note.extend(says);
+            note.resize(note.len().next_multiple_of(4), 0);
+            note
+        };
+        let notes = [note(5, &[1, 2, 3]), note(3, &[0xab, 0x01])].concat();
+        assert_eq!(build_id(&notes).as_deref(), Some("ab01"));
+        assert_eq!(build_id(&note(5, &[1])), None);
+        assert_eq!(build_id(&[]), None);
     }
 }

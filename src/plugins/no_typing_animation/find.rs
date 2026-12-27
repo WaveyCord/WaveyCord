@@ -2,10 +2,11 @@
 //! to one of two functions, which tell how far it is by now, or that it does not move.
 use crate::engine::{index::Index, one};
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
+use serde::{Deserialize, Serialize};
 
 /// `phase(id, &animation, window, cx) -> Option<f32>`, and
 /// `named(name, length, &animation, window, cx) -> Option<f32>`.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Typing {
     pub phase: usize,
     pub named: usize,

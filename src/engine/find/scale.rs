@@ -1,9 +1,10 @@
 //! How large Discord draws everything, by the zoom that was chosen in its settings.
 use crate::engine::{index::Index, one};
 use iced_x86::{Mnemonic, Register};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Scale {
     /// `read(key) -> f32`, of what a thread has for `key`.
     pub read: usize,

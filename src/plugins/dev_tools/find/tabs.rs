@@ -5,8 +5,9 @@ use crate::engine::{
     one,
 };
 use iced_x86::{Mnemonic, OpKind};
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Tabs {
     /// `tabs(out, all) -> out`, the numbers of those in the strip.
     pub strip: usize,

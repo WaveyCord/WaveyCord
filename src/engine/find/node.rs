@@ -6,12 +6,13 @@ use crate::engine::{
     trace::{Value, trace},
 };
 use iced_x86::{FlowControl, Instruction, Mnemonic, OpKind, Register};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Where a view's method table draws it as one node, then as a list.
 pub const DRAW: [usize; 2] = [0x48, 0x50];
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Nodes {
     /// Makes a node that shows nothing.
     pub empty: usize,
@@ -32,7 +33,7 @@ pub struct Nodes {
 }
 
 /// A kind of view, by its method table and where it keeps its message's id.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct View {
     pub methods: usize,
     pub message: usize,

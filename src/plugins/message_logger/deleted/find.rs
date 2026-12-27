@@ -3,9 +3,10 @@
 use crate::engine::find::calling;
 use crate::engine::{index::Index, one};
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Deletes {
     /// `read(out, &event) -> out`: [`READ`] and which messages a `MESSAGE_DELETE` event
     /// is about, or an error.

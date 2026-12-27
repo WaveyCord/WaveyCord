@@ -1,8 +1,9 @@
 //! What gives an element Discord's own tooltip, as the dot of a status has.
 use crate::engine::{index::Index, one};
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Tooltip {
     /// `with_id(out, &div, &id) -> out`. Only what has an id is known to be hovered.
     pub with_id: usize,
