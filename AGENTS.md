@@ -14,8 +14,13 @@
 
 ## Plugins
 
-- Plugins use `src/api` and never hook Discord themselves. When a plugin needs a
-  new hook, add it to an API that others can use too.
+- A plugin can have patches of its own, in its own folder, for what only it changes. It
+  describes them with the patches API (`Patch`, with its `find` and `replacement`), and
+  that puts them in.
+- Where an API in `src/api` already does it, use that instead. Something goes in
+  `src/api` once more than one plugin needs it, not for one small patch.
+- A plugin never hooks Discord itself: no function hooks, no writing to Discord's code or
+  tables. What neither an existing API nor the patches API can do, a plugin cannot do.
 - Never guess a patch, always read the phoenix binary and use accurate patches, so they work.
 - `STATUS.md` has what is known to work. Update it when a plugin is added, changed or
   tried. Only what someone tried in a running Discord counts as working.
