@@ -42,6 +42,44 @@ pub fn post(
     answer(request.send(body.to_string()))
 }
 
+/// A request of any of the usual kinds, with `body` as JSON where it has one.
+pub fn send(
+    method: &str,
+    url: &str,
+    headers: &[(&str, &str)],
+    body: Option<&serde_json::Value>,
+) -> Result<Answer, String> {
+    fn with<Kind>(
+        mut request: ureq::RequestBuilder<Kind>,
+        headers: &[(&str, &str)],
+    ) -> ureq::RequestBuilder<Kind> {
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        request
+    }
+    let bare = match method {
+        "GET" => Ok(AGENT.get(url)),
+        "DELETE" => Ok(AGENT.delete(url)),
+        "POST" => Err(AGENT.post(url)),
+        "PUT" => Err(AGENT.put(url)),
+        "PATCH" => Err(AGENT.patch(url)),
+        _ => return Err(format!("{method} is no kind of request that is sent here")),
+    };
+    let json = |request: ureq::RequestBuilder<ureq::typestate::WithBody>,
+                body: &serde_json::Value| {
+        let request = request.header("content-type", "application/json");
+        request.send(body.to_string())
+    };
+    answer(match (bare, body) {
+        (Ok(request), None) => with(request, headers).call(),
+        // Some services take a body with a request that usually has none.
+        (Ok(request), Some(body)) => json(with(request, headers).force_send_body(), body),
+        (Err(request), None) => with(request, headers).send_empty(),
+        (Err(request), Some(body)) => json(with(request, headers), body),
+    })
+}
+
 fn answer(result: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Answer, String> {
     let mut response = result.map_err(|error| error.to_string())?;
     Ok(Answer {
