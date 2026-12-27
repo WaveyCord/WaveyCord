@@ -3,6 +3,7 @@ mod address;
 mod find;
 mod patch;
 mod settings;
+mod tabs;
 
 use crate::{
     api,
@@ -20,6 +21,7 @@ pub const PLUGIN: Plugin = Plugin {
         &patch::RECORDER,
         &patch::PAGE,
         &address::PATCH,
+        &tabs::PATCH,
     ],
     needs: &[],
     start: Some(api::install),
