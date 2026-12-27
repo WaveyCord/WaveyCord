@@ -1,36 +1,10 @@
-//! A program's mapped segments, taken from the running process or, to try
-//! lookups without running it, rebuilt from its file.
-use std::{io, path::Path};
+//! Linux programs: ELF.
+use super::{Bounds, Image, Segment};
+use std::io;
 
 const LOAD: u32 = 1;
 const DYNAMIC: u32 = 2;
 const EH_FRAME_HDR: u32 = 0x6474_e550;
-const EXECUTE: u32 = 1;
-const WRITE: u32 = 2;
-
-pub struct Segment {
-    pub addr: usize,
-    pub bytes: &'static [u8],
-    flags: u32,
-}
-
-impl Segment {
-    pub fn executable(&self) -> bool {
-        self.flags & EXECUTE != 0
-    }
-
-    pub fn writable(&self) -> bool {
-        self.flags & WRITE != 0
-    }
-}
-
-pub struct Image {
-    /// What the program's own addresses are offset by.
-    pub base: usize,
-    pub segments: Vec<Segment>,
-    /// The `.eh_frame_hdr` section.
-    pub unwind: Option<usize>,
-}
 
 /// One program header, as far as it is used.
 struct Header {
@@ -59,7 +33,7 @@ impl Image {
             for header in headers {
                 let addr = base + header.p_vaddr as usize;
                 if header.p_type == EH_FRAME_HDR {
-                    image.unwind = Some(addr);
+                    image.bounds = Bounds::EhFrameHdr(addr);
                 }
                 if header.p_type == LOAD && header.p_flags & 4 != 0 {
                     // SAFETY: a readable segment the loader mapped for good.
@@ -80,7 +54,7 @@ impl Image {
         let mut image = Self {
             base: 0,
             segments: Vec::new(),
-            unwind: None,
+            bounds: Bounds::Unknown,
         };
         // SAFETY: `first` only uses `image` during this call.
         unsafe { libc::dl_iterate_phdr(Some(first), (&raw mut image).cast()) };
@@ -90,14 +64,8 @@ impl Image {
         Ok(image)
     }
 
-    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
-    pub fn loaded() -> Result<Self, String> {
-        Err(super::UNSUPPORTED.into())
-    }
-
-    /// The x86-64 ELF at `path`, laid out and relocated as if loaded at zero.
-    pub fn open(path: &Path) -> io::Result<Self> {
-        let file = std::fs::read(path)?;
+    /// The x86-64 ELF in `file`, laid out and relocated as if loaded at zero.
+    pub(super) fn elf(file: &[u8]) -> io::Result<Self> {
         let invalid = || io::Error::other("not an x86-64 ELF this can read");
         if file.get(..6) != Some(b"\x7fELF\x02\x01") {
             return Err(invalid());
@@ -174,32 +142,10 @@ impl Image {
                     flags,
                 })
                 .collect(),
-            unwind: headers
+            bounds: headers
                 .iter()
                 .find(|header| header.kind == EH_FRAME_HDR)
-                .map(|header| header.addr),
+                .map_or(Bounds::Unknown, |header| Bounds::EhFrameHdr(header.addr)),
         })
-    }
-
-    pub fn segment(&self, addr: usize) -> Option<&Segment> {
-        self.segments
-            .iter()
-            .find(|segment| addr.wrapping_sub(segment.addr) < segment.bytes.len())
-    }
-
-    /// `length` bytes at `addr`, if one segment holds them all.
-    pub fn read(&self, addr: usize, length: usize) -> Option<&'static [u8]> {
-        let segment = self.segment(addr)?;
-        let at = addr - segment.addr;
-        segment.bytes.get(at..at.checked_add(length)?)
-    }
-
-    pub fn word(&self, addr: usize) -> Option<usize> {
-        let bytes = self.read(addr, 8)?;
-        Some(usize::from_le_bytes(bytes.try_into().ok()?))
-    }
-
-    pub fn is_code(&self, addr: usize) -> bool {
-        self.segment(addr).is_some_and(Segment::executable)
     }
 }

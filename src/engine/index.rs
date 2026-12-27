@@ -1,5 +1,5 @@
 //! Where the program's functions are, and what refers to what.
-use super::image::{Image, Segment};
+use super::image::{Bounds, Image, Segment};
 use iced_x86::{Decoder, DecoderOptions, FlowControl, Instruction, OpKind, Register};
 use memchr::memmem::Finder;
 use std::{
@@ -62,7 +62,7 @@ pub struct Location {
 
 impl Index {
     pub fn new(image: Image) -> Result<Self, String> {
-        let functions = functions(&image).ok_or("the unwind table could not be read")?;
+        let functions = functions(&image).ok_or("where the functions are could not be read")?;
         let threads = std::thread::available_parallelism().map_or(1, |count| count.get());
         let chunk = functions.len().div_ceil(threads).max(1);
         let (mut calls, mut addresses) = (Vec::new(), Vec::new());
@@ -350,14 +350,37 @@ fn held(image: &Image) -> Refs {
     pointers
 }
 
+/// Where each function starts and ends, from the base, sorted.
+fn functions(image: &Image) -> Option<Vec<(u32, u32)>> {
+    match &image.bounds {
+        Bounds::EhFrameHdr(header) => frames(image, *header),
+        Bounds::Starts(starts) => Some(between(image, starts)),
+        Bounds::Unknown => None,
+    }
+}
+
+/// Functions of which only the starts are known: each goes on up to the next one
+/// or the end of its code, any padding included.
+fn between(image: &Image, starts: &[usize]) -> Vec<(u32, u32)> {
+    let offset = |at: usize| u32::try_from(at.checked_sub(image.base)?).ok();
+    let next = starts.iter().skip(1).copied().chain([usize::MAX]);
+    let bounds = starts.iter().zip(next).filter_map(|(&start, next)| {
+        let code = image
+            .segment(start)
+            .filter(|segment| segment.executable())?;
+        let end = next.min(code.addr + code.bytes.len());
+        Some((offset(start)?, offset(end)?))
+    });
+    bounds.collect()
+}
+
 /// The functions in the sorted table of `.eh_frame_hdr`, with the length each
 /// one's frame description gives.
-fn functions(image: &Image) -> Option<Vec<(u32, u32)>> {
+fn frames(image: &Image, header: usize) -> Option<Vec<(u32, u32)>> {
     /// Signed words relative to their own place, and to the table's start.
     const PCREL_SDATA4: u8 = 0x1b;
     const DATAREL_SDATA4: u8 = 0x3b;
     const UDATA4: u8 = 0x03;
-    let header = image.unwind?;
     if image.read(header, 4)? != [1, PCREL_SDATA4, UDATA4, DATAREL_SDATA4] {
         return None;
     }
@@ -451,7 +474,7 @@ fn scan(image: &Image, functions: &[(u32, u32)]) -> (Refs, Refs) {
 mod tests {
     use super::*;
 
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "macos"), target_arch = "x86_64"))]
     #[test]
     fn indexes_this_very_program() {
         #[inline(never)]
