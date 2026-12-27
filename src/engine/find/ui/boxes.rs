@@ -1,67 +1,85 @@
 //! Boxes, and what puts elements in them.
 use super::types::DIV;
 use crate::engine::{
+    find::calling,
     index::Index,
     one,
     trace::{Value, trace},
 };
 use iced_x86::{FlowControl, Mnemonic, OpKind};
-use std::collections::BTreeMap;
 
-/// Everything the function at `function` calls, in the order of its code.
-pub(super) fn called(index: &Index, function: usize) -> Vec<usize> {
-    let calls = index.calls(function);
-    calls.into_iter().map(|(_, callee)| callee).collect()
+pub(super) struct Columns {
+    /// `Div::new`, `flex` and `flex_col`.
+    pub(super) builders: [usize; 3],
+    /// A place in Discord's source, as the first is given.
+    pub(super) caller: usize,
+    /// What turns a `Div` into an element.
+    pub(super) into_any: usize,
 }
 
-/// `Div::new`, `flex` and `flex_col`, which the row calls one after the other for
-/// each of its columns, and the location it hands the first.
-pub(super) fn columns(
-    index: &Index,
-    logs: usize,
-    calls: &[(usize, usize)],
-) -> Result<([usize; 3], usize), String> {
-    let code = index.code(logs);
-    let located = |from: usize, to: usize| {
-        code.iter()
-            .filter(|one| (from..to).contains(&(one.ip() as usize)))
+/// The builders that `forms` start a column with, one after the other. The last two are
+/// copies of the same function but for what they write. What gives a column away as an
+/// element is a mere jump.
+pub(super) fn columns(index: &Index, forms: &[usize]) -> Result<Columns, String> {
+    /// A jump by way of a table.
+    const JUMP: usize = 0x10;
+    let size = |function: usize| index.function(function).map_or(0, |own| own.len());
+    let mut builders = Vec::new();
+    let mut callers = Vec::new();
+    let mut given = Vec::new();
+    for &form in forms {
+        let code = index.code(form);
+        let calls = index.calls(form);
+        let [new, flex, col, ..] = calls[..] else {
+            continue;
+        };
+        if flex.1 == col.1 || size(flex.1) != size(col.1) || size(new.1) <= size(flex.1) {
+            continue;
+        }
+        let caller = code
+            .iter()
+            .take_while(|one| (one.ip() as usize) < new.0)
             .filter(|one| one.is_ip_rel_memory_operand())
             .map(|one| one.ip_rel_memory_address() as usize)
-            .find(|&at| index.location(at).is_some())
-    };
-    let mut seen = BTreeMap::<[usize; 3], (usize, usize)>::new();
-    let mut from = logs;
-    for three in calls.windows(3) {
-        if let Some(location) = located(from, three[0].0) {
-            seen.entry([three[0].1, three[1].1, three[2].1])
-                .or_insert((0, location))
-                .0 += 1;
-        }
-        from = three[0].0;
+            .find(|&at| index.location(at).is_some());
+        let Some(caller) = caller else { continue };
+        builders.push([new.1, flex.1, col.1]);
+        callers.push(caller);
+        trace(&code, |one, held| {
+            if held.argument(0) == Some(Value::Argument(0, 0))
+                && matches!(held.argument(1), Some(Value::Stack(_)))
+                && let Some(callee) = index.callee(one)
+                && (1..=JUMP).contains(&size(callee))
+            {
+                given.push(callee);
+            }
+        });
     }
-    let found = seen
-        .into_iter()
-        .filter(|(_, (count, _))| *count >= 2)
-        .map(|(columns, (_, location))| (columns, location))
-        .collect();
-    one(found, "the builders of a column")
+    Ok(Columns {
+        builders: one(builders, "the builders of a column")?,
+        caller: callers.first().copied().ok_or("a column has no place")?,
+        into_any: one(given, "the builder of an element")?,
+    })
 }
 
-/// What turns a `Div` into an element: mostly the next thing done with a row.
-pub(super) fn into_any(index: &Index, action_row: usize) -> Result<usize, String> {
-    let mut next = BTreeMap::<usize, usize>::new();
-    for site in index.callers(action_row) {
-        let calls = index.function(site).map(|own| index.calls(own.start));
-        if let Some((_, callee)) = calls.into_iter().flatten().find(|(after, _)| *after > site) {
-            *next.entry(callee).or_default() += 1;
-        }
-    }
-    let most = next.values().copied().max().unwrap_or_default();
-    let found = next.into_iter().filter(|(_, count)| *count == most);
-    one(
-        found.map(|(callee, _)| callee).collect(),
-        "the builder of an element",
-    )
+/// What adds a box to a box: it turns the second into an element as `into_any` does, then
+/// hands it to the first.
+pub(super) fn child(index: &Index, into_any: usize) -> Result<usize, String> {
+    const SMALL: usize = 0x90;
+    let &(_, boxes) = index
+        .calls(into_any)
+        .first()
+        .ok_or("the builder of an element boxes nothing")?;
+    calling(index, boxes)
+        .into_iter()
+        .filter(|&function| {
+            index
+                .function(function)
+                .is_some_and(|own| own.len() < SMALL)
+                && push(index, function).is_ok()
+        })
+        .max_by_key(|&function| index.callers(function).len())
+        .ok_or_else(|| "what adds a box to a box not found".into())
 }
 
 /// How many bytes `function` writes to its argument `out`, looking into what it

@@ -71,12 +71,24 @@ fn parts(code: &[Instruction], line: Register) -> Vec<u64> {
 }
 
 /// The row fills in the `parts` after it jumped there for any of them, or else went on
-/// to have nothing: `jne some; xor eax, eax; jmp past; some:`.
+/// to have nothing: `jne some; xor eax, eax; jmp past; some:`, moving a register or two
+/// before that jump.
 fn any(row: &[Instruction], parts: &[u64]) -> Result<usize, String> {
     /// How far apart the jump and the parts may be.
     const NEAR: usize = 80;
-    let found = row.windows(4).enumerate().filter(|(at, four)| {
-        let [some, nothing, past, next] = four else {
+    const MOVES: usize = 2;
+    let found = row.windows(2).enumerate().filter(|(at, two)| {
+        let [some, nothing] = two else {
+            return false;
+        };
+        let rest = &row[at + 2..];
+        let moves = rest.iter().take_while(|one| {
+            one.mnemonic() == Mnemonic::Mov
+                && one.op0_kind() == OpKind::Register
+                && one.op1_kind() == OpKind::Register
+        });
+        let moves = moves.count();
+        let [past, next, ..] = &rest[moves.min(rest.len())..] else {
             return false;
         };
         let fills = |part: &u64| {
@@ -96,11 +108,12 @@ fn any(row: &[Instruction], parts: &[u64]) -> Result<usize, String> {
             && nothing.mnemonic() == Mnemonic::Xor
             && nothing.op0_register() == Register::EAX
             && nothing.op1_register() == Register::EAX
+            && moves <= MOVES
             && past.mnemonic() == Mnemonic::Jmp
             && others.count() >= 3
             && parts.len() >= 3
             && parts.iter().all(fills)
     });
-    let found = found.map(|(_, four)| four[0].ip() as usize).collect();
+    let found = found.map(|(_, two)| two[0].ip() as usize).collect();
     one(found, "what skips the name line of most messages")
 }

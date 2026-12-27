@@ -2,7 +2,6 @@
 use super::{
     boxes::{AnyElement, Div},
     buttons::Button,
-    strings::SharedString,
 };
 use crate::engine::{
     find::{
@@ -20,9 +19,6 @@ pub(super) type NewFn = unsafe extern "C" fn(*mut Div, *const c_void) -> *mut Di
 pub(super) type ChainFn = unsafe extern "C" fn(*mut Div, *mut Div) -> *mut Div;
 
 pub(super) type ChildFn = unsafe extern "C" fn(*mut Div, *mut Div, *mut Div) -> *mut Div;
-
-pub(super) type TextFn =
-    unsafe extern "C" fn(*mut Div, *const SharedString, *const SharedString) -> *mut Div;
 
 /// `into_any(out, &mut component, &Location) -> out`.
 pub(super) type ComponentFn =

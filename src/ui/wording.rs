@@ -1,23 +1,20 @@
 //! Text in Discord's styles.
 use super::{
-    boxes::{Div, column, element, styled},
+    boxes::{Div, column, element, push, styled},
     buttons::Button,
     strings::SharedString,
-    symbols::TextFn,
 };
 use crate::engine::find::ui::{self as layout, Ui as Symbols};
 use std::ffi::c_void;
 
+/// A title right over what it is about.
 pub(super) fn text(symbols: &Symbols, title: &'static str, description: &'static str) -> Div {
-    let mut out = Div([0; layout::DIV]);
-    unsafe {
-        std::mem::transmute::<usize, TextFn>(symbols.text_block)(
-            &mut out,
-            &SharedString::new(title),
-            &SharedString::new(description),
-        );
+    let mut block = column(symbols);
+    if let Some(style) = &symbols.style {
+        block = styled(style, block, |pen| pen.gap(0.25));
     }
-    out
+    block = push(symbols, block, words(symbols, true, title));
+    push(symbols, block, words(symbols, false, description))
 }
 
 /// A short line of Discord's muted text, as wide as it is.

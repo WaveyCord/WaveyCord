@@ -21,8 +21,6 @@ pub struct Ui {
     /// `push(&mut children, element)`, and where a `Div` keeps its children.
     pub push: usize,
     pub children: usize,
-    /// `block(out, &title, &description) -> out`.
-    pub text_block: usize,
     /// `text(out, style: u32, &string, &Location) -> out`, Mana's text, and the style
     /// that a row's title has.
     pub text_styled: usize,

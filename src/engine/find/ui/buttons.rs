@@ -1,12 +1,16 @@
 //! Buttons and switches.
-use super::types::{COLORS, Controls, Looks, SCRATCH};
+use super::{
+    boxes::written,
+    types::{COLORS, Controls, Looks, SCRATCH},
+};
 use crate::engine::{
+    find::calling,
     index::Index,
     one,
     trace::{Value, trace},
 };
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Where `code` keeps a handler: `on_click` stores the boxed one, then the address of
 /// its methods.
@@ -32,19 +36,38 @@ pub(in crate::engine::find) fn handler(index: &Index, code: &[Instruction]) -> O
     })
 }
 
-/// The button is made right after its label is loaded, then set up by `setters`.
-pub(super) fn controls(
-    index: &Index,
-    setters: &[usize],
-    action_row: usize,
-    child_div: usize,
-) -> Result<Controls, String> {
+/// The button that is used most of those that start out looking like one. `children` is
+/// where a box has what is in it.
+pub(super) fn controls(index: &Index, children: usize) -> Result<Controls, String> {
     const SWITCH: &[u8] = b"mana_gpui::components::switch::SwitchIndicator";
-    let (&button_new, setters) = setters.split_first().ok_or("the row has no button")?;
-    let on_click = setters
+    /// Buttons are all over Discord.
+    const MANY: usize = 200;
+    let mut buttons = index.search(0x100..0x300, |code| code.len() > 30);
+    buttons.retain(|&function| {
+        index.callers(function).len() >= MANY && looks(index, function).is_some()
+    });
+    let button_new = one(buttons, "what makes a button")?;
+    let users = calling(index, button_new);
+    let after = users
         .iter()
-        .find_map(|&callee| handler(index, &index.code(callee)))
-        .ok_or("nothing sets the button's handler")?;
+        .flat_map(|&user| index.calls(user))
+        .map(|(_, callee)| callee)
+        .collect::<BTreeSet<_>>();
+    let size = written(index, button_new, 0, 0).next_multiple_of(8);
+    // Of all that a button can be given to do something with, most are for its press.
+    let mut handlers = BTreeMap::<usize, usize>::new();
+    for &callee in &after {
+        if copies(index, callee, 1) == Some(size)
+            && let Some(at) = handler(index, &index.code(callee))
+        {
+            *handlers.entry(at).or_default() += 1;
+        }
+    }
+    let on_click = handlers
+        .into_iter()
+        .max_by_key(|(_, count)| *count)
+        .map(|(at, _)| at)
+        .ok_or("nothing sets a button's handler")?;
     // A new button has none, so ours replaces nothing.
     let empty = index.code(button_new).iter().any(|one| {
         one.op_count() > 0
@@ -59,26 +82,57 @@ pub(super) fn controls(
         .into_iter()
         .max_by_key(|&function| index.callers(function).len())
         .ok_or("the switch not found")?;
-    // Last, the row adds its button to a second column, and that to itself.
-    let mut child = Vec::new();
-    let mut last = None;
-    trace(&index.code(action_row), |one, held| {
-        let Some(callee) = index.callee(one) else {
-            return;
-        };
-        let stack = |number| matches!(held.argument(number), Some(Value::Stack(_)));
-        if callee == child_div && held.argument(0) == Some(Value::Argument(0, 0)) {
-            child.extend(last);
-        }
-        last = (callee != child_div && (0..3).all(stack)).then_some(callee);
-    });
+    let child = after
+        .into_iter()
+        .filter(|&callee| {
+            adds(index, callee, children).is_some_and(|inner| copies(index, inner, 1) == Some(size))
+        })
+        .max_by_key(|&callee| index.callers(callee).len())
+        .ok_or("what adds a button to a box not found")?;
     Ok(Controls {
         button_new,
         on_click,
-        child: one(child, "what adds a button to a box")?,
+        child,
         switch_into_any,
         looks: looks(index, button_new),
     })
+}
+
+/// How much `function` first copies from the start of its argument `number`.
+fn copies(index: &Index, function: usize, number: usize) -> Option<usize> {
+    const SMALL: usize = 0x400;
+    if index.function(function).is_none_or(|own| own.len() > SMALL) {
+        return None;
+    }
+    let mut size = None;
+    trace(&index.code(function), |one, held| {
+        if one.mnemonic() == Mnemonic::Call
+            && held.argument(1) == Some(Value::Argument(number, 0))
+            && let Some(Value::Number(length)) = held.argument(2)
+        {
+            size = size.or(usize::try_from(length).ok());
+        }
+    });
+    size
+}
+
+/// What `function` first hands its third argument to along with the children of the second,
+/// if it is that short.
+fn adds(index: &Index, function: usize, children: usize) -> Option<usize> {
+    const SHORT: usize = 0x80;
+    if index.function(function).is_none_or(|own| own.len() > SHORT) {
+        return None;
+    }
+    let mut seen = false;
+    let mut found = None;
+    trace(&index.code(function), |one, held| {
+        if one.mnemonic() == Mnemonic::Call && !std::mem::replace(&mut seen, true) {
+            let adds = held.argument(0) == Some(Value::Argument(1, children as i64))
+                && held.argument(1) == Some(Value::Argument(2, 0));
+            found = adds.then(|| index.callee(one)).flatten();
+        }
+    });
+    found
 }
 
 /// Reads where a button keeps its looks off what `button_new` writes: no icon, that
@@ -165,7 +219,7 @@ pub(super) fn looks(index: &Index, button_new: usize) -> Option<Looks> {
                 && one.op0_kind() == OpKind::Register
         })
     };
-    let mut makers = crate::engine::find::calling(index, button_new);
+    let mut makers = calling(index, button_new);
     makers.retain(|&function| puts_icon(function));
     // There may be a copy for each crate that uses it.
     let icon_new = makers
