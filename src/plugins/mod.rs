@@ -14,6 +14,7 @@ mod outgoing;
 mod planned;
 mod platform_indicators;
 mod read_all_notifications_button;
+mod review_db;
 pub mod status;
 pub mod translate;
 
@@ -79,6 +80,7 @@ pub static PLUGINS: LazyLock<Vec<Plugin>> = LazyLock::new(|| {
         no_typing_animation::PLUGIN,
         platform_indicators::PLUGIN,
         read_all_notifications_button::PLUGIN,
+        review_db::PLUGIN,
         translate::PLUGIN,
     ]
     .into_iter()

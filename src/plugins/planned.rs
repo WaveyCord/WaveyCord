@@ -466,11 +466,6 @@ pub const PLANNED: &[(&str, &str, Option<usize>)] = &[
         Some(122),
     ),
     (
-        "ReviewDB",
-        "Review other users (Adds a new settings to profiles)",
-        Some(1605),
-    ),
-    (
         "RoleColorEverywhere",
         "Adds the top role color anywhere possible",
         Some(229),

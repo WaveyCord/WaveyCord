@@ -141,6 +141,20 @@ there. Hover an icon for its name. Discord's phone-shaped status can take any st
 
 Missing: the member list and the account popout at the bottom left.
 
+### ReviewDB
+
+**Unstable: it cannot be used yet.** Its switch stays dimmed, as nothing of it shows in
+Discord.
+
+Written and tested: what it asks of ReviewDB and how the answers are read, what it keeps of
+who is signed in, its settings, who may delete, report or block a review, how a vote changes
+the score, and its wording.
+
+Missing, as what they need of Discord is not found yet: the card in profiles, the window
+with the reviews and the field to write one in, View Reviews in the menus of users and
+servers, signing in through Discord's own window for authorizing an app, the list of
+blocked users, the page of its settings, and telling of new reviews.
+
 ### Translate
 
 Hover a message, or open its menu, and choose **Translate**. The result appears below the
