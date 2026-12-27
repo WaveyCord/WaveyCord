@@ -2,6 +2,7 @@
 //! details of a request next to the list. All of it still is Discord's own.
 mod columns;
 mod name;
+mod noise;
 mod table;
 mod tools;
 
@@ -13,6 +14,7 @@ use crate::{
     engine::patch::{Patch, call, function, keep},
     ui::{self, AnyElement, Div},
 };
+pub(super) use noise::PATCH as NOISE;
 use std::{cell::Cell, ffi::c_void, sync::OnceLock};
 pub(super) use table::PATCH as TABLE;
 pub(super) use tools::PATCH as TOOLS;
@@ -37,7 +39,7 @@ static CLIP: OnceLock<ClipFn> = OnceLock::new();
 
 thread_local! {
     /// What the page is being drawn with: itself, its window and its context.
-    static DRAWING: Cell<Option<[*mut c_void; 3]>> = const { Cell::new(None) };
+    pub(super) static DRAWING: Cell<Option<[*mut c_void; 3]>> = const { Cell::new(None) };
     /// The tabs over the details, until what goes before them is there.
     static HELD: Cell<Option<Div>> = const { Cell::new(None) };
 }
@@ -76,6 +78,9 @@ unsafe extern "C" fn page_detour(
     window: *mut c_void,
     context: *mut c_void,
 ) -> *mut Div {
+    if enabled() {
+        unsafe { noise::prepare(page, context) };
+    }
     DRAWING.set(enabled().then_some([page, window, context]));
     let drawn = unsafe { PAGE.wait()(out, page, window, context) };
     DRAWING.set(None);

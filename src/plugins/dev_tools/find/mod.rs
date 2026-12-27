@@ -15,7 +15,9 @@ pub use highlight::{Highlight, NODE, highlight};
 pub use panes::{CODE, Panes, SMALL, SMALL_BOLD, panes};
 pub use pick::{Pick, pick};
 pub use recorder::{STEPS, address, page, recorder};
-pub use requests::{COLUMNS, MIDDLE, Requests, Sizes, Table, requests, sizes, table};
+pub use requests::{
+    COLUMNS, MIDDLE, Matches, Requests, Sizes, Table, matches, requests, sizes, table,
+};
 pub use tabs::{Tabs, tabs};
 pub use window::{Window, window};
 

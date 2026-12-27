@@ -31,6 +31,7 @@ pub const PLUGIN: Plugin = Plugin {
         &address::PATCH,
         &requests::PATCH,
         &requests::TABLE,
+        &requests::NOISE,
         &requests::TOOLS,
         &elements::PATCH,
         &elements::MARKS,

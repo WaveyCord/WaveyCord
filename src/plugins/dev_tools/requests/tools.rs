@@ -1,4 +1,5 @@
 //! Has the tools over the list of requests be small, so that more of it shows.
+use super::{DRAWING, noise};
 use crate::{
     api::modal,
     engine::patch::{Patch, byte, call},
@@ -92,6 +93,17 @@ unsafe extern "C" fn list_detour<const AT: usize>(
     if enabled() {
         // SAFETY: Discord's own, which is given away.
         unsafe { ui::restyle(list, |pen| pen.gone()) };
+    }
+    let ours = DRAWING.get().filter(|_| AT == 0);
+    // SAFETY: what the page is being drawn with.
+    let ours = ours.and_then(|[_, window, context]| unsafe { noise::button(window, context) });
+    if let Some(ours) = ours {
+        let mut longer = Div::room();
+        // SAFETY: both are given away, and what they become goes on.
+        return unsafe {
+            ui::add(&raw mut longer, row, ours);
+            LISTS[AT].wait()(out, &raw mut longer, list)
+        };
     }
     unsafe { LISTS[AT].wait()(out, row, list) }
 }

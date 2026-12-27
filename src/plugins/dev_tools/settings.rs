@@ -10,4 +10,6 @@ pub(super) static SETTINGS: Kept<Settings> = Kept::new("dev-tools");
 pub(super) struct Settings {
     pub(super) enabled: bool,
     pub(super) overrides: Vec<Override>,
+    /// Whether requests that are noise are listed too.
+    pub(super) noise: bool,
 }

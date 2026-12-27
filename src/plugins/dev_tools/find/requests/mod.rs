@@ -1,9 +1,11 @@
 //! Where the page of requests puts its parts together.
+mod matches;
 mod sizes;
 mod table;
 
 use crate::engine::{index::Index, one};
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
+pub use matches::{Matches, matches};
 use serde::{Deserialize, Serialize};
 pub use sizes::{MIDDLE, Sizes, sizes};
 use std::collections::BTreeSet;

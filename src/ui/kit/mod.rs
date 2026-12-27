@@ -3,7 +3,7 @@ mod select;
 
 use super::{
     boxes::{AnyElement, Div, column, element, painted, push, push_child, styled},
-    buttons::{Look, button, dressed, holding, icon, icon_button, shrink, switch},
+    buttons::{Button, Look, button, dressed, holding, icon, icon_button, shrink, switch},
     handlers::{ACTION_PRESS, Handler, listen},
     page::redraw,
     strings::keep,
@@ -224,6 +224,18 @@ impl Page<'_> {
     }
 
     fn button(&self, choice: Choice) -> Option<Div> {
+        holding(self.symbols, self.style, self.pressed(choice)?)
+    }
+
+    /// A small button, filled if it is the chosen one.
+    pub fn small(&self, choice: Choice) -> Option<Div> {
+        let mut button = self.pressed(choice)?;
+        // SAFETY: ours, and in nothing yet.
+        unsafe { shrink(&raw mut button) };
+        holding(self.symbols, self.style, button)
+    }
+
+    fn pressed(&self, choice: Choice) -> Option<Button> {
         let id = keep(&format!("waveycord-{}-{}", self.name, choice.name));
         let button = button(id, keep(&choice.label), handler(action(id, choice.run)))?;
         let look = if choice.chosen {
@@ -231,11 +243,10 @@ impl Page<'_> {
         } else {
             Look::Secondary
         };
-        let button = match self.symbols.controls.as_ref()?.looks.as_ref() {
+        Some(match self.symbols.controls.as_ref()?.looks.as_ref() {
             Some(looks) => dressed(looks, button, look),
             None => button,
-        };
-        holding(self.symbols, self.style, button)
+        })
     }
 
     /// Buttons side by side, the chosen ones filled.
