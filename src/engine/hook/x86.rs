@@ -1,18 +1,18 @@
-//! x86-64 Linux: a near jump over a function's first instructions, which run
-//! relocated in a trampoline; a new target for one call; new words in a table.
+//! x86-64: a near jump over a function's first instructions, which run relocated
+//! in a trampoline; a new target for one call; new words in a table.
+use super::os::{page_near, protect, protection};
 use iced_x86::{
     BlockEncoder, BlockEncoderOptions, Code, Decoder, DecoderOptions, FlowControl, Instruction,
     InstructionBlock,
 };
-use std::ffi::c_void;
 
-const PAGE: usize = 0x1000;
+pub(super) const PAGE: usize = 0x1000;
 /// `jmp rel32` and `call rel32`.
 const NEAR: usize = 5;
 /// How far from its target a page is looked for, so that both the jump to it
 /// and its copies of rip-relative operands stay in reach.
-const REACH: usize = 1 << 30;
-const STEP: usize = 1 << 20;
+pub(super) const REACH: usize = 1 << 30;
+pub(super) const STEP: usize = 1 << 20;
 /// `jmp [rip+0]`, followed by where to.
 const FAR_JUMP: [u8; 6] = [0xFF, 0x25, 0, 0, 0, 0];
 const READ_EXECUTE: i32 = libc::PROT_READ | libc::PROT_EXEC;
@@ -30,73 +30,15 @@ fn distance(from: usize, to: usize) -> Result<[u8; 4], String> {
         .map_err(|_| "out of a near jump's reach".into())
 }
 
-/// A writable page near `target`, to be sealed with [`seal`].
-fn page_near(target: usize) -> Result<usize, String> {
-    let page = target & !(PAGE - 1);
-    for step in (STEP..REACH).step_by(STEP) {
-        for hint in [page.checked_sub(step), page.checked_add(step)] {
-            let Some(hint) = hint else { continue };
-            // SAFETY: asks for an unused page, and replaces no mapping.
-            let got = unsafe {
-                libc::mmap(
-                    hint as *mut c_void,
-                    PAGE,
-                    libc::PROT_READ | libc::PROT_WRITE,
-                    libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_FIXED_NOREPLACE,
-                    -1,
-                    0,
-                )
-            };
-            if got != libc::MAP_FAILED {
-                return Ok(got.expose_provenance());
-            }
-        }
-    }
-    Err("no free memory near the target".into())
-}
-
 fn seal(page: usize) -> Result<(), String> {
     protect(page, PAGE, READ_EXECUTE)
-}
-
-fn protect(start: usize, length: usize, protection: i32) -> Result<(), String> {
-    // SAFETY: changes only how mapped pages may be used.
-    let failed = unsafe { libc::mprotect(start as *mut c_void, length, protection) } != 0;
-    if failed {
-        return Err(format!(
-            "memory protection: {}",
-            std::io::Error::last_os_error()
-        ));
-    }
-    Ok(())
-}
-
-/// How the page at `addr` may be used now.
-fn protection(addr: usize) -> Result<i32, String> {
-    let maps = std::fs::read_to_string("/proc/self/maps").map_err(|error| error.to_string())?;
-    maps.lines()
-        .find_map(|line| {
-            let mut fields = line.split_ascii_whitespace();
-            let (start, end) = fields.next()?.split_once('-')?;
-            let start = usize::from_str_radix(start, 16).ok()?;
-            let end = usize::from_str_radix(end, 16).ok()?;
-            let flags = fields.next()?.as_bytes();
-            (start..end).contains(&addr).then(|| {
-                [libc::PROT_READ, libc::PROT_WRITE, libc::PROT_EXEC]
-                    .into_iter()
-                    .zip(flags)
-                    .filter(|&(_, &flag)| flag != b'-')
-                    .fold(0, |all, (bit, _)| all | bit)
-            })
-        })
-        .ok_or_else(|| format!("{addr:#x} is not mapped"))
 }
 
 /// Writes over mapped memory, then gives its pages their protection back.
 ///
 /// # Safety
 /// `addr` is memory of this program that nothing is using.
-unsafe fn overwrite(addr: usize, bytes: &[u8]) -> Result<(), String> {
+pub(super) unsafe fn overwrite(addr: usize, bytes: &[u8]) -> Result<(), String> {
     let before = protection(addr)?;
     if protection(addr + bytes.len() - 1)? != before {
         return Err("a write spans differently protected pages".into());
@@ -221,110 +163,4 @@ pub unsafe fn words(writes: &[(usize, usize)]) -> Result<(), String> {
         unsafe { overwrite(at, &value.to_le_bytes())? };
     }
     Ok(())
-}
-
-/// Changes the byte at `at`, which is `from`, to `to`.
-///
-/// # Safety
-/// The program runs well with either, and no other thread is running it.
-pub unsafe fn byte(at: usize, from: u8, to: u8) -> Result<(), String> {
-    use std::os::unix::fs::FileExt;
-    // SAFETY: the caller's word that this is mapped code.
-    if unsafe { (at as *const u8).read_volatile() } != from {
-        return Err(format!("the byte at {at:#x} is another one"));
-    }
-    // Written through the kernel, the page never has to stop being code.
-    let memory = std::fs::File::options().write(true).open("/proc/self/mem");
-    let written = memory.and_then(|memory| memory.write_all_at(&[to], at as u64));
-    written.map_err(|error| format!("{at:#x} cannot be written: {error}"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::{arch::naked_asm, hint::black_box};
-
-    type Unary = extern "C" fn(u64) -> u64;
-
-    static ADDEND: u64 = 1000;
-
-    /// Starts with a rip-relative load.
-    #[unsafe(naked)]
-    extern "C" fn loads(_: u64) -> u64 {
-        naked_asm!("mov rax, [rip + {0}]", "add rax, rdi", "ret", sym ADDEND)
-    }
-
-    /// Starts with a short branch out of the overwritten bytes.
-    #[unsafe(naked)]
-    extern "C" fn branches(_: u64) -> u64 {
-        naked_asm!(
-            "test rdi, rdi",
-            "jz 2f",
-            "mov rax, rdi",
-            "ret",
-            "2:",
-            "mov eax, 7",
-            "ret"
-        )
-    }
-
-    #[unsafe(naked)]
-    extern "C" fn calls_loads(_: u64) -> u64 {
-        naked_asm!("push rax", "call {0}", "pop rcx", "ret", sym loads)
-    }
-
-    static ORIGINAL: [std::sync::OnceLock<usize>; 3] = [const { std::sync::OnceLock::new() }; 3];
-
-    extern "C" fn detour<const SLOT: usize>(x: u64) -> u64 {
-        original(*ORIGINAL[SLOT].get().unwrap())(x) * 2
-    }
-
-    fn original(at: usize) -> Unary {
-        // SAFETY: what hooking returned, a function of this signature.
-        unsafe { std::mem::transmute::<usize, Unary>(at) }
-    }
-
-    #[test]
-    fn hooks_entries_and_calls() {
-        let run = |function: Unary, x| black_box(function)(x);
-        // The call first, while what it calls is untouched.
-        let site = calls_loads as *const () as usize + 1;
-        // SAFETY: the test's own functions, which only this test runs.
-        unsafe {
-            ORIGINAL[2]
-                .set(call(site, detour::<2> as *const () as usize).unwrap())
-                .unwrap();
-            assert_eq!(run(calls_loads, 1), 2002);
-            assert_eq!(run(loads, 1), 1001);
-            for (slot, function, hook) in [
-                (0, loads as Unary, detour::<0> as Unary),
-                (1, branches, detour::<1>),
-            ] {
-                ORIGINAL[slot]
-                    .set(entry(function as usize, hook as usize).unwrap())
-                    .unwrap();
-            }
-        }
-        assert_eq!(run(loads, 1), 2002);
-        assert_eq!(run(branches, 5), 10);
-        assert_eq!(run(branches, 0), 14);
-        assert_eq!(original(*ORIGINAL[0].get().unwrap())(2), 1002);
-    }
-
-    #[test]
-    fn swaps_words_and_restores_protection() {
-        static TABLE: [usize; 2] = [1, 2];
-        let at = (&raw const TABLE).addr() + 8;
-        let before = protection(at).unwrap();
-        // SAFETY: a word only this test reads.
-        unsafe { words(&[(at, 9)]).unwrap() };
-        assert_eq!(unsafe { std::ptr::read_volatile(at as *const usize) }, 9);
-        assert_eq!(protection(at).unwrap(), before);
-    }
-
-    #[test]
-    fn refuses_what_is_not_a_call() {
-        // SAFETY: refused before anything is written.
-        assert!(unsafe { call(loads as *const () as usize, 0) }.is_err());
-    }
 }

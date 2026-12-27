@@ -3,14 +3,25 @@
 //! All of it happens before the program's threads start: nothing here stops
 //! other threads from running what is being rewritten. Only [`byte`] may come later, on
 //! the one thread that runs what it changes.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-#[path = "hook_linux.rs"]
-mod platform;
+#[cfg(all(any(target_os = "linux", target_os = "macos"), target_arch = "x86_64"))]
+#[cfg_attr(target_os = "linux", path = "linux.rs")]
+#[cfg_attr(target_os = "macos", path = "macos.rs")]
+mod os;
+#[cfg(all(
+    test,
+    any(target_os = "linux", target_os = "macos"),
+    target_arch = "x86_64"
+))]
+mod tests;
+#[cfg(all(any(target_os = "linux", target_os = "macos"), target_arch = "x86_64"))]
+mod x86;
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub use platform::{byte, call, entry, words};
+#[cfg(all(any(target_os = "linux", target_os = "macos"), target_arch = "x86_64"))]
+pub use os::byte;
+#[cfg(all(any(target_os = "linux", target_os = "macos"), target_arch = "x86_64"))]
+pub use x86::{call, entry, words};
 
-#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+#[cfg(not(all(any(target_os = "linux", target_os = "macos"), target_arch = "x86_64")))]
 mod unsupported {
     /// # Safety
     /// Does nothing here.
@@ -37,5 +48,5 @@ mod unsupported {
     }
 }
 
-#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+#[cfg(not(all(any(target_os = "linux", target_os = "macos"), target_arch = "x86_64")))]
 pub use unsupported::{byte, call, entry, words};

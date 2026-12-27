@@ -5,6 +5,13 @@ use crate::engine::image::Bounds;
 /// The type of a header that is the program itself, not a library.
 const EXECUTABLE: usize = 2;
 
+// `<mach-o/dyld.h>`.
+unsafe extern "C" {
+    fn _dyld_image_count() -> u32;
+    fn _dyld_get_image_header(index: u32) -> *const u8;
+    fn _dyld_get_image_vmaddr_slide(index: u32) -> isize;
+}
+
 impl Image {
     /// The running executable.
     pub fn loaded() -> Result<Self, String> {
@@ -24,15 +31,15 @@ impl Image {
 fn program() -> Option<(*const u8, usize)> {
     // SAFETY: only asks dyld what it has loaded.
     unsafe {
-        (0..libc::_dyld_image_count()).find_map(|index| {
-            let header = libc::_dyld_get_image_header(index).cast::<u8>();
+        (0.._dyld_image_count()).find_map(|index| {
+            let header = _dyld_get_image_header(index);
             if header.is_null() {
                 return None;
             }
             let fixed = std::slice::from_raw_parts(header, HEADER);
             (number(fixed, 0, 4).ok() == Some(MAGIC as usize)
                 && number(fixed, 12, 4).ok() == Some(EXECUTABLE))
-            .then(|| (header, libc::_dyld_get_image_vmaddr_slide(index) as usize))
+            .then(|| (header, _dyld_get_image_vmaddr_slide(index) as usize))
         })
     }
 }
@@ -78,4 +85,22 @@ fn read(layout: &Layout, slide: usize) -> Result<Image, String> {
         segments,
         bounds,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_in_memory_matches_the_file() {
+        let running = Image::loaded().unwrap();
+        let file = Image::open(&std::env::current_exe().unwrap()).unwrap();
+        assert_eq!(running.segments.len(), file.segments.len());
+        let slide = running.base.wrapping_sub(file.base);
+        let (Bounds::Starts(moved), Bounds::Starts(starts)) = (running.bounds, file.bounds) else {
+            panic!("this program says where its functions start");
+        };
+        let moved = moved.iter().map(|at| at.wrapping_sub(slide));
+        assert!(moved.eq(starts.iter().copied()));
+    }
 }
