@@ -54,7 +54,7 @@ fn place() -> Option<String> {
     } else {
         "x64"
     };
-    Some(format!("{platform}/{arch}/{}", Version::running()?))
+    Some(format!("{platform}-{arch}/{}", Version::running()?))
 }
 
 fn file() -> Option<String> {
@@ -151,10 +151,8 @@ pub(crate) fn plugins() -> (Vec<&'static str>, bool) {
 /// Where there is more to read about this version.
 pub(crate) fn page() -> Option<String> {
     let place = place()?;
-    let (platform, version) = place.rsplit_once('/')?;
-    let platform = platform.replace('/', "-");
     Some(format!(
-        "https://github.com/WaveyCord/discord-versions/blob/main/{platform}/{version}.md"
+        "https://github.com/WaveyCord/discord-versions/tree/main/{place}"
     ))
 }
 
