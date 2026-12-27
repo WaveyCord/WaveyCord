@@ -109,11 +109,15 @@ fn wants(_channel: u64, id: u64) -> bool {
 /// Has a message that was deleted drawn as such.
 fn kept(_channel: u64, id: u64) {
     let mut log = log();
-    let Some(message) = log.seen.get(&id).cloned() else {
+    let Some(mut message) = log.seen.get(&id).cloned() else {
         return;
     };
     if log.deleted.insert(id) {
         messages::changed(id);
+        // Discord draws nothing for an update that changes nothing. This flag is none of its.
+        const DELETED: u64 = 1 << 40;
+        let flags = message["flags"].as_u64().unwrap_or_default();
+        message["flags"] = (flags | DELETED).into();
         if let Err(error) = flux::dispatch("MESSAGE_UPDATE", &message) {
             eprintln!("[waveycord] A deleted message shows as such later: {error}");
         }

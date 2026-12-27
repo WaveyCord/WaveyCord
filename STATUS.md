@@ -18,7 +18,7 @@ enough. Update this table whenever a plugin is tried or changed.
 | DevTools | ✅ Works | Tried December 27, 2026: opening it. Not tried: recording requests |
 | ForceOwnerCrown | ✅ Works | Tried December 26, 2026 |
 | HideMedia | ✅ Works | Tried December 25, 2026 |
-| MessageLogger | ✅ Works | Tried December 25, 2026, but for what is not tried below. A deleted message may turn red only once something else is drawn, such as when the mouse moves over it |
+| MessageLogger | ✅ Works | Tried December 25, 2026, but for what is not tried below. |
 | MutedServersActivityBadge | ⬜ Not tried | Written December 26, 2026 |
 | NoMaskedUrlPaste | ✅ Works | Tried December 26, 2026 |
 | NoTypingAnimation | ✅ Works | Tried December 26, 2026 |
