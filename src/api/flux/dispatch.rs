@@ -54,7 +54,7 @@ impl Weak {
     fn with(&self, with: impl FnOnce(*const usize)) -> bool {
         let strong = &self.counts().strong;
         let more = |count: usize| (count > 0).then(|| count + 1);
-        let held = strong.fetch_update(Ordering::Acquire, Ordering::Relaxed, more);
+        let held = strong.try_update(Ordering::Acquire, Ordering::Relaxed, more);
         if held.is_err() {
             return false;
         }
@@ -62,7 +62,7 @@ impl Weak {
         // The last one would have to drop the client, which is Discord's to do. It is kept
         // then, which takes signing out right while an event of ours is handled.
         let less = |count: usize| (count > 1).then(|| count - 1);
-        let _ = strong.fetch_update(Ordering::Release, Ordering::Relaxed, less);
+        let _ = strong.try_update(Ordering::Release, Ordering::Relaxed, less);
         true
     }
 }
