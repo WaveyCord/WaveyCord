@@ -1,0 +1,27 @@
+//! Opens Discord's own developer tools, which only its staff get to see otherwise.
+mod find;
+mod patch;
+mod settings;
+
+use crate::{
+    api,
+    plugins::{Controls, Plugin},
+};
+use settings::SETTINGS;
+
+pub const PLUGIN: Plugin = Plugin {
+    name: "DevTools",
+    description: "Opens Discord's developer tools",
+    required: false,
+    lines: None,
+    patches: &[&patch::PATCH, &patch::RECORDER],
+    needs: &[],
+    start: Some(api::install),
+    controls: Some(&Controls {
+        ready: patch::ready,
+        enabled: || SETTINGS.get().enabled,
+        switch: || SETTINGS.change(|settings| settings.enabled = !settings.enabled),
+        settings: None,
+    }),
+    page: None,
+};
