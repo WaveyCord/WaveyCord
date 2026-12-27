@@ -14,7 +14,7 @@ on disk.
 | Platform | Support |
 | --- | --- |
 | Linux, x86-64 | Supported and locally tested |
-| macOS | Paused. The installer and launcher remain, but the mod reports that it is unsupported and leaves Discord alone |
+| macOS | Not working yet. You can help by [running a short test](#help-test-macos) |
 
 Before you use it, know that:
 
@@ -42,6 +42,35 @@ the mod does not load.
 
 `install` adds a **Waveycord (Discord Phoenix)** entry to your application menu and a link
 at `~/.local/bin/waveycord-mod`. Both point into the build folder, so keep it.
+
+## Help test macOS
+
+No plugin works on a Mac yet. This test tells whether macOS lets WaveyCord into Discord at
+all. You need a Mac with macOS 13 or newer and 3 GB of free space. There is nothing to
+build.
+
+1. On a Mac with an M1 or newer, install Rosetta if you do not have it. Open **Terminal**
+   and paste:
+
+   ```sh
+   softwareupdate --install-rosetta
+   ```
+
+2. Paste this, which downloads the test and runs it:
+
+   ```sh
+   cd ~/Desktop && curl -fL https://github.com/WaveyCord/WaveyCord/releases/download/mac-test/waveycord-mac-test.tar.gz | tar xz && ./waveycord-mac-test/test.sh
+   ```
+
+3. Wait a few minutes. It downloads 358 MB from Discord, then runs Discord for 20 seconds. A
+   window may open; do not sign in.
+4. Send back `waveycord-report.txt` from your desktop. It has your macOS version, your
+   processor and what worked, and some error lines if Discord crashed.
+
+The test uses a copy of Discord of its own, with an empty profile, and deletes it afterwards.
+It does not use the Discord you have installed, or your account. The copy is signed again
+with some of macOS's protections off, as WaveyCord could not be loaded otherwise. When you
+are done, delete the folder `waveycord-mac-test` from your desktop.
 
 ## Plugins
 
