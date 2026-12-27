@@ -8,9 +8,10 @@ use super::{
 };
 use crate::engine::{index::Index, one};
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Texts {
     /// The call of `draw(&text, id, &settings, &font, after, before, size, 0) -> node`
     /// for a row's own text. The two nodes go around it and may be null.

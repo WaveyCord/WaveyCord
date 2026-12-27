@@ -28,6 +28,7 @@ pub extern "C" fn initialize() {
     };
     if !preparing {
         crate::guard::start();
+        crate::broken::ask();
     }
     let begun = std::time::Instant::now();
     let mut prepared = true;
@@ -35,6 +36,13 @@ pub extern "C" fn initialize() {
     let (required, others): (Vec<_>, Vec<_>) = PLUGINS.iter().partition(|plugin| plugin.required);
     for plugin in required.into_iter().chain(others) {
         let Some(start) = plugin.start else { continue };
+        if let Some(reason) = crate::broken::why_off(plugin) {
+            eprintln!(
+                "[waveycord] {} stays off, it is broken on this build: {reason}",
+                plugin.name
+            );
+            continue;
+        }
         eprintln!("[waveycord] Loading {}...", plugin.name);
         match std::panic::catch_unwind(start) {
             Ok(Ok(())) => eprintln!("[waveycord] {} ready.", plugin.name),
@@ -53,6 +61,7 @@ pub extern "C" fn initialize() {
     }
     eprintln!("[waveycord] Loaded in {} ms.", begun.elapsed().as_millis());
     if preparing {
+        crate::broken::prepare();
         if prepared {
             eprintln!("[waveycord] Preparation complete.");
         }

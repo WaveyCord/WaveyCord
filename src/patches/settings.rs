@@ -3,8 +3,11 @@
 use crate::{
     engine::{
         self,
-        find::settings::{self, Settings},
-        patch::{self, AnyPatch, Discord, Patch, Version, function},
+        find::{
+            settings::{self, Settings},
+            ui::Ui,
+        },
+        patch::{AnyPatch, Patch, function},
     },
     guard, ui,
 };
@@ -30,7 +33,7 @@ static DRAW: OnceLock<DrawFn> = OnceLock::new();
 static VISIBLE: OnceLock<VisibilityFn> = OnceLock::new();
 
 /// Discord's elements, which our page and all of the plugins are drawn with.
-static ELEMENTS: Patch<()> = Patch {
+static ELEMENTS: Patch<Ui> = Patch {
     name: "Discord's elements",
     shared: true,
     required: true,
@@ -41,8 +44,9 @@ static ELEMENTS: Patch<()> = Patch {
         ui.inline.as_ref().ok_or("text cannot be laid out")?;
         let controls = ui.controls.as_ref().ok_or("there are no controls")?;
         controls.looks.as_ref().ok_or("buttons have no looks")?;
-        Ok(())
+        Ok(ui.clone())
     },
+    ready: ui::initialize,
     ..Patch::BASE
 };
 
@@ -71,10 +75,7 @@ pub fn install() -> Result<(), String> {
     if cfg!(not(all(target_os = "linux", target_arch = "x86_64"))) {
         return Err(crate::engine::UNSUPPORTED.into());
     }
-    let index = engine::running()?;
-    let discord = Discord::new(&index, Version::running());
-    patch::install(PATCHES, &discord)?;
-    ui::initialize(discord.into_ui()?)?;
+    engine::put(PATCHES, |discord| discord)?;
     ACTIVE.store(true, Ordering::Release);
     eprintln!(
         "[waveycord] Using native page {}; local staff settings are visible.",

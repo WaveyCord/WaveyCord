@@ -2,8 +2,9 @@
 use super::tabs::number;
 use crate::engine::{find::names_source, index::Index, one};
 use iced_x86::{Mnemonic, OpKind};
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Elements {
     /// `panel(out, state, window, app) -> out`, which has the page of the open tab in it.
     pub panel: usize,

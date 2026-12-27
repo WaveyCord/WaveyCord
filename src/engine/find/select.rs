@@ -3,8 +3,9 @@
 //! turns it into an element.
 use crate::engine::{index::Index, one};
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Select {
     /// `new(out, id, length) -> out`.
     pub new: usize,

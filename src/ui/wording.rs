@@ -3,6 +3,7 @@ use super::{
     boxes::{Div, column, element, push, styled},
     buttons::Button,
     strings::SharedString,
+    symbols::SYMBOLS,
 };
 use crate::engine::find::ui::{self as layout, Ui as Symbols};
 use std::ffi::c_void;
@@ -38,17 +39,26 @@ pub(super) fn muted(symbols: &Symbols, line: &'static str) -> Div {
 
 /// A line of Discord's own text, wrapping where it has to: a heading, or muted.
 pub(super) fn words(symbols: &Symbols, heading: bool, line: &'static str) -> Div {
-    set(symbols, heading.then_some(symbols.title), line)
+    set(
+        symbols,
+        heading.then_some(symbols.title),
+        SharedString::new(line),
+    )
 }
 
 /// Text in the size and the color of most of Discord's.
 pub(super) fn body(symbols: &Symbols, line: &'static str) -> Div {
     const BODY: u32 = 0xF;
-    set(symbols, Some(BODY), line)
+    set(symbols, Some(BODY), SharedString::new(line))
+}
+
+/// Text in one of Discord's styles, by its number, in the color of most text.
+pub fn written(style: u32, line: &str) -> Option<Div> {
+    Some(set(SYMBOLS.get()?, Some(style), SharedString::fresh(line)))
 }
 
 /// Text in one of Discord's styles, by its number, or muted.
-fn set(symbols: &Symbols, typography: Option<u32>, line: &'static str) -> Div {
+fn set(symbols: &Symbols, typography: Option<u32>, line: SharedString) -> Div {
     // Text wraps in a column as wide as its parent, which a row does not limit.
     let mut parent = column(symbols);
     if let Some(style) = &symbols.style {
@@ -56,7 +66,9 @@ fn set(symbols: &Symbols, typography: Option<u32>, line: &'static str) -> Div {
     }
     let mut out = Div([0; layout::DIV]);
     let mut native = Button([0; layout::SCRATCH]);
-    let line = SharedString::new(line);
+    // It is given away, and let go of by who has it last.
+    let line = std::mem::ManuallyDrop::new(line);
+    let line: &SharedString = &line;
     // SAFETY: Discord's own builders, into buffers larger than their types.
     unsafe {
         if let Some(typography) = typography {
@@ -71,14 +83,14 @@ fn set(symbols: &Symbols, typography: Option<u32>, line: &'static str) -> Div {
             >(symbols.text_styled)(
                 &mut native,
                 typography,
-                &line,
+                line,
                 symbols.caller as *const c_void,
             );
         } else {
             std::mem::transmute::<
                 usize,
                 unsafe extern "C" fn(*mut Button, *const SharedString) -> *mut Button,
-            >(symbols.text_muted)(&mut native, &line);
+            >(symbols.text_muted)(&mut native, line);
         }
         std::mem::transmute::<
             usize,

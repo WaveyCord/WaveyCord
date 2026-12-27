@@ -7,8 +7,9 @@ use crate::engine::{
     trace::{Value, trace},
 };
 use iced_x86::{FlowControl, Instruction, Mnemonic, OpKind, Register};
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Groups {
     /// `fill(out, client, &message, ..) -> out`, what a row shows of a message.
     pub fill: usize,

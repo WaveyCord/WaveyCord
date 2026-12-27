@@ -41,12 +41,117 @@ pub(super) const NAMES: [(usize, &str); 8] = [
     (70, "user-agent"),
 ];
 
+/// Every standard name, by its number.
+const STANDARD: [&str; 81] = [
+    "accept",
+    "accept-charset",
+    "accept-encoding",
+    "accept-language",
+    "accept-ranges",
+    "access-control-allow-credentials",
+    "access-control-allow-headers",
+    "access-control-allow-methods",
+    "access-control-allow-origin",
+    "access-control-expose-headers",
+    "access-control-max-age",
+    "access-control-request-headers",
+    "access-control-request-method",
+    "age",
+    "allow",
+    "alt-svc",
+    "authorization",
+    "cache-control",
+    "cache-status",
+    "cdn-cache-control",
+    "connection",
+    "content-disposition",
+    "content-encoding",
+    "content-language",
+    "content-length",
+    "content-location",
+    "content-range",
+    "content-security-policy",
+    "content-security-policy-report-only",
+    "content-type",
+    "cookie",
+    "dnt",
+    "date",
+    "etag",
+    "expect",
+    "expires",
+    "forwarded",
+    "from",
+    "host",
+    "if-match",
+    "if-modified-since",
+    "if-none-match",
+    "if-range",
+    "if-unmodified-since",
+    "last-modified",
+    "link",
+    "location",
+    "max-forwards",
+    "origin",
+    "pragma",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "public-key-pins",
+    "public-key-pins-report-only",
+    "range",
+    "referer",
+    "referrer-policy",
+    "refresh",
+    "retry-after",
+    "sec-websocket-accept",
+    "sec-websocket-extensions",
+    "sec-websocket-key",
+    "sec-websocket-protocol",
+    "sec-websocket-version",
+    "server",
+    "set-cookie",
+    "strict-transport-security",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "user-agent",
+    "upgrade",
+    "upgrade-insecure-requests",
+    "vary",
+    "via",
+    "warning",
+    "www-authenticate",
+    "x-content-type-options",
+    "x-dns-prefetch-control",
+    "x-frame-options",
+    "x-xss-protection",
+];
+
 impl Headers {
     pub(in crate::api::http) unsafe fn entries(&self) -> &[Header] {
         if self.length == 0 || self.length > MOST_HEADERS {
             return &[];
         }
         unsafe { std::slice::from_raw_parts(self.entries, self.length) }
+    }
+
+    /// All of them, also those that no plugin gets to see otherwise.
+    pub(crate) unsafe fn list_all(&self) -> Vec<(String, String)> {
+        let named = |header: &Header| {
+            // SAFETY: a live one.
+            let (name, value) = unsafe {
+                let name = if header.name.methods.is_null() {
+                    let number = header.name.start.addr() & 0xFF;
+                    STANDARD
+                        .get(number)
+                        .map_or_else(|| format!("header {number}"), |&it| it.into())
+                } else {
+                    String::from_utf8_lossy(header.name.bytes()).into_owned()
+                };
+                (name, header.value.bytes())
+            };
+            (name, String::from_utf8_lossy(value).into_owned())
+        };
+        unsafe { self.entries() }.iter().map(named).collect()
     }
 
     /// The headers that have a name plugins may see.
@@ -99,3 +204,15 @@ pub struct Body {
 pub const NO_BODY: usize = 2;
 
 pub const BYTES: usize = 3;
+
+#[cfg(test)]
+mod tests {
+    use super::{NAMES, STANDARD};
+
+    #[test]
+    fn both_lists_of_names_agree() {
+        for (number, name) in NAMES {
+            assert_eq!(STANDARD[number], name);
+        }
+    }
+}

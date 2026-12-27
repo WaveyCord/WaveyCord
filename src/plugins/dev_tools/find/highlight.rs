@@ -1,14 +1,11 @@
 //! What marks an element on Discord's window, and where a window has its elements.
 use super::elements::writer;
-use crate::engine::{
-    index::Index,
-    one,
-    trace::{Value, trace},
-};
+use crate::engine::{find::window::refresh, index::Index, one};
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Highlight {
     /// `set(&mark, window, app)`, which takes the mark. There may be none.
     pub set: usize,
@@ -20,6 +17,8 @@ pub struct Highlight {
     pub nodes: usize,
     /// Where it has its scale, an `f32`: how many pixels one of its own units is.
     pub scale: usize,
+    /// Where it has how high it is, in its own units, an `f32`.
+    pub height: usize,
 }
 
 /// How large an element is.
@@ -27,37 +26,34 @@ pub const NODE: usize = 0x88;
 
 pub fn highlight(index: &Index) -> Result<Highlight, String> {
     let set = one(index.users(b"cdp-node-highlight"), "what marks an element")?;
+    let draw = one(
+        index.naming("/src/platform/node_highlight.rs"),
+        "what shows a marked element",
+    )?;
     Ok(Highlight {
         set,
-        refresh: refresh(index, set)?,
-        draw: one(
-            index.naming("/src/platform/node_highlight.rs"),
-            "what shows a marked element",
-        )?,
+        refresh: refresh(index)?,
+        draw,
         nodes: nodes(&index.code(writer(index)?))?,
         scale: scale(index)?,
+        height: height(&index.code(draw))?,
     })
 }
 
-/// Marks go on a layer above the window. What adds a layer and what takes one away again are
-/// given the window and the app last, and give just these to what has the window drawn.
-fn refresh(index: &Index, set: usize) -> Result<usize, String> {
-    let mut found = BTreeSet::new();
-    let layers = index.calls(set).into_iter().map(|call| call.1);
-    for layer in layers.collect::<BTreeSet<_>>() {
-        let calls = index.calls(layer);
-        trace(&index.code(layer), |one, held| {
-            let given = |last| {
-                held.argument(0) == Some(Value::Argument(last - 1, 0))
-                    && held.argument(1) == Some(Value::Argument(last, 0))
-            };
-            if one.mnemonic() == Mnemonic::Call && (3..6).any(given) {
-                let callee = calls.iter().find(|call| call.0 == one.ip() as usize);
-                found.extend(callee.map(|call| call.1));
-            }
-        });
-    }
-    one(found.into_iter().collect(), "what has a window drawn")
+/// The label of a mark goes below it if there is room, for which it looks at how high the
+/// window is, and at no other number of that.
+fn height(code: &[Instruction]) -> Result<usize, String> {
+    /// Only a window is that large.
+    const FAR: u64 = 0x3000;
+    let reads = code.iter().filter(|one| {
+        one.mnemonic() == Mnemonic::Movss
+            && one.op1_kind() == OpKind::Memory
+            && !one.is_ip_rel_memory_operand()
+            && one.memory_displacement64() > FAR
+    });
+    let reads = reads.map(|one| one.memory_displacement64() as usize);
+    let reads = reads.collect::<BTreeSet<_>>();
+    one(reads.into_iter().collect(), "how high a window is")
 }
 
 /// All that is painted is scaled, so it is what GPUI reads by far the most of a window's

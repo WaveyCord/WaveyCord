@@ -6,7 +6,7 @@ until [ -S /run/user/0/box ]; do sleep 0.1; done
 WAYLAND_DISPLAY=box Xwayland :5 -geometry 1280x800 -ac >> /out/screen.log 2>&1 &
 until [ -S /tmp/.X11-unix/X5 ]; do sleep 0.1; done
 export DISPLAY=:5
-WAVEYCORD_ENABLE=1 LD_PRELOAD=/waveycord.so /discord/bin/discord-phoenix --multi-instance --no-tray --secrets file --size 1280x800 > /out/discord.log 2>&1 &
+WAVEYCORD_ENABLE=1 LD_PRELOAD=/waveycord.so "$DISCORD/bin/discord-phoenix" --multi-instance --no-tray --secrets file --size 1280x800 > /out/discord.log 2>&1 &
 discord=$!
 # Finding what to change takes Waveycord a while, more so with several boxes at once.
 for _ in $(seq 400); do grep -qs "^GATEWAY < 2" /out/requests.log && break; sleep 0.1; done

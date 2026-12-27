@@ -1,6 +1,7 @@
 //! What is found.
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Modals {
     /// `new(out, &title) -> out`, `child(out, modal, div) -> out`,
     /// `footer(out, modal, button) -> out`, `into_any(out, modal) -> out`.
@@ -20,7 +21,7 @@ pub struct Modals {
 }
 
 /// A text field, whose state is an entity of the app's.
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Field {
     /// `new(out, app, window) -> out`, the entity.
     pub new: usize,
@@ -43,7 +44,7 @@ pub struct Field {
 }
 
 /// What Escape closes is a stack that each open thing joins on every frame.
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Escape {
     /// `entry(out, name, length, kind, &closure)`, then `join(entry, window, app)`.
     pub entry: usize,

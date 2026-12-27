@@ -2,6 +2,7 @@
 //! lookups without running it, rebuilt from its file.
 mod elf;
 mod macho;
+pub use elf::build_ids;
 
 use std::{io, path::Path};
 

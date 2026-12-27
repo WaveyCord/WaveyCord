@@ -6,8 +6,9 @@ use crate::engine::{
     one,
 };
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Window {
     /// `open(app, handle)`, by which the tools' own window is opened a moment later.
     pub open: usize,

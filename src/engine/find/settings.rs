@@ -5,8 +5,9 @@ use crate::engine::{
     trace::{Value, trace},
 };
 use iced_x86::{FlowControl, Mnemonic, OpKind, Register};
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Settings {
     /// The number of the "Phoenix Dev" page, which only staff see.
     pub page: u8,

@@ -74,6 +74,20 @@ pub fn row(write: impl FnOnce(&Pen)) -> Option<Div> {
     Some(styled(symbols.style.as_ref()?, element(symbols), write))
 }
 
+/// `div` as an element of any kind.
+pub fn any(mut div: Div) -> Option<AnyElement> {
+    let symbols = SYMBOLS.get()?;
+    let mut out = AnyElement::empty();
+    // SAFETY: Discord's own function, with room for one and what it takes over.
+    unsafe {
+        std::mem::transmute::<usize, AnyFn>(symbols.div_into_any)(
+            (&raw mut out).cast(),
+            &raw mut div,
+        );
+    }
+    Some(out)
+}
+
 /// Changes the style of a `div` of Discord's.
 ///
 /// # Safety
@@ -82,6 +96,28 @@ pub unsafe fn restyle(div: *mut Div, write: impl FnOnce(&Pen)) {
     let style = SYMBOLS.get().and_then(|symbols| symbols.style.as_ref());
     // SAFETY: as for this function.
     if let Some(pen) = style.and_then(|style| unsafe { style.pen(div.cast()) }) {
+        write(&pen);
+    }
+}
+
+/// Where the style of a `div` of Discord's is, for as long as that is not drawn.
+///
+/// # Safety
+/// As for [`restyle`].
+pub unsafe fn style_of(div: *mut Div) -> Option<*mut u8> {
+    let style = SYMBOLS.get()?.style.as_ref()?;
+    // SAFETY: as for this function.
+    unsafe { style.pen(div.cast()) }.map(|pen| pen.start())
+}
+
+/// Changes the style of a line of a list, which has it right at its start.
+///
+/// # Safety
+/// As for [`restyle`].
+pub unsafe fn restyle_line(line: *mut c_void, write: impl FnOnce(&Pen)) {
+    let style = SYMBOLS.get().and_then(|symbols| symbols.style.as_ref());
+    // SAFETY: as for this function.
+    if let Some(pen) = style.and_then(|style| unsafe { style.refine(line.cast()) }) {
         write(&pen);
     }
 }

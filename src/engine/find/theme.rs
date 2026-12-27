@@ -2,8 +2,9 @@
 use super::calling;
 use crate::engine::{index::Index, one};
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Theme {
     /// `colors(&theme) -> &colors`, which everything that is drawn asks.
     pub colors: usize,

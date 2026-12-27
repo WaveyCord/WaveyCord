@@ -1,7 +1,10 @@
 //! What decides who gets Discord's developer tools, and what opens them.
+mod copy;
 mod elements;
 mod highlight;
+mod panes;
 mod pick;
+mod record;
 mod recorder;
 mod requests;
 mod tabs;
@@ -9,11 +12,17 @@ mod window;
 
 use crate::engine::{index::Index, one};
 
+pub use copy::copy;
 pub use elements::{Elements, SHARED, elements};
 pub use highlight::{Highlight, NODE, highlight};
+pub use panes::{CODE, Panes, SMALL, SMALL_BOLD, panes};
 pub use pick::{Pick, pick};
+pub use record::{Record, record};
 pub use recorder::{STEPS, address, page, recorder};
-pub use requests::{Requests, requests};
+pub use requests::{
+    COLUMNS, Details, MIDDLE, Matches, Requests, Sizes, Table, details, matches, requests, sizes,
+    table,
+};
 pub use tabs::{Tabs, tabs};
 pub use window::{Window, window};
 

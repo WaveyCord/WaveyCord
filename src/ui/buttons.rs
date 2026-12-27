@@ -3,7 +3,7 @@ use super::{
     boxes::{AnyElement, Div, element, push_any, styled},
     handlers::Handler,
     strings::SharedString,
-    symbols::{ComponentFn, SYMBOLS, scale},
+    symbols::{ComponentFn, SYMBOLS, zoom},
 };
 use crate::engine::find::inline::EXACT;
 use crate::{
@@ -86,6 +86,21 @@ pub(super) fn dressed(looks: &Looks, mut button: Button, look: Look) -> Button {
     button
 }
 
+/// Has a `button` of Discord's be of the smallest of Mana's sizes.
+///
+/// # Safety
+/// It is a live one, which is not in an element yet.
+pub unsafe fn shrink(button: *mut Button) {
+    const SMALL: u8 = 0;
+    let looks = SYMBOLS
+        .get()
+        .and_then(|it| it.controls.as_ref()?.looks.as_ref());
+    if let Some(looks) = looks {
+        // SAFETY: the located field of it.
+        unsafe { button.cast::<u8>().add(looks.size).write(SMALL) };
+    }
+}
+
 /// `button` with no background or border, even while it is hovered or pressed: only
 /// its icon changes color then.
 pub(super) fn plain(looks: &Looks, mut button: Button) -> Button {
@@ -164,7 +179,7 @@ pub(super) fn icon(symbols: &Symbols, name: &str, size: f32, color: u32) -> Opti
         start
             .add(at::SIZE + 4)
             .cast::<f32>()
-            .write_unaligned(size * scale());
+            .write_unaligned(size * zoom());
         start.add(at::EXTRA).write(0xff);
         start
             .add(at::SCALE)

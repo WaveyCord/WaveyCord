@@ -1,7 +1,9 @@
 //! A page of all elements of Discord's window, in the room of a page nobody needs.
 mod highlight;
+mod panes;
 mod pick;
 mod tree;
+mod view;
 
 use super::{
     find::{Elements, SHARED, elements},
@@ -15,25 +17,22 @@ use crate::{
         messages::{self, ViewId},
     },
     engine::patch::{Patch, function, keep},
-    ui::{
-        self, Div, SharedString,
-        kit::{self, Branch, Choice, Page},
-    },
+    ui::{self, Div, SharedString, kit},
 };
 pub(super) use highlight::PATCH as MARKS;
+pub(super) use panes::{PATCH as PANES, text};
 pub(super) use pick::PATCH as PICKS;
 use std::{
     cell::{Cell, RefCell},
     collections::HashSet,
     ffi::c_void,
     ptr,
-    rc::Rc,
     sync::{
         OnceLock,
         atomic::{AtomicBool, Ordering},
     },
 };
-use tree::{Line, Tree};
+use tree::Tree;
 
 type PanelFn =
     unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void) -> *mut c_void;
@@ -56,6 +55,10 @@ struct State {
     turned: HashSet<String>,
     chosen: Option<String>,
     search: String,
+    /// How many lines of the tree are left out, for the selected one to be in sight.
+    above: usize,
+    /// Where the selected one is.
+    bounds: Option<highlight::Bounds>,
     /// The view the page is in, to draw it again.
     view: Option<ViewId>,
 }
@@ -69,6 +72,9 @@ thread_local! {
     /// Whether it was us who had its elements known.
     static ASKED: Cell<bool> = const { Cell::new(false) };
     static STATE: RefCell<State> = RefCell::default();
+    /// In how many of the next frames to read the elements: the window may be drawn after
+    /// the page.
+    static STALE: Cell<u8> = const { Cell::new(2) };
 }
 
 pub(crate) static PATCH: Patch<Elements> = Patch {
@@ -133,8 +139,17 @@ unsafe extern "C" fn page_detour(out: *mut Div, state: *const c_void) -> *mut Di
     {
         let ours = std::panic::catch_unwind(|| unsafe {
             STATE.with_borrow_mut(|state| state.view = messages::current_view(window.cast()));
-            read(app);
-            kit::page("elements", window, app, &draw)
+            let stale = STALE.get();
+            if stale > 0 || STATE.with_borrow(|state| state.tree.count() == 0) {
+                read(app);
+                STALE.set(stale.saturating_sub(1));
+            }
+            kit::page("elements", window, app, &|page| {
+                view::draw(page);
+                if STALE.get() > 0 {
+                    page.changing();
+                }
+            })
         });
         if let Ok(Some(ours)) = ours {
             // SAFETY: room for the page, which is a `Div`.
@@ -205,76 +220,18 @@ unsafe fn read(app: *mut c_void) {
     }
 }
 
-fn draw(page: &mut Page) {
-    /// Far more than fit, and few enough to draw at once.
-    const MOST: usize = 400;
-    let search = STATE.with_borrow(|state| state.search.clone());
-    page.field("search", "Search", "A role or a label", &search, |typed| {
-        STATE.with_borrow_mut(|state| typed.clone_into(&mut state.search));
-    });
-    let (lines, chosen, details, count) = STATE.with_borrow(|state| {
-        let lines = if state.search.is_empty() {
-            state.tree.lines(&state.turned)
-        } else {
-            state.tree.matching(&state.search)
-        };
-        let details = state.chosen.as_ref();
-        let details = details.and_then(|id| state.tree.details(id));
-        (lines, state.chosen.clone(), details, state.tree.count())
-    });
-    if count == 0 {
-        page.line("Reading the elements of Discord's window…");
-        page.changing();
-        return;
-    }
-    let mut buttons = vec![Choice::new("refresh", "Refresh", false, |app| {
-        mark(app);
-        again(app);
-    })];
-    if let Some(picking) = pick::picking() {
-        buttons.push(Choice::new("pick", "Pick an element", picking, |app| {
-            pick::turn(app);
-            again(app);
-        }));
-    }
-    page.buttons(buttons);
-    if let Some((element, details)) = details {
-        page.divider();
-        page.heading(&element);
-        page.line(&details.join("  ·  "));
-        page.divider();
-    }
-    let left = lines.len().saturating_sub(MOST);
-    let branches = lines.into_iter().take(MOST).map(|line| {
-        let Line {
-            id,
-            depth,
-            open,
-            text,
-        } = line;
-        Branch {
-            name: id.clone(),
-            depth,
-            open,
-            text,
-            chosen: chosen.as_ref() == Some(&id),
-            run: Rc::new(move |app: &App| press(&id, app)),
-        }
-    });
-    page.tree(branches.collect());
-    if left > 0 {
-        page.line(&format!("{left} more: close some, or search."));
-    }
-}
-
-/// Selects an element, and opens or closes it.
+/// Opens or closes an element.
 fn press(id: &str, app: &App) {
     STATE.with_borrow_mut(|state| {
         if !state.turned.remove(id) {
             state.turned.insert(id.to_owned());
         }
-        state.chosen = Some(id.to_owned());
     });
+    again(app);
+}
+
+fn select(id: &str, app: &App) {
+    STATE.with_borrow_mut(|state| state.chosen = Some(id.to_owned()));
     mark(app);
     again(app);
 }
@@ -283,17 +240,19 @@ fn press(id: &str, app: &App) {
 fn mark(app: &App) {
     let chosen = STATE.with_borrow(|state| {
         let chosen = state.chosen.clone()?;
-        let (element, _) = state.tree.details(&chosen)?;
+        let element = state.tree.text(&chosen)?;
         Some((chosen, element))
     });
     if let Some((id, element)) = chosen {
         // SAFETY: the live app, for the length of a click.
-        unsafe { highlight::mark(&id, &element, app.as_ptr()) };
+        let bounds = unsafe { highlight::mark(&id, &element, app.as_ptr()) };
+        STATE.with_borrow_mut(|state| state.bounds = bounds);
     }
 }
 
 /// Draws the page again, and the window, for what is on it by then.
 fn again(app: &App) {
+    STALE.set(2);
     // SAFETY: the live app, for the length of a click.
     unsafe { highlight::refresh(app.as_ptr()) };
     if let Some(view) = STATE.with_borrow(|state| state.view) {

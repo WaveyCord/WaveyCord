@@ -2,8 +2,9 @@
 //! are online, which it asks for in every way it draws an avatar.
 use crate::engine::{index::Index, one};
 use iced_x86::{Code, Instruction, Mnemonic, OpKind, Register};
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Mobile {
     /// `online(store, id) -> bool`: whether someone is online on a phone, and not elsewhere.
     pub online: usize,

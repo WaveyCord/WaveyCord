@@ -13,6 +13,7 @@ pub mod menus;
 pub mod message;
 pub mod modal;
 pub mod node;
+pub mod notice;
 pub mod rail;
 pub mod read;
 pub mod scale;
@@ -24,6 +25,7 @@ pub mod theme;
 pub mod tooltip;
 pub mod ui;
 pub mod user;
+pub mod window;
 
 use super::index::Index;
 

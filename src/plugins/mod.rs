@@ -90,7 +90,10 @@ pub static PLUGINS: LazyLock<Vec<Plugin>> = LazyLock::new(|| {
 
 /// The patches that plugins have of their own.
 pub fn patches() -> Vec<&'static dyn AnyPatch> {
-    let patches = PLUGINS.iter().flat_map(|plugin| plugin.patches);
+    let on = PLUGINS
+        .iter()
+        .filter(|plugin| crate::broken::why_off(plugin).is_none());
+    let patches = on.flat_map(|plugin| plugin.patches);
     patches.copied().collect()
 }
 

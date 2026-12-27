@@ -1,9 +1,19 @@
 //! Where the page of requests puts its parts together.
-use crate::engine::{index::Index, one};
-use iced_x86::{Instruction, Mnemonic, OpKind, Register};
-use std::collections::BTreeSet;
+mod details;
+mod matches;
+mod sizes;
+mod table;
 
-#[derive(Clone, Copy, Debug)]
+use crate::engine::{index::Index, one};
+pub use details::{Details, details};
+use iced_x86::{Instruction, Mnemonic, OpKind, Register};
+pub use matches::{Matches, matches};
+use serde::{Deserialize, Serialize};
+pub use sizes::{MIDDLE, Sizes, sizes};
+use std::collections::BTreeSet;
+pub use table::{COLUMNS, Table, table};
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Requests {
     /// `page(out, page, window, context) -> out`.
     pub page: usize,
@@ -18,6 +28,9 @@ pub struct Requests {
     pub tall: usize,
     /// The call of `full(out, div) -> out` that has them be as wide as the page.
     pub wide: usize,
+    /// The calls of `add(out, parent, tabs) -> out` over the details, and of
+    /// `add(out, parent, button) -> out` that has what closes them come after.
+    pub bar: [usize; 2],
     /// `clip(out, div) -> out`, which has what does not fit in a box out of sight.
     pub clip: usize,
 }
@@ -64,9 +77,16 @@ pub fn requests(index: &Index) -> Result<Requests, String> {
     let clips = clips
         .into_iter()
         .filter(|&each| clips_both(&index.code(each)));
+    let switch = switch.ok_or("where the switch goes not found")?;
+    // What closes the details is added like the first of the tools.
+    let button = switch[0].1;
+    let inside = index.calls(panel);
+    let bars = inside.windows(2).filter(|two| two[1].1 == button);
+    let bars = bars.map(|two| [two[0].0, two[1].0]).collect::<Vec<_>>();
     Ok(Requests {
+        bar: one(bars, "the bar over the details")?,
         page,
-        switch: switch.ok_or("where the switch goes not found")?[3].0,
+        switch: switch[3].0,
         list: list.0,
         details: calls[shown].0,
         tall,

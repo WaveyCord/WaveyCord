@@ -1,4 +1,5 @@
 pub mod api;
+mod broken;
 #[cfg(target_os = "linux")]
 mod crash;
 pub mod elf;
@@ -8,6 +9,7 @@ pub mod host;
 mod native;
 mod patches;
 pub mod plugins;
+pub mod report;
 mod storage;
 mod style;
 mod ui;

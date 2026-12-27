@@ -6,9 +6,10 @@ use crate::engine::{
     trace::{Value, trace},
 };
 use iced_x86::{Mnemonic, OpKind};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-#[derive(Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Style {
     /// Offsets of the two pointers from a `Div` to its style.
     pub path: [usize; 2],

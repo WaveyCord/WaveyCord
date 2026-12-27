@@ -5,6 +5,7 @@ use crate::engine::{
     trace::{Value, trace},
 };
 use iced_x86::{FlowControl, Instruction, Mnemonic, OpKind, Register};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// An item: its kind, whether its click is shared (0 is not), the click's box and
@@ -15,7 +16,7 @@ pub const PROPS: usize = 0x20;
 /// The kind of an item that is only a line.
 pub const SEPARATOR: u64 = 4;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Items {
     /// An item's size.
     pub size: usize,
@@ -31,7 +32,7 @@ pub struct Items {
     pub grow: usize,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Menus {
     pub items: Items,
     /// `build(out, input, ..)` of a message's menu, and where `input` has its id.

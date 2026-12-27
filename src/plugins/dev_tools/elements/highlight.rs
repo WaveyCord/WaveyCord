@@ -29,6 +29,7 @@ static DRAW: OnceLock<DrawFn> = OnceLock::new();
 static REFRESH: OnceLock<RefreshFn> = OnceLock::new();
 static NODES: OnceLock<usize> = OnceLock::new();
 static SCALE: OnceLock<usize> = OnceLock::new();
+static HEIGHT: OnceLock<usize> = OnceLock::new();
 
 pub(crate) static PATCH: Patch<Highlight> = Patch {
     name: "Marking an element",
@@ -41,6 +42,7 @@ pub(crate) static PATCH: Patch<Highlight> = Patch {
     ready: |found| {
         let _ = NODES.set(found.nodes);
         let _ = SCALE.set(found.scale);
+        let _ = HEIGHT.set(found.height);
         Ok(())
     },
     ..Patch::BASE
@@ -84,15 +86,14 @@ pub(super) unsafe fn refresh(app: *mut c_void) {
     }
 }
 
-/// Marks the element `id` with `label`, or none if it is nowhere on the window.
+/// Marks the element `id` with `label`, or none if it is nowhere on the window, and tells
+/// where it is.
 ///
 /// # Safety
 /// `app` is the live app, on its thread, while nothing is drawn.
-pub(super) unsafe fn mark(id: &str, label: &str, app: *mut c_void) {
+pub(super) unsafe fn mark(id: &str, label: &str, app: *mut c_void) -> Option<Bounds> {
     let window = WINDOW.get();
-    let Some(set) = SET.get().filter(|_| !window.is_null()) else {
-        return;
-    };
+    let set = SET.get().filter(|_| !window.is_null())?;
     let bounds = id
         .parse()
         .ok()
@@ -105,6 +106,18 @@ pub(super) unsafe fn mark(id: &str, label: &str, app: *mut c_void) {
     });
     // SAFETY: Discord's live window. The mark is given away.
     unsafe { set(&raw mut mark, window.cast_mut().cast(), app) };
+    bounds
+}
+
+/// How high a window is, in its own units.
+///
+/// # Safety
+/// It is a live one, on its thread.
+pub(super) unsafe fn height(window: *const u8) -> Option<f32> {
+    let &at = HEIGHT.get()?;
+    // SAFETY: a number that the live window has there.
+    let height = unsafe { window.add(at).cast::<f32>().read() };
+    (100.0..100_000.0).contains(&height).then_some(height)
 }
 
 /// Where each element was when `window` was last drawn, by its id, in units of the window.

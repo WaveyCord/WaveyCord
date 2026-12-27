@@ -60,7 +60,7 @@ plugins that are not written yet.
 | AnonymiseFileNames | Renames files you upload | Random characters, a name you choose or the time |
 | ClearURLs | Removes tracking from links you send or edit | Downloads the ClearURLs rules from GitHub while on |
 | CoreUtils | Opens hidden settings pages | See [below](#coreutils) |
-| DevTools | Opens Discord's own developer tools in a window of their own with **Ctrl+Shift+I**, on its live list of requests, with the details of one next to it | **Elements** has the tree of all that is in Discord's window, in place of the page "Layers". The one you select is marked on the window, with its size. **Pick an element** selects the next one you click there. Its settings have overrides: answers of yours for requests, which then never reach Discord. Exported recordings may have private codes and tokens in them |
+| DevTools | Opens Discord's own developer tools in a window of their own with **Ctrl+Shift+I**, on its live list of requests, with the details of one next to it | **Elements** has the tree of all that is in Discord's window, in place of the page "Layers", next to what is known of the selected element. The one you select is marked on the window, with its size. **Pick an element** selects the next one you click there. In a request's details are all of its headers and its JSON to open and close, and it can be copied as cURL or fetch. Tokens and the like stay hidden there, and in what you copy, until you press **Show private values**: whoever gets yours can use your account. **Hide noise** leaves out what Discord sends all the time, like `/science`. Its settings have overrides: answers of yours for requests, which then never reach Discord. Exported recordings may have private codes and tokens in them |
 | ForceOwnerCrown | Shows the server owner's crown in every server | |
 | HideMedia | Hides the media in messages | See [below](#hidemedia) |
 | MessageLogger | Keeps deleted messages and shows edits | See [below](#messagelogger) |
@@ -130,8 +130,9 @@ Each launch starts a background watcher. When Discord downloads an update, the w
 checks that the mod fits the new build, without opening another client. It is not a login
 service.
 
-The mod finds its hooks again on every start. A part that does not fit is left out and
-logged. Future Discord versions are not guaranteed to work. If an update restarts Discord
+The mod finds its hooks once for each build of Discord, which the watcher sees to before you
+restart into an update, and keeps them in `~/.cache/waveycord-mod/found`. A part that does not
+fit is left out and logged. Future Discord versions are not guaranteed to work. If an update restarts Discord
 without the mod, launch WaveyCord again.
 
 On Linux, if Discord crashes with WaveyCord in it, the watcher restarts it, at most three
@@ -139,6 +140,11 @@ times in ten minutes. A part of WaveyCord that acted right before the crash then
 until WaveyCord or Discord changes. Set `WAVEYCORD_NO_RESTART=1` to turn restarting off.
 
 Watcher logs are in `${XDG_CACHE_HOME:-~/.cache}/waveycord-mod/updates/`.
+
+Some plugins may not work on a version of Discord yet. At each start, WaveyCord asks
+[WaveyCord/discord-versions](https://github.com/WaveyCord/discord-versions) which are known to
+be broken on yours, and keeps those off. A notice over Discord's window then says so, until you
+close it. All that GitHub gets to know is your version of Discord.
 
 ## Remove
 
@@ -185,8 +191,10 @@ undo that. User, server and folder menus are not supported yet.
 target/release/waveycord-mod check /path/to/discord-phoenix 2.0.102227
 ```
 
+With `--json`, it tells the same as data, and why each broken plugin is.
+
 This lists what would break, without starting Discord. The version is optional. It reads
-Linux programs and x86-64 macOS ones; no macOS Discord has been tried yet.
+Linux programs and x86-64 macOS ones.
 [WaveyCord/discord-versions](https://github.com/WaveyCord/discord-versions) runs it on new
 Discord versions and opens issues when something breaks.
 

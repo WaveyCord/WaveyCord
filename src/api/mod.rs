@@ -24,6 +24,7 @@ mod icons;
 pub mod menus;
 pub mod messages;
 pub mod modal;
+mod notice;
 pub mod rail;
 pub mod texts;
 pub mod theme;
@@ -31,10 +32,7 @@ pub mod user;
 pub mod views;
 
 use crate::{
-    engine::{
-        self,
-        patch::{self, AnyPatch, Discord, Version},
-    },
+    engine::{self, patch::AnyPatch},
     plugins, ui,
 };
 use std::{ffi::c_void, sync::OnceLock};
@@ -95,6 +93,7 @@ pub static PATCHES: &[&dyn AnyPatch] = &[
     &theme::PATCH,
     &texts::PATCH,
     &flux::PATCH,
+    &notice::PATCH,
 ];
 
 /// Puts every patch in, once. Only those that plugins cannot do without fail it; another
@@ -106,10 +105,11 @@ pub fn install() -> Result<(), String> {
             if cfg!(not(all(target_os = "linux", target_arch = "x86_64"))) {
                 return Err(crate::engine::UNSUPPORTED.into());
             }
-            let index = engine::running()?;
-            let elements = ui::elements().ok_or("Discord's elements were not found")?;
-            let discord = Discord::new(&index, Version::running()).with_ui(elements);
-            let installed = patch::install(&[PATCHES, &plugins::patches()].concat(), &discord);
+            let patches = [PATCHES, &plugins::patches()].concat();
+            let installed = engine::put(&patches, |discord| match ui::elements() {
+                Some(elements) => discord.with_ui(elements),
+                None => discord,
+            });
             // Nothing else looks into it.
             engine::done();
             installed

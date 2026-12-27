@@ -1,9 +1,10 @@
 //! What draws the name line of a message: the name, the role icon and the badges.
 use crate::engine::{index::Index, one};
 use iced_x86::{Code, Instruction, Mnemonic, OpKind, Register};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Header {
     /// `draw(out, &line, window, app) -> out` of an element.
     pub draw: usize,

@@ -10,7 +10,7 @@ use crate::{
     guard,
     ui::{self, AnyElement, Button, Div, PressVtable, SharedString, kit},
 };
-use std::ffi::c_void;
+use std::{ffi::c_void, sync::OnceLock};
 
 pub(super) static CARD: PressVtable = PressVtable::new(card_press);
 
@@ -100,15 +100,42 @@ unsafe fn modal(
     ui::backdrop(&mut element, &CARD, &SCRIM)
 }
 
-/// `field` as an element.
-pub(super) unsafe fn show(found: &Field, field: &Entity) -> AnyElement {
-    let mut input = Scratch::new();
+/// How to have a field be small, and screen readers know what it is for.
+#[derive(Clone, Copy)]
+pub struct Small {
+    /// What makes the fields that this is for.
+    pub new: usize,
+    pub size: usize,
+    pub named: usize,
+}
+
+static SMALL: OnceLock<Small> = OnceLock::new();
+
+pub fn small_fields(small: Small) {
+    let _ = SMALL.set(small);
+}
+
+/// `field` as an element. With a `name` for screen readers, it is a small one.
+pub(super) unsafe fn show(found: &Field, field: &Entity, name: Option<&'static str>) -> AnyElement {
+    let (mut input, mut named) = (Scratch::new(), Scratch::new());
     let mut element = AnyElement::empty();
     // SAFETY: Discord's own builders, into buffers larger than their types.
     unsafe {
         let new: unsafe extern "C" fn(*mut Scratch, *const Entity) -> *mut Scratch =
             std::mem::transmute(found.input);
         new(&mut input, field);
+        let small = SMALL.get().filter(|small| small.new == found.input);
+        if let (Some(small), Some(name)) = (small, name) {
+            (&raw mut input).cast::<u8>().add(small.size).write(0);
+            let mut text = SharedString::new(name);
+            let say: unsafe extern "C" fn(
+                *mut Scratch,
+                *mut Scratch,
+                *mut SharedString,
+            ) -> *mut Scratch = std::mem::transmute(small.named);
+            say(&mut named, &mut input, &mut text);
+            std::mem::swap(&mut named, &mut input);
+        }
         let into_any: unsafe extern "C" fn(*mut AnyElement, *mut Scratch) -> *mut AnyElement =
             std::mem::transmute(found.into_any);
         into_any(&mut element, &mut input);

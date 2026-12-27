@@ -13,6 +13,7 @@ use crate::{
     ui::AnyElement,
 };
 use dialog::layer_detour;
+pub use dialog::{Small, small_fields};
 use field::{Entity, FILL, OPEN, VIEW};
 pub use field::{kept_field, refill};
 pub(crate) use keys::PATCH as ESCAPE;

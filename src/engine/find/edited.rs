@@ -6,8 +6,9 @@ use crate::engine::{
     trace::{Value, trace},
 };
 use iced_x86::{Mnemonic, OpKind};
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Clicks {
     /// `click(node, &command) -> node`, which takes both.
     pub click: usize,

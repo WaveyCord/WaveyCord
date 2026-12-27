@@ -70,7 +70,7 @@ pub static LISTS: Patch<Select> = Patch {
 ///
 /// # Safety
 /// On Discord's render thread.
-pub(super) unsafe fn scale() -> f32 {
+pub unsafe fn zoom() -> f32 {
     type ReadFn = unsafe extern "C" fn(usize) -> f32;
     // SAFETY: Discord's own reader, given the key that it gives it itself.
     let read = SCALE

@@ -40,8 +40,10 @@ pub unsafe fn redraw(app: *mut c_void) {
 
 /// A plugin's name and who made it beside its switch, over its description.
 pub(super) fn plugin_card(symbols: &Symbols, style: &Style, plugin: &Plugin) -> Div {
-    let controls = controls(plugin);
-    let on = enabled(plugin);
+    // One that is broken on this version stays off, whatever its switch said before.
+    let off = crate::broken::why_off(plugin);
+    let controls = controls(plugin).filter(|_| off.is_none());
+    let on = off.is_none() && enabled(plugin);
     let mut control = switch(symbols, style, plugin.name, on, controls.is_none());
     if let Some(controls) = controls {
         let flip = Rc::new(move |app: &App| {
@@ -54,6 +56,10 @@ pub(super) fn plugin_card(symbols: &Symbols, style: &Style, plugin: &Plugin) -> 
     let title = styled(style, column(symbols), |pen| pen.share());
     // How much there is to write tells how big a plugin is.
     let about = match (plugin.start, plugin.lines) {
+        _ if off.is_some() => keep(&format!(
+            "Off, as it is broken on this version of Discord: {}",
+            off.unwrap_or_default()
+        )),
         (Some(_), _) => CREDIT,
         (None, Some(lines)) => keep(&format!("{CREDIT}. {lines} lines in Vencord")),
         (None, None) => keep(&format!("{CREDIT}. Size not known")),
@@ -168,7 +174,8 @@ pub(super) fn catalog(
         pen.align_items(ALIGN_CENTER);
     });
     // SAFETY: the live window and app of this render.
-    if let Some((mut field, typed)) = unsafe { modal::kept_field("search", "", window, app) } {
+    if let Some((mut field, typed)) = unsafe { modal::kept_field("search", "", None, window, app) }
+    {
         let mut holder = styled(style, column(symbols), |pen| pen.share());
         push_child(&mut holder, &mut field);
         row = push(symbols, row, holder);

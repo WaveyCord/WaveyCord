@@ -3,6 +3,7 @@
 use super::{calling, names_source};
 use crate::engine::{index::Index, one};
 use iced_x86::{FlowControl, Mnemonic, OpKind, Register};
+use serde::{Deserialize, Serialize};
 
 /// Where an observer's method table holds `on_dispatch`: after `drop`, `size`,
 /// `align` and one method.
@@ -11,12 +12,14 @@ pub const ON_DISPATCH_SLOT: usize = 0x20;
 /// What dispatching an event gives when nothing went wrong.
 pub const DISPATCHED: i32 = -1;
 
+#[derive(Serialize, Deserialize)]
 pub struct Stream {
     pub poll_next: usize,
     /// The table entries that lead to it.
     pub slots: Vec<usize>,
 }
 
+#[derive(Serialize, Deserialize)]
 pub struct Gateway {
     /// `register(client, observer, vtable)` of an observer of dispatches.
     pub register: usize,

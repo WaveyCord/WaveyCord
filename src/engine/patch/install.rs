@@ -1,13 +1,11 @@
 //! Puts lists of patches in, or only tries them.
-use super::{AnyPatch, Discord};
+use super::{AnyPatch, Discord, Ready, Version};
+use crate::engine::kept::Found;
 
 /// Looks at what `patches` need, all at once, and puts in those that fit. Only one that is
-/// required fails the others.
-pub fn install(patches: &[&'static dyn AnyPatch], discord: &Discord) -> Result<(), String> {
-    let wanted = patches
-        .iter()
-        .filter(|patch| patch.is_for(discord.version) && patch.wanted())
-        .collect::<Vec<_>>();
+/// required fails the others. Gives what they found.
+pub fn install(patches: &[&'static dyn AnyPatch], discord: &Discord) -> Result<Found, String> {
+    let wanted = wanted(patches, discord.version);
     let looks = std::thread::scope(|scope| {
         let looks = wanted
             .iter()
@@ -21,6 +19,49 @@ pub fn install(patches: &[&'static dyn AnyPatch], discord: &Discord) -> Result<(
             })
             .collect::<Vec<_>>()
     });
+    let mut found = Found::new();
+    let looks = wanted.iter().zip(looks).map(|(patch, look)| {
+        let (ready, kept) = match look {
+            Ok((ready, kept)) => (Ok(ready), Ok(kept)),
+            Err(error) => (Err(error.clone()), Err(error)),
+        };
+        found.insert(patch.name().to_owned(), kept);
+        ready
+    });
+    let looks = looks.collect();
+    put(&wanted, looks)?;
+    Ok(found)
+}
+
+/// Puts in what of `patches` fits by what they `found` in this build before. It is not for
+/// them if there is one that was not looked at.
+pub fn recall(
+    patches: &[&'static dyn AnyPatch],
+    version: Option<Version>,
+    mut found: Found,
+) -> Option<Result<(), String>> {
+    let wanted = wanted(patches, version);
+    let looks = wanted.iter().map(|patch| {
+        Some(match found.remove(patch.name())? {
+            Ok(kept) => Ok(patch.recall(kept).ok()?),
+            Err(error) => Err(error),
+        })
+    });
+    let looks = looks.collect::<Option<Vec<_>>>()?;
+    Some(put(&wanted, looks))
+}
+
+fn wanted(
+    patches: &[&'static dyn AnyPatch],
+    version: Option<Version>,
+) -> Vec<&'static dyn AnyPatch> {
+    let wanted = patches.iter().copied();
+    wanted
+        .filter(|patch| patch.is_for(version) && patch.wanted())
+        .collect()
+}
+
+fn put(wanted: &[&'static dyn AnyPatch], looks: Vec<Result<Ready, String>>) -> Result<(), String> {
     for (patch, look) in wanted.iter().zip(&looks) {
         if let (true, Err(error)) = (patch.required(), look) {
             return Err(format!("{}: {error}", patch.name()));
@@ -29,6 +70,7 @@ pub fn install(patches: &[&'static dyn AnyPatch], discord: &Discord) -> Result<(
     for (patch, look) in wanted.iter().zip(looks) {
         if let Err(error) = look.and_then(|ready| ready()) {
             let name = patch.name();
+            crate::broken::unfit(name);
             eprintln!("[waveycord] {name} unavailable on this build: {error}");
         }
     }
