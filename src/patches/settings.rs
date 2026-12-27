@@ -2,9 +2,8 @@
 //! one of them.
 use crate::{
     engine::{
+        self,
         find::settings::{self, Settings},
-        image::Image,
-        index::Index,
         patch::{self, AnyPatch, Discord, Patch, Version, function},
     },
     guard, ui,
@@ -72,7 +71,7 @@ pub fn install() -> Result<(), String> {
     if cfg!(not(all(target_os = "linux", target_arch = "x86_64"))) {
         return Err(crate::engine::UNSUPPORTED.into());
     }
-    let index = Index::new(Image::loaded()?)?;
+    let index = engine::running()?;
     let discord = Discord::new(&index, Version::running());
     patch::install(PATCHES, &discord)?;
     ui::initialize(discord.into_ui()?)?;

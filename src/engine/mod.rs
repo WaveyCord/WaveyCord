@@ -10,8 +10,28 @@ pub mod index;
 pub mod patch;
 pub mod trace;
 
+use std::sync::{Arc, Mutex, PoisonError};
+
 /// What this platform is told when it asks for something it has no engine for.
 pub const UNSUPPORTED: &str = "not supported on this platform yet";
+
+/// The running program, read once for all that is put into it. It takes much memory, so
+/// [`done`] lets go of it.
+static RUNNING: Mutex<Option<Arc<index::Index>>> = Mutex::new(None);
+
+pub fn running() -> Result<Arc<index::Index>, String> {
+    let mut running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(index) = &*running {
+        return Ok(index.clone());
+    }
+    let index = Arc::new(index::Index::new(image::Image::loaded()?)?);
+    *running = Some(index.clone());
+    Ok(index)
+}
+
+pub fn done() {
+    *RUNNING.lock().unwrap_or_else(PoisonError::into_inner) = None;
+}
 
 /// The one item of `found`, which the error calls `what`.
 pub fn one<T: Ord>(mut found: Vec<T>, what: &str) -> Result<T, String> {

@@ -1,7 +1,12 @@
 //! Where the program's functions are, and what refers to what.
 use super::image::{Image, Segment};
 use iced_x86::{Decoder, DecoderOptions, FlowControl, Instruction, OpKind, Register};
-use std::ops::Range;
+use memchr::memmem::Finder;
+use std::{
+    collections::HashMap,
+    ops::Range,
+    sync::{Arc, PoisonError, RwLock},
+};
 
 /// `(target, site)`, both from the image's base, sorted.
 type Refs = Vec<(u32, u32)>;
@@ -14,6 +19,37 @@ pub struct Index {
     calls: Refs,
     /// Memory operands relative to the instruction pointer.
     addresses: Refs,
+    /// Every aligned word of data that points into the program, by what it points to.
+    pointers: Refs,
+    /// What was decoded or looked for already: patches often want the same.
+    decoded: Known<usize, Vec<Instruction>>,
+    texts: Known<Vec<u8>, Vec<usize>>,
+}
+
+/// Answers that do not change, by what was asked.
+struct Known<K, V>(RwLock<HashMap<K, Arc<V>>>);
+
+impl<K: std::hash::Hash + Eq, V> Known<K, V> {
+    fn new() -> Self {
+        Self(RwLock::default())
+    }
+
+    /// Two that ask for the same at once both find it out, rather than wait.
+    fn get<Q>(&self, key: &Q, find: impl FnOnce() -> V) -> Arc<V>
+    where
+        K: std::borrow::Borrow<Q>,
+        Q: std::hash::Hash + Eq + ToOwned<Owned = K> + ?Sized,
+    {
+        let known = self.0.read().unwrap_or_else(PoisonError::into_inner);
+        if let Some(known) = known.get(key) {
+            return known.clone();
+        }
+        drop(known);
+        let found = Arc::new(find());
+        let mut known = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        known.insert(key.to_owned(), found.clone());
+        found
+    }
 }
 
 /// A place a Rust panic or log call names: its source file, line and column.
@@ -30,7 +66,9 @@ impl Index {
         let threads = std::thread::available_parallelism().map_or(1, |count| count.get());
         let chunk = functions.len().div_ceil(threads).max(1);
         let (mut calls, mut addresses) = (Vec::new(), Vec::new());
+        let mut pointers = Vec::new();
         std::thread::scope(|scope| {
+            let held = scope.spawn(|| held(&image));
             let workers = functions
                 .chunks(chunk)
                 .map(|functions| scope.spawn(|| scan(&image, functions)))
@@ -40,6 +78,7 @@ impl Index {
                 calls.extend(found_calls);
                 addresses.extend(found_addresses);
             }
+            pointers = held.join().expect("reading data panicked");
         });
         std::thread::scope(|scope| {
             scope.spawn(|| calls.sort_unstable());
@@ -50,6 +89,9 @@ impl Index {
             functions,
             calls,
             addresses,
+            pointers,
+            decoded: Known::new(),
+            texts: Known::new(),
         })
     }
 
@@ -65,11 +107,12 @@ impl Index {
 
     /// The instructions of the function that holds `addr`.
     pub fn code(&self, addr: usize) -> Vec<Instruction> {
-        self.function(addr)
-            .and_then(|range| decode(&self.image, range))
-            .into_iter()
-            .flatten()
-            .collect()
+        let Some(range) = self.function(addr) else {
+            return Vec::new();
+        };
+        let start = range.start;
+        let decode = || decode(&self.image, range).into_iter().flatten().collect();
+        self.decoded.get(&start, decode).to_vec()
     }
 
     fn sites<'a>(&'a self, refs: &'a Refs, target: usize) -> impl Iterator<Item = usize> + 'a {
@@ -182,21 +225,22 @@ impl Index {
 
     /// Every place `text` is in the program's data.
     pub fn text(&self, text: &[u8]) -> Vec<usize> {
-        let mut found = Vec::new();
         if text.is_empty() {
-            return found;
+            return Vec::new();
         }
-        for segment in &self.image.segments {
-            if segment.executable() {
-                continue;
+        let find = || {
+            let finder = Finder::new(text);
+            let mut found = Vec::new();
+            for segment in self.image.segments.iter().filter(|it| !it.executable()) {
+                let mut from = 0;
+                while let Some(at) = finder.find(&segment.bytes[from..]) {
+                    found.push(segment.addr + from + at);
+                    from += at + 1;
+                }
             }
-            let mut from = 0;
-            while let Some(at) = find(&segment.bytes[from..], text) {
-                found.push(segment.addr + from + at);
-                from += at + 1;
-            }
-        }
-        found
+            found
+        };
+        self.texts.get(text, find).to_vec()
     }
 
     /// The starts of the functions that refer to `text`, directly or through a
@@ -215,27 +259,16 @@ impl Index {
     /// The starts of the functions that name a place in a source file whose path
     /// ends with `file`.
     pub fn naming(&self, file: &str) -> Vec<usize> {
-        let ends = self
-            .text(file.as_bytes())
-            .into_iter()
-            .map(|at| at + file.len())
-            .collect::<Vec<_>>();
-        let mut places = Vec::new();
-        for segment in &self.image.segments {
-            if segment.executable() {
-                continue;
-            }
-            let skip = segment.addr.wrapping_neg() % 8;
-            let (words, _) = segment.bytes[skip.min(segment.bytes.len())..].as_chunks::<8>();
-            for (at, two) in words.windows(2).enumerate() {
-                let length = usize::from_le_bytes(two[1]);
-                if (file.len()..512).contains(&length)
-                    && ends.contains(&usize::from_le_bytes(two[0]).wrapping_add(length))
-                {
-                    places.push(segment.addr + skip + at * 8);
-                }
-            }
-        }
+        const LONGEST: usize = 512;
+        let places = self.text(file.as_bytes()).into_iter().flat_map(|at| {
+            let end = at + file.len();
+            // A `&str` that ends there starts at most that long before.
+            let starts = (end + 1).saturating_sub(LONGEST)..at + 1;
+            let held = self
+                .held(starts)
+                .filter(move |&(start, slot)| self.image.word(slot + 8) == Some(end - start));
+            held.map(|(_, slot)| slot)
+        });
         self.referrers(places)
     }
 
@@ -252,23 +285,27 @@ impl Index {
         found
     }
 
-    /// Every aligned word of the program's data that holds `value`.
-    pub fn words(&self, value: usize) -> Vec<usize> {
-        let wanted = value.to_le_bytes();
-        self.image
-            .segments
+    /// The words of data that point into `targets`: where to, and where they are.
+    fn held(&self, targets: Range<usize>) -> impl Iterator<Item = (usize, usize)> + '_ {
+        let base = self.image.base;
+        let from = self
+            .pointers
+            .partition_point(|&(to, _)| base + (to as usize) < targets.start);
+        self.pointers[from..]
             .iter()
-            .filter(|segment| !segment.executable())
-            .flat_map(|segment| {
-                let skip = segment.addr.wrapping_neg() % 8;
-                let (words, _) = segment.bytes[skip.min(segment.bytes.len())..].as_chunks::<8>();
-                words
-                    .iter()
-                    .enumerate()
-                    .filter(|&(_, word)| *word == wanted)
-                    .map(move |(at, _)| segment.addr + skip + at * 8)
-            })
-            .collect()
+            .map(move |&(to, at)| (base + to as usize, base + at as usize))
+            .take_while(move |(to, _)| targets.contains(to))
+    }
+
+    /// Every aligned word of the program's data that holds `value`, in order.
+    pub fn words(&self, value: usize) -> Vec<usize> {
+        if self.image.segment(value).is_some() {
+            return self.held(value..value + 1).map(|(_, at)| at).collect();
+        }
+        let segments = self.image.segments.iter();
+        let data = segments.filter(|segment| !segment.executable());
+        let words = data.flat_map(words).filter(|&(_, word)| word == value);
+        words.map(|(at, _)| at).collect()
     }
 
     /// The `core::panic::Location` at `addr`, if one is there.
@@ -286,25 +323,31 @@ impl Index {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
-fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
+/// The aligned words of `segment`, each with where it is.
+fn words(segment: &Segment) -> impl Iterator<Item = (usize, usize)> + '_ {
+    let skip = segment.addr.wrapping_neg() % 8;
+    let (words, _) = segment.bytes[skip.min(segment.bytes.len())..].as_chunks::<8>();
+    let words = words.iter().map(|word| usize::from_le_bytes(*word));
+    words
+        .enumerate()
+        .map(move |(at, word)| (segment.addr + skip + at * 8, word))
 }
 
-#[cfg(target_os = "linux")]
-fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    // SAFETY: two live slices with their lengths.
-    let found = unsafe {
-        libc::memmem(
-            haystack.as_ptr().cast(),
-            haystack.len(),
-            needle.as_ptr().cast(),
-            needle.len(),
-        )
-    };
-    (!found.is_null()).then(|| found.addr() - haystack.as_ptr().addr())
+/// Every word of data that points into the program, as [`Refs`].
+fn held(image: &Image) -> Refs {
+    let segments = image.segments.iter();
+    let end = segments.map(|it| it.addr + it.bytes.len()).max();
+    let range = image.base..end.unwrap_or(image.base);
+    let data = image.segments.iter().filter(|it| !it.executable());
+    let pointers = data
+        .flat_map(words)
+        .filter(|(_, word)| range.contains(word) && image.segment(*word).is_some());
+    let offset = |at: usize| (at - image.base) as u32;
+    let mut pointers = pointers
+        .map(|(at, word)| (offset(word), offset(at)))
+        .collect::<Refs>();
+    pointers.sort_unstable();
+    pointers
 }
 
 /// The functions in the sorted table of `.eh_frame_hdr`, with the length each

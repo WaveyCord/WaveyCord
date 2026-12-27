@@ -29,6 +29,7 @@ pub extern "C" fn initialize() {
     if !preparing {
         crate::guard::start();
     }
+    let begun = std::time::Instant::now();
     let mut prepared = true;
     // The required ones first, as they find what the others draw with.
     let (required, others): (Vec<_>, Vec<_>) = PLUGINS.iter().partition(|plugin| plugin.required);
@@ -50,6 +51,7 @@ pub extern "C" fn initialize() {
             }
         }
     }
+    eprintln!("[waveycord] Loaded in {} ms.", begun.elapsed().as_millis());
     if preparing {
         if prepared {
             eprintln!("[waveycord] Preparation complete.");

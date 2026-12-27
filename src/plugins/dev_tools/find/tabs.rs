@@ -1,5 +1,9 @@
 //! The strip of tabs, and what is in it.
-use crate::engine::{find::calling, index::Index, one};
+use crate::engine::{
+    find::{calling, only_calling},
+    index::Index,
+    one,
+};
 use iced_x86::{Mnemonic, OpKind};
 
 #[derive(Clone, Copy, Debug)]
@@ -59,7 +63,7 @@ fn strip(index: &Index, bar: usize) -> Result<usize, String> {
                 && one.op1_register().size() == 1
                 && one.memory_displacement64() == 0
         });
-        small && steps && bytes && calling(index, callee) == [bar]
+        small && steps && bytes && only_calling(index, callee, bar)
     });
     one(
         fills.map(|(_, callee)| callee).collect(),

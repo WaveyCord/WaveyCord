@@ -204,7 +204,7 @@ fn images(index: &Index, renderer: usize) -> Result<[usize; 2], String> {
         .windows(3)
         .filter(|calls| asks(calls[0].1))
         .map(|calls| calls[2].1)
-        .filter(|&image| super::calling(index, image) == [renderer])
+        .filter(|&image| super::only_calling(index, image, renderer))
         .collect::<Vec<_>>();
     found.sort_unstable();
     found.dedup();

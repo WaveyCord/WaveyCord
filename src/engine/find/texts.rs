@@ -4,6 +4,7 @@ use super::{
     calling, content,
     edited::{self, Clicks},
     message::Messages,
+    only_calling,
 };
 use crate::engine::{index::Index, one};
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
@@ -55,10 +56,10 @@ pub fn find(index: &Index, messages: &Messages) -> Result<Texts, String> {
     let mut found = Vec::new();
     for &step in of_body
         .iter()
-        .filter(|&&each| calling(index, each) == [body] && index.callers(each).len() == 2)
+        .filter(|&&each| only_calling(index, each, body) && index.callers(each).len() == 2)
     {
         for add in callees(step) {
-            if calling(index, add) == [step] {
+            if only_calling(index, add, step) {
                 let draws = callees(add)
                     .intersection(&near)
                     .copied()

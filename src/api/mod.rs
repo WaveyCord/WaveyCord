@@ -32,8 +32,7 @@ pub mod views;
 
 use crate::{
     engine::{
-        image::Image,
-        index::Index,
+        self,
         patch::{self, AnyPatch, Discord, Version},
     },
     plugins, ui,
@@ -107,10 +106,13 @@ pub fn install() -> Result<(), String> {
             if cfg!(not(all(target_os = "linux", target_arch = "x86_64"))) {
                 return Err(crate::engine::UNSUPPORTED.into());
             }
-            let index = Index::new(Image::loaded()?)?;
+            let index = engine::running()?;
             let elements = ui::elements().ok_or("Discord's elements were not found")?;
             let discord = Discord::new(&index, Version::running()).with_ui(elements);
-            patch::install(&[PATCHES, &plugins::patches()].concat(), &discord)
+            let installed = patch::install(&[PATCHES, &plugins::patches()].concat(), &discord);
+            // Nothing else looks into it.
+            engine::done();
+            installed
         })
         .clone()
 }

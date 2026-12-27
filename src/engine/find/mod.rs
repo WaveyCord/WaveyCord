@@ -38,6 +38,16 @@ pub(crate) fn names_source(index: &Index, function: usize, file: &str) -> bool {
     })
 }
 
+/// Whether `function` is the one function that calls `target`. This stops at the first other
+/// one: some are called from hundreds of thousands of places.
+pub(crate) fn only_calling(index: &Index, target: usize, function: usize) -> bool {
+    let Some(own) = index.function(function) else {
+        return false;
+    };
+    let mut sites = index.call_sites(target).peekable();
+    sites.peek().is_some() && sites.all(|site| own.contains(&site))
+}
+
 /// The functions that call `target`.
 pub(crate) fn calling(index: &Index, target: usize) -> Vec<usize> {
     let mut found = index

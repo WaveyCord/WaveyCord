@@ -33,7 +33,13 @@ pub fn find(index: &Index, messages: &Messages) -> Result<Clicks, String> {
     }
     let click = index
         .search(0x80..0x200, |code| {
-            code.iter().any(|one| one.mnemonic() == Mnemonic::Call)
+            // Tells most apart at a glance: hardly any have to be followed in full.
+            let sized = code.iter().any(|one| {
+                one.op_count() == 2
+                    && one.op1_kind() == OpKind::Immediate32
+                    && one.immediate32() as usize == COMMAND
+            });
+            sized && code.iter().any(|one| one.mnemonic() == Mnemonic::Call)
         })
         .into_iter()
         .filter(|&function| moves(index, function, 1))
