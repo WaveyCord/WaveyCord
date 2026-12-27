@@ -211,6 +211,21 @@ impl Pen<'_> {
         }
     }
 
+    /// A thin line below.
+    pub fn outline_bottom(&self) {
+        self.pixels(self.at.border_widths + 2 * 8, 1.0);
+    }
+
+    /// Of the window, so with the zoom in them.
+    pub fn tall_pixels(&self, pixels: f32) {
+        self.pixels(self.at.size + 8, pixels);
+    }
+
+    /// As wide as it is tall.
+    pub fn square_rems(&self, rems: f32) {
+        self.lengths(self.at.size, 2, rems);
+    }
+
     pub fn wide(&self, rems: f32) {
         self.lengths(self.at.size, 1, rems);
     }

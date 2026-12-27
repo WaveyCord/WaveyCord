@@ -2,7 +2,8 @@
 use super::{
     boxes::{Div, column, element, push, styled},
     buttons::Button,
-    strings::SharedString,
+    strings::{SharedString, keep},
+    symbols::SYMBOLS,
 };
 use crate::engine::find::ui::{self as layout, Ui as Symbols};
 use std::ffi::c_void;
@@ -45,6 +46,11 @@ pub(super) fn words(symbols: &Symbols, heading: bool, line: &'static str) -> Div
 pub(super) fn body(symbols: &Symbols, line: &'static str) -> Div {
     const BODY: u32 = 0xF;
     set(symbols, Some(BODY), line)
+}
+
+/// Text in one of Discord's styles, by its number, in the color of most text.
+pub fn written(style: u32, line: &str) -> Option<Div> {
+    Some(set(SYMBOLS.get()?, Some(style), keep(line)))
 }
 
 /// Text in one of Discord's styles, by its number, or muted.

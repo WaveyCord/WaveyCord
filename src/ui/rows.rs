@@ -4,7 +4,7 @@ use super::{
     buttons::{Label, Look, dressed, holding, icon, icon_button, text_button},
     kit,
     strings::{SharedString, keep},
-    symbols::{AnyFn, SYMBOLS, TOOLTIP, scale},
+    symbols::{AnyFn, SYMBOLS, TOOLTIP, zoom},
     wording::{muted, words},
 };
 use crate::{
@@ -84,7 +84,7 @@ unsafe fn signs_by(slot: *mut AnyElement, signs: &[Sign], key: u64, before: bool
         return;
     };
     // SAFETY: as for this function, on the render thread.
-    let gap = GAP * unsafe { scale() };
+    let gap = GAP * unsafe { zoom() };
     let mut group = styled(style, element(symbols), |pen| {
         pen.gap_pixels(gap);
         pen.align_items(ALIGN_CENTER);
@@ -164,7 +164,7 @@ pub unsafe fn label_first(slot: *mut AnyElement, signs: &[Sign], key: u64) {
 /// away from the parent's left.
 fn labels(symbols: &Symbols, style: &Style, signs: &[Sign], key: u64, start: f32) -> Div {
     // SAFETY: only called while Discord draws.
-    let scale = unsafe { scale() };
+    let scale = unsafe { zoom() };
     let mut over = styled(style, element(symbols), |pen| {
         pen.over_left();
         pen.padding_left_pixels(start * scale);

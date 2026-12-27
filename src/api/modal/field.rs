@@ -53,7 +53,7 @@ pub(super) unsafe fn input(
         if FILL.replace(false) {
             fill(found, &field, &prompt.value, app);
         }
-        Some(show(found, &field))
+        Some(show(found, &field, None))
     }
 }
 
@@ -65,6 +65,7 @@ pub(super) unsafe fn input(
 pub unsafe fn kept_field(
     name: &str,
     value: &str,
+    label: Option<&'static str>,
     window: *mut c_void,
     app: *mut c_void,
 ) -> Option<(AnyElement, String)> {
@@ -81,7 +82,7 @@ pub unsafe fn kept_field(
             }
         };
         let typed = text(found, field, app)?;
-        Some((show(found, &field), typed))
+        Some((show(found, &field, label), typed))
     }
 }
 

@@ -168,7 +168,8 @@ pub(super) fn catalog(
         pen.align_items(ALIGN_CENTER);
     });
     // SAFETY: the live window and app of this render.
-    if let Some((mut field, typed)) = unsafe { modal::kept_field("search", "", window, app) } {
+    if let Some((mut field, typed)) = unsafe { modal::kept_field("search", "", None, window, app) }
+    {
         let mut holder = styled(style, column(symbols), |pen| pen.share());
         push_child(&mut holder, &mut field);
         row = push(symbols, row, holder);

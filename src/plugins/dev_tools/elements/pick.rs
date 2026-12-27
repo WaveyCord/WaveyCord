@@ -124,6 +124,10 @@ unsafe extern "C" fn pressed_detour(
             };
             state.search.clear();
             state.turned = state.tree.reveal(&id);
+            let lines = state.tree.lines(&state.turned);
+            let at = lines.iter().position(|line| line.id == id);
+            // With a few of those before it, unless it is near the top anyway.
+            state.above = at.filter(|&at| at > 20).map_or(0, |at| at - 8);
         });
         again(&App::new(app));
     });

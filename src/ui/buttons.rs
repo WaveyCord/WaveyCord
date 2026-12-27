@@ -3,7 +3,7 @@ use super::{
     boxes::{AnyElement, Div, element, push_any, styled},
     handlers::Handler,
     strings::SharedString,
-    symbols::{ComponentFn, SYMBOLS, scale},
+    symbols::{ComponentFn, SYMBOLS, zoom},
 };
 use crate::engine::find::inline::EXACT;
 use crate::{
@@ -179,7 +179,7 @@ pub(super) fn icon(symbols: &Symbols, name: &str, size: f32, color: u32) -> Opti
         start
             .add(at::SIZE + 4)
             .cast::<f32>()
-            .write_unaligned(size * scale());
+            .write_unaligned(size * zoom());
         start.add(at::EXTRA).write(0xff);
         start
             .add(at::SCALE)

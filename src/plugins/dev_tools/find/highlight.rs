@@ -20,6 +20,8 @@ pub struct Highlight {
     pub nodes: usize,
     /// Where it has its scale, an `f32`: how many pixels one of its own units is.
     pub scale: usize,
+    /// Where it has how high it is, in its own units, an `f32`.
+    pub height: usize,
 }
 
 /// How large an element is.
@@ -27,15 +29,17 @@ pub const NODE: usize = 0x88;
 
 pub fn highlight(index: &Index) -> Result<Highlight, String> {
     let set = one(index.users(b"cdp-node-highlight"), "what marks an element")?;
+    let draw = one(
+        index.naming("/src/platform/node_highlight.rs"),
+        "what shows a marked element",
+    )?;
     Ok(Highlight {
         set,
         refresh: refresh(index, set)?,
-        draw: one(
-            index.naming("/src/platform/node_highlight.rs"),
-            "what shows a marked element",
-        )?,
+        draw,
         nodes: nodes(&index.code(writer(index)?))?,
         scale: scale(index)?,
+        height: height(&index.code(draw))?,
     })
 }
 
@@ -58,6 +62,22 @@ fn refresh(index: &Index, set: usize) -> Result<usize, String> {
         });
     }
     one(found.into_iter().collect(), "what has a window drawn")
+}
+
+/// The label of a mark goes below it if there is room, for which it looks at how high the
+/// window is, and at no other number of that.
+fn height(code: &[Instruction]) -> Result<usize, String> {
+    /// Only a window is that large.
+    const FAR: u64 = 0x3000;
+    let reads = code.iter().filter(|one| {
+        one.mnemonic() == Mnemonic::Movss
+            && one.op1_kind() == OpKind::Memory
+            && !one.is_ip_rel_memory_operand()
+            && one.memory_displacement64() > FAR
+    });
+    let reads = reads.map(|one| one.memory_displacement64() as usize);
+    let reads = reads.collect::<BTreeSet<_>>();
+    one(reads.into_iter().collect(), "how high a window is")
 }
 
 /// All that is painted is scaled, so it is what GPUI reads by far the most of a window's

@@ -19,6 +19,10 @@ pub struct Sizes {
     /// filter by.
     pub lists: [usize; 3],
     pub field_size: usize,
+    /// `new(out, editor) -> out` of a field, and `named(out, field, name) -> out`, which
+    /// tells screen readers what it is for.
+    pub field_new: usize,
+    pub field_named: usize,
 }
 
 pub const MIDDLE: u8 = 1;
@@ -79,19 +83,19 @@ pub fn sizes(index: &Index) -> Result<Sizes, String> {
     let buttons = buttons.map(|call| call.0).collect::<Vec<_>>();
     let count = buttons.len();
 
-    // The hint in it is looked up and given to it, and then it is added.
-    let hint = after(b"DESKTOP_DEVTOOLS_REQUESTS_FILTER").ok_or("the search not found")?;
-    let hint = calls.partition_point(|call| call.0 < hint);
+    // Its name is looked up and given to it, and then it is added.
+    let name = after(b"DESKTOP_DEVTOOLS_REQUESTS_FILTER").ok_or("the search not found")?;
+    let name = calls.partition_point(|call| call.0 < name);
     let field = calls
-        .get(hint + 2)
+        .get(name + 2)
         .ok_or("where the search goes not found")?;
     // The box around it goes the same way as theirs.
     let [_, first, second, third] = calls
-        .get(hint + 3..hint + 7)
+        .get(name + 3..name + 7)
         .and_then(|four| <[(usize, usize); 4]>::try_from(four).ok())
         .filter(|four| four.iter().all(|call| call.1 == four[0].1))
         .ok_or("where the lists to filter by go not found")?;
-    let made = calls[..hint]
+    let made = calls[..name]
         .last()
         .ok_or("what makes the search not found")?;
     Ok(Sizes {
@@ -106,6 +110,8 @@ pub fn sizes(index: &Index) -> Result<Sizes, String> {
         field: field.0,
         lists: [first.0, second.0, third.0],
         field_size: field_size(index, made.1)?,
+        field_new: made.1,
+        field_named: calls[name + 1].1,
     })
 }
 

@@ -23,7 +23,8 @@ pub(super) struct Line {
     pub(super) depth: usize,
     /// Whether it is open, if there is anything in it.
     pub(super) open: Option<bool>,
-    pub(super) text: String,
+    pub(super) role: String,
+    pub(super) label: String,
 }
 
 impl Element {
@@ -33,16 +34,31 @@ impl Element {
         depth < OPEN || self.children.len() == 1
     }
 
-    /// Like a tag of HTML, with its label.
-    fn text(&self) -> String {
+    /// Its label, on one line and not too long.
+    fn short(&self) -> String {
         const MOST: usize = 80;
-        if self.label.is_empty() {
-            return format!("<{}>", self.role);
-        }
         let label = self.label.replace('\n', " ");
         let short = label.chars().take(MOST).collect::<String>();
         let rest = if short.len() < label.len() { "…" } else { "" };
-        format!("<{}> {short}{rest}", self.role)
+        short + rest
+    }
+
+    /// Like a tag of HTML, with its label.
+    fn text(&self) -> String {
+        if self.label.is_empty() {
+            return format!("<{}>", self.role);
+        }
+        format!("<{}> {}", self.role, self.short())
+    }
+
+    fn line(&self, id: &str, depth: usize, open: Option<bool>) -> Line {
+        Line {
+            id: id.to_owned(),
+            depth,
+            open,
+            role: self.role.clone(),
+            label: self.short(),
+        }
     }
 }
 
@@ -113,12 +129,7 @@ impl Tree {
             if open == Some(true) {
                 left.extend(element.children.iter().rev().map(|id| (id, depth + 1)));
             }
-            lines.push(Line {
-                id: id.clone(),
-                depth,
-                open,
-                text: element.text(),
-            });
+            lines.push(element.line(id, depth, open));
         }
         lines
     }
@@ -136,12 +147,7 @@ impl Tree {
             left.extend(element.children.iter().rev());
             let text = element.text();
             if text.to_lowercase().contains(&search) {
-                lines.push(Line {
-                    id: id.clone(),
-                    depth: 0,
-                    open: None,
-                    text,
-                });
+                lines.push(element.line(id, 0, None));
             }
         }
         lines
@@ -179,21 +185,10 @@ impl Tree {
 
     /// What to turn for just those around `id` to be open.
     pub(super) fn reveal(&self, id: &str) -> HashSet<String> {
-        let mut around = HashMap::new();
-        for (parent, element) in &self.elements {
-            around.extend(
-                element
-                    .children
-                    .iter()
-                    .map(|child| (child.as_str(), parent)),
-            );
-        }
+        let around = self.parents();
         let mut path = HashSet::new();
         let mut inner = id;
-        while let Some(&parent) = around
-            .get(inner)
-            .filter(|parent| path.insert(parent.as_str()))
-        {
+        while let Some(&parent) = around.get(inner).filter(|parent| path.insert(**parent)) {
             inner = parent;
         }
         let mut turned = HashSet::new();
@@ -212,15 +207,48 @@ impl Tree {
         turned
     }
 
-    /// An element as it shows, and all else that is known of it.
-    pub(super) fn details(&self, id: &str) -> Option<(String, Vec<String>)> {
+    /// An element as it shows.
+    pub(super) fn text(&self, id: &str) -> Option<String> {
+        Some(self.elements.get(id)?.text())
+    }
+
+    /// All that is known of an element, by name.
+    pub(super) fn properties(&self, id: &str) -> Option<Vec<(String, String)>> {
         let element = self.elements.get(id)?;
-        let more = element.more.iter();
-        let mut details = more
-            .map(|(key, value)| format!("{key}: {value}"))
-            .collect::<Vec<_>>();
-        details.push(format!("children: {}", element.children.len()));
-        Some((element.text(), details))
+        let mut properties = vec![("role".to_owned(), element.role.clone())];
+        if !element.label.is_empty() {
+            properties.push(("label".to_owned(), format!("\"{}\"", element.short())));
+        }
+        properties.extend(element.more.iter().cloned());
+        properties.push(("children".to_owned(), element.children.len().to_string()));
+        Some(properties)
+    }
+
+    /// The ids and roles of the elements around `id`, from the outermost on, and its own.
+    pub(super) fn path(&self, id: &str) -> Vec<(String, String)> {
+        let around = self.parents();
+        let mut path = Vec::<(String, String)>::new();
+        let mut inner = Some(id);
+        while let Some(id) = inner
+            && let Some(element) = self.elements.get(id)
+            && path.iter().all(|(known, _)| known != id)
+        {
+            path.push((id.to_owned(), element.role.clone()));
+            // Nothing is around the outermost, whatever says to have it in it.
+            let outermost = self.roots.iter().any(|root| root == id);
+            inner = around.get(id).copied().filter(|_| !outermost);
+        }
+        path.reverse();
+        path
+    }
+
+    fn parents(&self) -> HashMap<&str, &str> {
+        let elements = self.elements.iter();
+        let children = elements.flat_map(|(parent, element)| {
+            let children = element.children.iter();
+            children.map(move |child| (child.as_str(), parent.as_str()))
+        });
+        children.collect()
     }
 }
 
@@ -246,7 +274,7 @@ mod tests {
     fn texts(lines: &[Line]) -> Vec<String> {
         let texts = lines
             .iter()
-            .map(|line| format!("{}{}", line.depth, line.text));
+            .map(|line| format!("{}<{}> {}", line.depth, line.role, line.label));
         texts.collect()
     }
 
@@ -254,17 +282,17 @@ mod tests {
     fn elements_go_in_order_and_each_once() {
         let tree = Tree::read(WRITTEN.as_bytes()).unwrap();
         let mut turned = HashSet::new();
-        let all = ["0<Window>", "1<Button> Send", "1<List>"];
+        let all = ["0<Window> ", "1<Button> Send", "1<List> "];
         assert_eq!(texts(&tree.lines(&turned)), all);
         turned.insert("1".into());
         assert_eq!(texts(&tree.lines(&turned)), all[..1]);
         assert_eq!(texts(&tree.matching("send")), ["0<Button> Send"]);
-        let (element, details) = tree.details("2").unwrap();
-        assert_eq!(element, "<Button> Send");
-        assert!(
-            details.contains(&"on action: Click, Focus".to_owned()),
-            "{details:?}"
-        );
+        assert_eq!(tree.text("2").as_deref(), Some("<Button> Send"));
+        let properties = tree.properties("2").unwrap();
+        let action = ("on action".to_owned(), "Click, Focus".to_owned());
+        assert!(properties.contains(&action), "{properties:?}");
+        let path = tree.path("2").into_iter().map(|step| step.1);
+        assert_eq!(path.collect::<Vec<_>>(), ["Window", "Button"]);
     }
 
     #[test]

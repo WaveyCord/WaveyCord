@@ -3,7 +3,7 @@ mod select;
 
 use super::{
     boxes::{AnyElement, Div, column, element, painted, push, push_child, styled},
-    buttons::{Look, button, dressed, holding, switch},
+    buttons::{Look, button, dressed, holding, icon, icon_button, shrink, switch},
     handlers::{ACTION_PRESS, Handler, listen},
     page::redraw,
     strings::keep,
@@ -154,16 +154,18 @@ pub unsafe fn page(
     page.root
 }
 
-/// A line of a tree.
-pub struct Branch {
-    /// Tells it from the others.
-    pub name: String,
-    pub depth: usize,
-    /// Whether it is open, if there is anything in it.
-    pub open: Option<bool>,
-    pub text: String,
-    pub chosen: bool,
-    pub run: Run,
+/// Has a press on `div` run something. `name` tells it from others.
+pub fn pressable(name: &str, div: Div, run: impl Fn(&App) + 'static) -> Div {
+    let Some(symbols) = SYMBOLS.get() else {
+        return div;
+    };
+    let at = action(name, Rc::new(run));
+    listen(symbols, div, at + 1, &ACTION_PRESS)
+}
+
+/// A Mana icon in `color`, as `0xRRGGBBAA`, and `size` pixels large.
+pub fn small_icon(name: &str, size: f32, color: u32) -> Option<AnyElement> {
+    icon(SYMBOLS.get()?, name, size, color)
 }
 
 /// One of a row of buttons.
@@ -299,23 +301,10 @@ impl Page<'_> {
         value: &str,
         take: impl FnOnce(&str),
     ) {
-        let id = format!("{}-{name}", self.name);
-        // SAFETY: the live window and app of the render this page is for.
-        let field = unsafe {
-            // What was typed the last time the page was open may be a key.
-            if !TYPED.with_borrow(|known| known.contains_key(&id)) {
-                modal::refill(&id, value, self.app);
-            }
-            modal::kept_field(&id, value, self.window, self.app)
-        };
-        let Some((field, typed)) = field else {
-            return;
-        };
-        let before = TYPED.with_borrow_mut(|known| known.insert(id, typed.clone()));
-        if before.is_some_and(|before| before != typed) {
-            take(typed.trim());
+        // What was typed the last time the page was open may be a key.
+        if let Some(field) = self.search(name, value, None, take) {
+            self.titled(title, about, field);
         }
-        self.titled(title, about, field);
     }
 
     /// Discord's switch beside its title and what it is about.
@@ -342,35 +331,59 @@ impl Page<'_> {
         self.add(row);
     }
 
-    /// Lines that go deeper to the right, each of which does something when pressed.
-    pub fn tree(&mut self, branches: Vec<Branch>) {
-        const STEP: f32 = 0.75;
-        let mut tree = styled(self.style, column(self.symbols), |pen| pen.gap(0.125));
-        for branch in branches {
-            let id = keep(&format!("waveycord-{}-{}", self.name, branch.name));
-            let mark = match branch.open {
-                Some(true) => "▾",
-                Some(false) => "▸",
-                None => " ",
-            };
-            let line = keep(&format!("{mark} {}", branch.text));
-            let line = if branch.chosen {
-                words(self.symbols, true, line)
-            } else {
-                body(self.symbols, line)
-            };
-            let row = styled(self.style, element(self.symbols), |pen| {
-                pen.padding_left(STEP * branch.depth as f32);
-            });
-            let row = push(self.symbols, row, line);
-            let at = action(id, branch.run);
-            tree = push(
-                self.symbols,
-                tree,
-                listen(self.symbols, row, at + 1, &ACTION_PRESS),
-            );
+    /// Has nothing but `div` on the page.
+    pub fn whole(&mut self, div: Div) {
+        self.root = Some(div);
+    }
+
+    /// The window and the app that the page is drawn with.
+    pub fn around(&self) -> (*mut c_void, *mut c_void) {
+        (self.window, self.app)
+    }
+
+    /// A small button that is an icon, filled while it is `on`.
+    pub fn tool(
+        &self,
+        name: &str,
+        icon: &str,
+        label: &str,
+        on: bool,
+        run: impl Fn(&App) + 'static,
+    ) -> Option<Div> {
+        let id = keep(&format!("waveycord-{}-{name}", self.name));
+        let handler = handler(action(id, Rc::new(run)));
+        let mut button = icon_button(id, icon, keep(label), handler)?;
+        if on {
+            let looks = self.symbols.controls.as_ref()?.looks.as_ref()?;
+            button = dressed(looks, button, Look::Primary);
         }
-        self.add(tree);
+        // SAFETY: ours, and in nothing yet.
+        unsafe { shrink(&raw mut button) };
+        holding(self.symbols, self.style, button)
+    }
+
+    /// Discord's text field without a title. What is typed goes to `take` as it changes. With
+    /// a `label` for screen readers, it is a small one.
+    pub fn search(
+        &mut self,
+        name: &str,
+        value: &str,
+        label: Option<&'static str>,
+        take: impl FnOnce(&str),
+    ) -> Option<AnyElement> {
+        let id = format!("{}-{name}", self.name);
+        // SAFETY: the live window and app of the render this page is for.
+        let (field, typed) = unsafe {
+            if !TYPED.with_borrow(|known| known.contains_key(&id)) {
+                modal::refill(&id, value, self.app);
+            }
+            modal::kept_field(&id, value, label, self.window, self.app)?
+        };
+        let before = TYPED.with_borrow_mut(|known| known.insert(id, typed.clone()));
+        if before.is_some_and(|before| before != typed) {
+            take(typed.trim());
+        }
+        Some(field)
     }
 
     /// A thin line across.

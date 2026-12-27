@@ -1,5 +1,6 @@
 //! Has the tools over the list of requests be small, so that more of it shows.
 use crate::{
+    api::modal,
     engine::patch::{Patch, byte, call},
     plugins::dev_tools::{
         find::{MIDDLE, Sizes, sizes},
@@ -41,6 +42,11 @@ pub(crate) static PATCH: Patch<Sizes> = Patch {
     ],
     ready: |found| {
         let _ = FIELD_SIZE.set(found.field_size);
+        modal::small_fields(modal::Small {
+            new: found.field_new,
+            size: found.field_size,
+            named: found.field_named,
+        });
         Ok(())
     },
     ..Patch::BASE

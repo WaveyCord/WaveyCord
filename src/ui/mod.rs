@@ -21,4 +21,7 @@ pub use handlers::{Handler, PressVtable, pressed};
 pub use page::{redraw, render};
 pub use rows::{accessory, behind, below, beside, label_first, signs_after, signs_before};
 pub use strings::{SharedString, keep};
-pub use symbols::{LISTS, TOOLTIPS, ZOOM, display_offset, elements, initialize, text_offsets};
+pub use symbols::{
+    LISTS, TOOLTIPS, ZOOM, display_offset, elements, initialize, text_offsets, zoom,
+};
+pub use wording::written;

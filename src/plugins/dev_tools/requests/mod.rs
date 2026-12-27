@@ -1,5 +1,6 @@
 //! Lays the page of requests out like the ones of browsers: one row of tools, and the
 //! details of a request next to the list. All of it still is Discord's own.
+mod columns;
 mod name;
 mod table;
 mod tools;
@@ -57,6 +58,17 @@ pub(crate) static PATCH: Patch<Requests> = Patch {
     ],
     ..Patch::BASE
 };
+
+/// `div`, with what does not fit in it out of sight, if that can be had.
+pub(super) fn clipped(mut div: Div) -> Div {
+    let Some(clip) = CLIP.get() else {
+        return div;
+    };
+    let mut out = Div::room();
+    // SAFETY: Discord's own builder, which takes what is ours.
+    unsafe { clip(&raw mut out, &raw mut div) };
+    out
+}
 
 unsafe extern "C" fn page_detour(
     out: *mut Div,
@@ -120,7 +132,7 @@ unsafe extern "C" fn list_detour(out: *mut Div, page: *mut Div, list: *mut c_voi
         ui::add(&raw mut both, &raw mut row, clipped);
         let mut details = AnyElement::empty();
         DETAILS.wait()(&raw mut details, state, window, context);
-        table::narrow(!details.is_empty());
+        columns::narrow(!details.is_empty());
         if !details.is_empty() {
             ui::push_child(&mut both, &mut details);
         }
