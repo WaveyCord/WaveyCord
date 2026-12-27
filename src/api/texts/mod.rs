@@ -239,6 +239,7 @@ unsafe extern "C" fn child_detour(parent: Node, text: Node) -> Node {
 }
 
 unsafe extern "C" fn buttons_detour(kind: u8, parts: *const c_void) -> Node {
+    messages::with_buttons();
     let buttons = unsafe { BUTTONS.wait()(kind, parts) };
     let bare = messages::drawing().is_some_and(|message| {
         let bare = BARE.read().unwrap_or_else(PoisonError::into_inner).clone();

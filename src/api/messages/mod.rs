@@ -1,4 +1,5 @@
 //! Adds buttons to the toolbar over a hovered message, and text below messages.
+mod hover;
 mod redraws;
 mod registry;
 mod seen;
@@ -6,13 +7,14 @@ mod toolbar;
 mod types;
 
 use crate::{
-    api::theme,
+    api::{theme, views},
     engine::{
         find::message::Messages,
         patch::{Patch, call, function},
     },
     ui,
 };
+pub(super) use hover::{hovered, with_buttons};
 pub(super) use redraws::redraw_all;
 use redraws::redraw_changed;
 pub use redraws::{ViewId, changed, changed_by, current_view, next_frame, redraw};
@@ -112,9 +114,16 @@ unsafe extern "C" fn row_detour(
     let looks = looks.collect::<Vec<_>>();
     let tint = looks.iter().find_map(|look| look.tint);
     let outer_drawn = DRAWING.replace(read.as_ref().map(|(message, _)| message.clone()));
-    let result = theme::with(tint, || unsafe {
-        ROW.wait()(out, row, a2, a3, a4, a5, a6, a7, window, a9, a10, f0)
+    let id = read.as_ref().map(|(message, _)| message.id);
+    let (result, moved) = hover::watch(id, || {
+        theme::with(tint, || unsafe {
+            ROW.wait()(out, row, a2, a3, a4, a5, a6, a7, window, a9, a10, f0)
+        })
     });
+    // Its images may have been drawn before that was known.
+    if moved && id.is_some_and(views::grayed) {
+        unsafe { next_frame(window as *mut c_void, a9 as *mut c_void) };
+    }
     ROW_OF.set(outer);
     DRAWING.set(outer_drawn);
     for (length, saved) in saved {

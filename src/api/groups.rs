@@ -10,7 +10,11 @@ use crate::{
     },
     guard,
 };
-use std::{cell::Cell, ffi::c_void, sync::OnceLock};
+use std::{
+    cell::Cell,
+    ffi::c_void,
+    sync::{Once, OnceLock},
+};
 
 /// Past Discord's own kinds.
 const OURS: u8 = 5;
@@ -88,6 +92,8 @@ unsafe extern "C" fn fill_detour(
         let id = message.add(id).cast::<u64>().read_unaligned();
         let asked = || ASKED.get().is_some_and(|asked| asked(id));
         if guard::allowed(guard::Part::Groups) && std::panic::catch_unwind(asked).unwrap_or(false) {
+            static COLLAPSED: Once = Once::new();
+            COLLAPSED.call_once(|| eprintln!("[waveycord] A message was collapsed."));
             guard::acting(guard::Part::Groups);
             out.add(kind).write(OURS);
         }

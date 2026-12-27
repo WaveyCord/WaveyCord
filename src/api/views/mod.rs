@@ -4,7 +4,9 @@
 //! view's method table has two entries that draw it, as one node or as a list,
 //! which every copy of the view goes through whoever made it and however long it
 //! was kept. A patch replaces both entries of one kind of view.
-use super::theme;
+mod text;
+
+use super::messages;
 use crate::engine::{
     find::{
         content,
@@ -12,18 +14,19 @@ use crate::engine::{
     },
     hook, patch,
 };
-use crate::{
-    guard,
-    style::Pen,
-    ui::{self, SharedString},
-};
+use crate::{guard, style::Pen, ui};
 use std::{
+    cell::RefCell,
+    collections::HashSet,
     ffi::c_void,
     sync::{
         OnceLock, PoisonError, RwLock,
         atomic::{AtomicBool, Ordering},
     },
 };
+
+use text::{TEXT, Text, text_node};
+pub(super) use text::{Typography, words};
 
 pub(super) type Node = *mut c_void;
 /// `draw(&view, &context) -> node`.
@@ -59,7 +62,7 @@ pub enum Draw {
     Nothing,
     /// Built but not laid out, so that its images stay loaded for when it shows.
     Unseen,
-    /// As Discord draws it, but without any color.
+    /// As Discord draws it, but without any color while the mouse is elsewhere.
     Gray,
     /// As a line of Discord's small muted text, in italics.
     Text(&'static str),
@@ -67,16 +70,6 @@ pub enum Draw {
 
 /// Decides for the view of the message with this id.
 pub type Patch = fn(message: u64) -> Draw;
-
-/// Discord's functions for text in a node, and where a style keeps whether text
-/// leans.
-struct Text {
-    typography: usize,
-    color: usize,
-    push: usize,
-    style: usize,
-    leans: usize,
-}
 
 struct Original {
     one: OneFn,
@@ -89,9 +82,13 @@ static EMPTY: OnceLock<EmptyFn> = OnceLock::new();
 /// What gives a node's style, and where that keeps how the node is laid out.
 static LAYOUT: OnceLock<(StyleFn, usize)> = OnceLock::new();
 static LIST: OnceLock<ListFn> = OnceLock::new();
-static TEXT: OnceLock<Text> = OnceLock::new();
 static CHILD: OnceLock<ChildFn> = OnceLock::new();
 static SATURATE: OnceLock<SaturateFn> = OnceLock::new();
+thread_local! {
+    /// The messages of which something was to be gray.
+    static GRAYED: RefCell<HashSet<u64>> = RefCell::default();
+}
+
 static PATCHES: RwLock<Vec<(View, Patch)>> = RwLock::new(Vec::new());
 
 /// Has `patch` decide each time a `view` draws. The first to change it wins.
@@ -161,9 +158,15 @@ pub(crate) static GRAY: patch::Patch<usize> = patch::Patch {
     ..patch::Patch::BASE
 };
 
-/// `node` without any color, if that can be done.
-unsafe fn gray(node: Node) -> Node {
-    match SATURATE.get() {
+/// Whether something of the message was to be gray.
+pub(super) fn grayed(message: u64) -> bool {
+    GRAYED.with_borrow(|grayed| grayed.contains(&message))
+}
+
+/// `node` of `message` without any color, if that can be done and is due.
+unsafe fn gray(node: Node, message: u64) -> Node {
+    GRAYED.with_borrow_mut(|grayed| grayed.insert(message));
+    match SATURATE.get().filter(|_| !messages::hovered(message)) {
         // SAFETY: it takes the live node over and gives it back.
         Some(saturate) => unsafe { saturate(node, 0.0) },
         None => node,
@@ -206,6 +209,11 @@ unsafe fn unseen(original: &Original, view: *const u8, context: *const c_void) -
     }
 }
 
+/// The id of the message that `view`, a live one, is of.
+unsafe fn of(view: *const u8, original: &Original) -> u64 {
+    unsafe { view.add(original.message).cast::<u64>().read() }
+}
+
 /// What patches make of `view`, a live view of kind `KIND`.
 unsafe fn decide<const KIND: usize>(view: *const u8, original: &Original) -> Draw {
     const NAMES: [View; KINDS] = [View::Attachments, View::Embeds, View::Stickers];
@@ -216,7 +224,7 @@ unsafe fn decide<const KIND: usize>(view: *const u8, original: &Original) -> Dra
     } else {
         guard::Part::Media
     };
-    let message = unsafe { view.add(original.message).cast::<u64>().read() };
+    let message = unsafe { of(view, original) };
     let draw = std::panic::catch_unwind(|| {
         PATCHES
             .read()
@@ -271,75 +279,6 @@ pub(super) unsafe fn refined(node: Node, write: impl FnOnce(&Pen)) -> Option<Nod
     Some(node)
 }
 
-/// How words look.
-#[derive(Clone, Copy)]
-pub(super) enum Typography {
-    /// As a heading.
-    Title,
-    /// 14 pixels large.
-    Body,
-}
-
-/// A node with `line` in the color of most text.
-///
-/// # Safety
-/// On the render thread, while Discord draws something.
-pub(super) unsafe fn words(line: &'static str, typography: Typography) -> Option<Node> {
-    const BODY: u32 = 0xF;
-    let number = match typography {
-        Typography::Title => ui::elements()?.title,
-        Typography::Body => BODY,
-    };
-    // SAFETY: as for this function.
-    unsafe { typeset(&SharedString::new(line), number, "text-default") }
-}
-
-/// `line` has to own nothing.
-unsafe fn typeset(line: &SharedString, typography: u32, color: &str) -> Option<Node> {
-    const WHITE: u32 = 0xFFFF_FFFF;
-    type With<T> = unsafe extern "C" fn(Node, T) -> Node;
-    let text = TEXT.get()?;
-    // SAFETY: each builder takes the live node over and gives a live one, and the string
-    // is copied.
-    unsafe {
-        let color = theme::color(color).unwrap_or(WHITE);
-        let node = std::mem::transmute::<usize, With<u32>>(text.typography)(empty()?, typography);
-        let node = std::mem::transmute::<usize, With<u32>>(text.color)(node, color);
-        let push = std::mem::transmute::<usize, With<*const SharedString>>(text.push);
-        Some(push(node, line))
-    }
-}
-
-/// A node with `line` in Discord's own small muted text.
-unsafe fn text_node(line: &'static str) -> Node {
-    /// Discord's text style for descriptions.
-    const SMALL: u32 = 0xF;
-    /// `--text-muted`, as `0xRRGGBBAA`.
-    const MUTED: u32 = 0x949B_A4FF;
-    const ITALIC: u8 = 1;
-    type With<T> = unsafe extern "C" fn(Node, T) -> Node;
-    // SAFETY: on the render thread. Each builder takes the live node over and
-    // gives a live one, and the static string owns nothing.
-    unsafe {
-        let node = EMPTY.wait()();
-        let Some(text) = TEXT.get() else {
-            return node;
-        };
-        let node = std::mem::transmute::<usize, With<u32>>(text.typography)(node, SMALL);
-        let node = std::mem::transmute::<usize, With<u32>>(text.color)(node, MUTED);
-        let style = std::mem::transmute::<usize, unsafe extern "C" fn(*const Node) -> *mut u8>(
-            text.style,
-        )(&raw const node);
-        if !style.is_null() {
-            style.add(text.leans).write(ITALIC);
-        }
-        std::mem::transmute::<usize, With<*const SharedString>>(text.push)(
-            node,
-            &SharedString::new(line),
-        )
-    }
-}
-
 unsafe extern "C" fn one_detour<const KIND: usize>(
     view: *const u8,
     context: *const c_void,
@@ -350,7 +289,7 @@ unsafe extern "C" fn one_detour<const KIND: usize>(
             Draw::Keep => (original.one)(view, context),
             Draw::Nothing => EMPTY.wait()(),
             Draw::Unseen => unseen(original, view, context),
-            Draw::Gray => gray((original.one)(view, context)),
+            Draw::Gray => gray((original.one)(view, context), of(view, original)),
             Draw::Text(line) => text_node(line),
         }
     }
@@ -376,7 +315,9 @@ unsafe extern "C" fn many_detour<const KIND: usize>(
                 let [_, nodes, length] = out.read();
                 let nodes = std::ptr::with_exposed_provenance_mut::<Node>(nodes);
                 for at in 0..length {
-                    nodes.add(at).write(gray(nodes.add(at).read()));
+                    nodes
+                        .add(at)
+                        .write(gray(nodes.add(at).read(), of(view, original)));
                 }
                 out
             }

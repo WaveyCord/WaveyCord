@@ -4,7 +4,10 @@ use crate::{
     api::{App, messages},
     engine::find::edited::{COMMAND, Clicks},
 };
-use std::{ffi::c_void, sync::OnceLock};
+use std::{
+    ffi::c_void,
+    sync::{Once, OnceLock},
+};
 
 /// Runs for the message with this id.
 pub type Pressed = fn(message: u64, app: &App);
@@ -25,6 +28,8 @@ pub fn on_edited(wanted: fn() -> bool, pressed: Pressed) {
 }
 
 pub(in crate::api) fn pressed(message: u64, app: &App) {
+    static PRESSED_ONCE: Once = Once::new();
+    PRESSED_ONCE.call_once(|| eprintln!("[waveycord] \"(edited)\" was clicked."));
     if let Some((_, pressed)) = PRESSED.get() {
         pressed(message, app);
     }
@@ -52,6 +57,8 @@ pub(super) unsafe extern "C" fn label_detour(
     let Some(message) = messages::drawing().filter(|_| wanted()) else {
         return node;
     };
+    static SHOWN: Once = Once::new();
+    SHOWN.call_once(|| eprintln!("[waveycord] \"(edited)\" takes clicks."));
     let mut command = [0; COMMAND / 8];
     [command[0], command[1]] = *tags;
     command[2] = messages::command_of(message.id, EDITED);
