@@ -22,7 +22,7 @@ by Waveycord. `src/api/http` sends requests with Discord's own request function,
 signed-in account. It keeps no copy of Discord's requests or of the account's token.
 
 The plugin list in `src/plugins` takes the names and descriptions of its plugins from [Vencord](https://github.com/Vendicated/Vencord), Copyright (c)
-Vendicated and contributors, GPL-3.0-or-later. Except for Translate
+Vendicated and contributors, GPL-3.0-or-later. Except for Translate, ReviewDB
 and the colors in MessageLogger's stylesheets, none of their code is included:
 the plugins that work are written natively, and the others are not written yet.
 Translate is ported from Vencord's plugin and from
@@ -30,6 +30,8 @@ Translate is ported from Vencord's plugin and from
 GPL-3.0-or-later: its language lists (Copyright (c) Vendicated and contributors) and the
 prompts for AI models are theirs. ClearURLs uses the rules that the ClearURLs project
 publishes.
+ReviewDB's requests, rules and wording in `src/plugins/review_db` are ported from Vencord's
+plugin (Copyright (c) Vendicated and contributors, GPL-3.0-or-later).
 The icons in `src/api/icons/shapes` are the shapes of Vencord's own.
 The layout of the plugin page is modelled on Vencord's Plugins page.
 
