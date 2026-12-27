@@ -10,6 +10,7 @@
 - `src/patches/`: native discovery, ABI validation, hooks, and original fallbacks.
 - `src/ui/`: native GPUI bindings, the plugin catalog, and what plugins' settings are made of.
 - `scripts/macos-launch.sh`: disposable macOS bundle preparation and signing.
+- `docs/macos.md`: what macOS still needs.
 
 ## Change Discord
 

@@ -14,7 +14,7 @@ on disk.
 | Platform | Support |
 | --- | --- |
 | Linux, x86-64 | Supported and locally tested |
-| macOS | Paused. The installer and launcher remain, but the mod reports that it is unsupported and leaves Discord alone |
+| macOS | Unfinished and untested. The mod reports that it is unsupported and leaves Discord alone. `launch` there runs a re-signed copy of Discord with some protections off, see [docs/macos.md](docs/macos.md) |
 
 Before you use it, know that:
 
@@ -185,7 +185,8 @@ undo that. User, server and folder menus are not supported yet.
 target/release/waveycord-mod check /path/to/discord-phoenix 2.0.102227
 ```
 
-This lists what would break, without starting Discord. The version is optional.
+This lists what would break, without starting Discord. The version is optional. It reads
+Linux programs and x86-64 macOS ones; no macOS Discord has been tried yet.
 [WaveyCord/discord-versions](https://github.com/WaveyCord/discord-versions) runs it on new
 Discord versions and opens issues when something breaks.
 

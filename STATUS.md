@@ -1,5 +1,7 @@
 # What works
 
+Linux only. macOS is unfinished and untested, and no plugin runs there.
+
 A plugin works once someone has tried it in a running Discord. Passing the tests is not
 enough. Update this table whenever a plugin is tried or changed.
 
