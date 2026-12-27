@@ -3,9 +3,12 @@
 //! A crash cannot be undone while it happens: Discord's memory may already be
 //! damaged. But what we changed right before it is noted as we go, so at the next
 //! start that part is left off, until either WaveyCord or Discord changes.
+#[cfg_attr(target_os = "windows", path = "guard/windows.rs")]
+#[cfg_attr(not(target_os = "windows"), path = "guard/unix.rs")]
+mod os;
+
 use std::{
     env, fs, io,
-    os::fd::AsRawFd,
     path::PathBuf,
     sync::{
         OnceLock,
@@ -91,6 +94,12 @@ pub const NOTES: &str = "last-change";
 pub const REPORT: &str = "discordcanary/phoenix/crashes/native-crash.json";
 
 pub fn config() -> io::Result<PathBuf> {
+    if cfg!(target_os = "windows") {
+        // Where programs keep what is the user's on any computer of theirs.
+        let roaming = env::var_os("APPDATA");
+        let roaming = roaming.ok_or_else(|| io::Error::other("APPDATA is not set"))?;
+        return Ok(PathBuf::from(roaming));
+    }
     if let Some(path) = env::var_os("XDG_CONFIG_HOME") {
         return Ok(PathBuf::from(path));
     }
@@ -134,20 +143,7 @@ fn begin() -> io::Result<()> {
         .open(&notes)?;
     file.set_len(size_of::<Note>() as u64)?;
     // SAFETY: a shared mapping of a file of that size, kept for good.
-    let note = unsafe {
-        let mapped = libc::mmap(
-            std::ptr::null_mut(),
-            size_of::<Note>(),
-            libc::PROT_READ | libc::PROT_WRITE,
-            libc::MAP_SHARED,
-            file.as_raw_fd(),
-            0,
-        );
-        if mapped == libc::MAP_FAILED {
-            return Err(io::Error::last_os_error());
-        }
-        &*mapped.cast::<Note>()
-    };
+    let note = unsafe { &*os::shared(&file, size_of::<Note>())?.cast::<Note>() };
     note.part.store(0, Ordering::Relaxed);
     note.process.store(std::process::id(), Ordering::Release);
     let _ = NOTE.set(note);
@@ -160,13 +156,8 @@ fn version() -> io::Result<String> {
     let built = option_env!("WAVEYCORD_BUILD").unwrap_or(env!("CARGO_PKG_VERSION"));
     let size = fs::metadata(&discord)?.len();
     // The library itself, as it changes with every build of ours.
-    let own = fs::read_to_string("/proc/self/maps")
-        .ok()
-        .and_then(|maps| {
-            let line = maps.lines().find(|line| line.contains("waveycord_mod"))?;
-            let path = &line[line.find('/')?..];
-            fs::metadata(path).ok()?.modified().ok()
-        })
+    let own = os::library()
+        .and_then(|path| fs::metadata(path).ok()?.modified().ok())
         .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
         .map_or(0, |time| time.as_secs());
     Ok(format!("{built} {own} {size}"))

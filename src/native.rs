@@ -1,5 +1,5 @@
 use crate::plugins::PLUGINS;
-use std::{env, ffi::OsString};
+use std::{env, ffi::OsString, path::Path};
 
 pub extern "C" fn initialize() {
     if env::var_os("WAVEYCORD_ENABLE").as_deref() != Some(std::ffi::OsStr::new("1")) {
@@ -8,9 +8,7 @@ pub extern "C" fn initialize() {
     let Ok(executable) = env::current_exe() else {
         return;
     };
-    if !executable
-        .file_name()
-        .is_some_and(|name| name == "discord-phoenix" || name == "Discord Phoenix")
+    if !is_phoenix(&executable)
         && !env::var_os("WAVEYCORD_TARGET").is_some_and(|target| executable.as_os_str() == target)
     {
         return;
@@ -78,6 +76,20 @@ pub extern "C" fn initialize() {
     }
 }
 
+/// Whether `executable` is Discord's native client. On Windows it has the name of the
+/// older one, and is told by the folder it is in, `phoenix-` and its version.
+fn is_phoenix(executable: &Path) -> bool {
+    if cfg!(target_os = "windows") {
+        let folder = executable.parent().and_then(Path::file_name);
+        return folder
+            .and_then(|folder| folder.to_str())
+            .is_some_and(|folder| folder.starts_with("phoenix-"));
+    }
+    executable
+        .file_name()
+        .is_some_and(|name| name == "discord-phoenix" || name == "Discord Phoenix")
+}
+
 /// Whether `arguments` start one of Discord's helpers rather than the client.
 fn is_helper(mut arguments: impl Iterator<Item = OsString>) -> bool {
     arguments.any(|argument| {
@@ -96,5 +108,28 @@ mod tests {
         assert!(helper(&["--type=zygote", "--no-zygote-sandbox"]));
         assert!(!helper(&[]));
         assert!(!helper(&["--start-minimized", "discord://-/channels/@me"]));
+    }
+
+    #[test]
+    fn the_native_client_is_told_by_name_or_on_windows_by_folder() {
+        let (named, in_folder, older) = if cfg!(target_os = "windows") {
+            (
+                r"C:\Discord\discord-phoenix",
+                r"C:\Discord\phoenix-2.0.102247\Discord.exe",
+                r"C:\Discord\app-1.0.9275\Discord.exe",
+            )
+        } else {
+            (
+                "/opt/phoenix-2.0.102247/bin/discord-phoenix",
+                "/opt/phoenix-2.0.102247/Discord.exe",
+                "/opt/app-1.0.9275/Discord",
+            )
+        };
+        assert_eq!(is_phoenix(Path::new(named)), !cfg!(target_os = "windows"));
+        assert_eq!(
+            is_phoenix(Path::new(in_folder)),
+            cfg!(target_os = "windows")
+        );
+        assert!(!is_phoenix(Path::new(older)));
     }
 }

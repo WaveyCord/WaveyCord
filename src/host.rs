@@ -2,8 +2,6 @@
 use std::{
     collections::BTreeMap,
     ffi::{CStr, c_void},
-    os::unix::ffi::OsStrExt,
-    path::Path,
     ptr::NonNull,
 };
 
@@ -81,7 +79,25 @@ pub fn libraries(bytes: &[u8]) -> Vec<Library<'_>> {
 /// Does not call the address or assume a Rust ABI. A caller must independently
 /// validate the exact function signature, build, thread and object lifetimes.
 /// Hidden/statically linked Rust functions are not exported by this mechanism.
+#[cfg(target_os = "windows")]
 pub fn symbol(name: &CStr) -> Option<NonNull<c_void>> {
+    unsafe extern "system" {
+        fn GetModuleHandleW(name: *const u16) -> *mut c_void;
+        fn GetProcAddress(module: *mut c_void, name: *const std::ffi::c_char) -> *mut c_void;
+    }
+    // Reads the executable's own table of exports, without calling the symbol. No name
+    // asks for the executable itself, so a dependency's export is not found.
+    NonNull::new(unsafe { GetProcAddress(GetModuleHandleW(std::ptr::null()), name.as_ptr()) })
+}
+
+/// Looks up a dynamic export owned by the running executable, not a dependency.
+///
+/// Does not call the address or assume a Rust ABI. A caller must independently
+/// validate the exact function signature, build, thread and object lifetimes.
+/// Hidden/statically linked Rust functions are not exported by this mechanism.
+#[cfg(not(target_os = "windows"))]
+pub fn symbol(name: &CStr) -> Option<NonNull<c_void>> {
+    use std::{os::unix::ffi::OsStrExt, path::Path};
     // dlsym/dladdr inspect loader-owned tables without calling the symbol.
     let address = NonNull::new(unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) })?;
     let mut information = std::mem::MaybeUninit::<libc::Dl_info>::zeroed();

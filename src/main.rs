@@ -161,8 +161,19 @@ fn table(parts: &[patch::Fit]) {
     }
 }
 
+#[cfg_attr(target_os = "windows", path = "windows/install.rs")]
 mod install;
+#[cfg_attr(target_os = "windows", path = "windows/platform.rs")]
 mod platform;
 #[cfg(target_os = "linux")]
 mod recovery;
+#[cfg_attr(target_os = "windows", path = "windows/updates.rs")]
 mod updates;
+
+/// What Windows is told of a command that is still to be written for it.
+#[cfg(target_os = "windows")]
+fn unwritten(what: &str) -> io::Error {
+    io::Error::other(format!(
+        "{what} is not written for Windows yet, see docs/windows.md"
+    ))
+}
