@@ -1,25 +1,69 @@
 set -euo pipefail
 library=$1
 shift
+
+is_phoenix_bundle() {
+    local candidate=$1
+    [[ -d "$candidate/Contents/MacOS" \
+        && -f "$candidate/Contents/Info.plist" \
+        && ! -d "$candidate/Contents/Frameworks/Electron Framework.framework" \
+        && ! -f "$candidate/Contents/Helpers/updater_bootstrap" ]]
+}
+
+bundle_version() {
+    local candidate=$1 ver=
+    ver=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$candidate/Contents/Info.plist" 2>/dev/null \
+        || /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$candidate/Contents/Info.plist" 2>/dev/null \
+        || true)
+    if [[ ! $ver =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+        case "$candidate" in
+            */phoenix-[0-9]*/*.app)
+                ver=${candidate%/*.app}
+                ver=${ver##*/phoenix-}
+                ;;
+            *) ver=0.0.0 ;;
+        esac
+    fi
+    printf '%s\n' "$ver"
+}
+
+has_arch() {
+    local archs
+    archs=$(lipo -archs "$1" 2>/dev/null || true)
+    [[ " $archs " == *" $2 "* ]]
+}
+
+# Compare dotted numeric versions: succeeds when $1 > $2.
+version_gt() {
+    [[ "$1" != "$2" ]] || return 1
+    local higher
+    higher=$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n -k4,4n | tail -n 1)
+    [[ "$higher" == "$1" ]]
+}
+
 app=${WAVEYCORD_DISCORD_APP:-}
 if [[ -z "$app" ]]; then
-    for candidate in "/Applications/Discord Phoenix.app" "/Applications/Discord Development.app" "/Applications/Discord Canary.app" "$HOME/Applications/Discord Phoenix.app"; do
-        if [[ -d "$candidate" && ! -d "$candidate/Contents/Frameworks/Electron Framework.framework" && ! -f "$candidate/Contents/Helpers/updater_bootstrap" ]]; then app=$candidate; break; fi
+    best_app=
+    best_ver=0.0.0
+    for candidate in \
+        "/Applications/Discord Phoenix.app" \
+        "/Applications/Discord Development.app" \
+        "/Applications/Discord Canary.app" \
+        "$HOME/Applications/Discord Phoenix.app" \
+        "$HOME/Applications/Discord Development.app" \
+        "$HOME/Applications/Discord Canary.app" \
+        "$HOME/Library/Application Support/discordcanary"/phoenix-[0-9]*.[0-9]*.[0-9]*/*.app; do
+        is_phoenix_bundle "$candidate" || continue
+        cand_ver=$(bundle_version "$candidate")
+        if [[ -z "$best_app" ]] || version_gt "$cand_ver" "$best_ver"; then
+            best_app=$candidate
+            best_ver=$cand_ver
+        fi
     done
+    app=$best_app
 fi
-if [[ -z "$app" ]]; then
-    root="$HOME/Library/Application Support/discordcanary"
-    version=$(for build in "$root"/phoenix-[0-9]*.[0-9]*.[0-9]*; do
-        [[ -d "$build" ]] || continue
-        printf '%s\n' "${build##*/phoenix-}"
-    done | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
-    if [[ -n "$version" ]]; then
-        for candidate in "$root/phoenix-$version"/*.app; do
-            if [[ -d "$candidate" ]]; then app=$candidate; break; fi
-        done
-    fi
-fi
-if [[ ! -d "$app/Contents/MacOS" || -d "$app/Contents/Frameworks/Electron Framework.framework" || -f "$app/Contents/Helpers/updater_bootstrap" ]]; then
+
+if [[ -z "$app" ]] || ! is_phoenix_bundle "$app"; then
     echo "Set WAVEYCORD_DISCORD_APP to the native Discord Phoenix .app bundle (not Electron Discord)." >&2
     exit 1
 fi
@@ -29,10 +73,13 @@ case "$identifier" in
     *) echo "The selected app is not a Discord Phoenix bundle." >&2; exit 1 ;;
 esac
 executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
-if [[ "$executable" == */* || ! -x "$app/Contents/MacOS/$executable" ]]; then
+if [[ -z "$executable" || "$executable" == */* || ! -x "$app/Contents/MacOS/$executable" ]]; then
     echo "Invalid Discord Phoenix bundle executable." >&2
     exit 1
 fi
+selected_version=$(bundle_version "$app")
+echo "Launching $app ($selected_version)…" >&2
+
 root="$HOME/Library/Application Support/Waveycord"
 if [[ "$root" == *:* ]]; then
     echo "DYLD_INSERT_LIBRARIES does not support a home directory containing a colon." >&2
@@ -66,5 +113,11 @@ PLIST
 /usr/bin/codesign --force --deep --sign - --options runtime \
     --entitlements "$stage/entitlements.plist" "$copy"
 /usr/bin/codesign --verify --deep --strict "$copy"
-env -u LD_PRELOAD WAVEYCORD_ENABLE=1 WAVEYCORD_TARGET="$target" \
-    DYLD_INSERT_LIBRARIES="$library" "$target" "$@"
+
+if [[ "$(uname -m)" == arm64 ]] && has_arch "$target" arm64 && has_arch "$target" x86_64 && has_arch "$library" x86_64 && ! has_arch "$library" arm64; then
+    env -u LD_PRELOAD WAVEYCORD_ENABLE=1 WAVEYCORD_TARGET="$target" \
+        /usr/bin/arch -x86_64 -e "DYLD_INSERT_LIBRARIES=$library" "$target" "$@"
+else
+    env -u LD_PRELOAD WAVEYCORD_ENABLE=1 WAVEYCORD_TARGET="$target" \
+        DYLD_INSERT_LIBRARIES="$library" "$target" "$@"
+fi
