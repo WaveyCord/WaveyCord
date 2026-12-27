@@ -10,6 +10,7 @@ mod native;
 mod patches;
 pub mod plugins;
 pub mod report;
+mod self_test;
 mod storage;
 mod style;
 mod ui;

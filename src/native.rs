@@ -26,6 +26,9 @@ pub extern "C" fn initialize() {
     unsafe {
         env::remove_var("DYLD_INSERT_LIBRARIES")
     };
+    if !preparing && crate::self_test::run() {
+        return;
+    }
     if !preparing {
         crate::guard::start();
         crate::broken::ask();

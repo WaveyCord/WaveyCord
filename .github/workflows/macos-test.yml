@@ -1,0 +1,36 @@
+name: macOS test
+on:
+  workflow_dispatch:
+  push:
+    branches: [macos-support]
+    paths: [src/**, Cargo.*, scripts/macos-test.sh, .github/workflows/macos-test.yml]
+jobs:
+  # What a tester gets, tried the way that a tester would.
+  test:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --locked
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "13.0"
+      - name: Pack
+        run: |
+          mkdir waveycord-mac-test
+          cp target/release/waveycord-mod target/release/libwaveycord_mod.dylib LICENSE THIRD_PARTY.md waveycord-mac-test/
+          cp -R LICENSES waveycord-mac-test/
+          cp scripts/macos-test.sh waveycord-mac-test/test.sh
+          echo "${GITHUB_SHA::7}" > waveycord-mac-test/BUILD
+          tar czf waveycord-mac-test.tar.gz waveycord-mac-test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: waveycord-mac-test
+          path: waveycord-mac-test.tar.gz
+      - name: Test
+        run: ./waveycord-mac-test/test.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report
+          path: waveycord-report.txt

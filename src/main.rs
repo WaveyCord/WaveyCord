@@ -96,6 +96,12 @@ fn run() -> io::Result<()> {
             }
             Ok(())
         }
+        // For `scripts/macos-test.sh`, as macOS comes with nothing that reads Brotli.
+        #[cfg(target_os = "macos")]
+        Some("unbrotli") => {
+            let mut from = io::stdin().lock();
+            brotli_decompressor::BrotliDecompress(&mut from, &mut io::stdout().lock())
+        }
         Some("install") => install::install(false),
         Some("uninstall") => {
             install::install(true)?;
