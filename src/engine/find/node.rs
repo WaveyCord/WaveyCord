@@ -246,21 +246,33 @@ fn colors(index: &Index, builder: usize, text_color: usize) -> Option<usize> {
     (given && written).then_some(style)
 }
 
+/// The table of methods of a view that `code` refers to.
+fn methods(index: &Index, code: &[Instruction]) -> Option<usize> {
+    code.iter()
+        .filter(|one| one.mnemonic() == Mnemonic::Lea && one.is_ip_rel_memory_operand())
+        .map(|one| one.ip_rel_memory_address() as usize)
+        .find(|methods| {
+            DRAW.iter().all(|at| {
+                let draw = index.image.word(methods + at);
+                draw.is_some_and(|draw| index.image.is_code(draw))
+            })
+        })
+}
+
 /// The view that the hook in source `file` boxes with its message's id.
 fn view(index: &Index, file: &str) -> Result<View, String> {
     let hook = one(index.naming(file), file)?;
     let boxed = index.calls(hook).into_iter().find_map(|(_, boxes)| {
         let code = index.code(boxes);
-        let methods = code
-            .iter()
-            .filter(|one| one.mnemonic() == Mnemonic::Lea && one.is_ip_rel_memory_operand())
-            .map(|one| one.ip_rel_memory_address() as usize)
-            .find(|methods| {
-                DRAW.iter().all(|at| {
-                    let draw = index.image.word(methods + at);
-                    draw.is_some_and(|draw| index.image.is_code(draw))
-                })
-            })?;
+        // Another function may be there to only move it to the heap.
+        let methods = methods(index, &code).or_else(|| {
+            let mut calls = index.calls(boxes).into_iter();
+            calls.find_map(|(_, moves)| {
+                const SHORT: usize = 0x80;
+                let short = index.function(moves)?.len() < SHORT;
+                short.then(|| methods(index, &index.code(moves))).flatten()
+            })
+        })?;
         let size = index.image.word(methods + 8)?;
         // Its first argument is the id. The view is put together elsewhere, on the
         // stack or not, but not by way of the stack pointer.

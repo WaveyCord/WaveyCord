@@ -279,12 +279,18 @@ fn heap(index: &Index, code: &[Instruction]) -> Result<(usize, usize), String> {
             sets(&three[0], Register::EDI)
                 && sets(&three[1], Register::ESI)
                 && three[1].immediate32() == 8
-                && three[2].is_ip_rel_memory_operand()
+                && three[2].mnemonic() == Mnemonic::Call
         })
         .filter_map(|three| {
-            let slot = three[2].ip_rel_memory_address() as usize;
-            let (alloc, free) = (index.image.word(slot)?, index.image.word(slot + 8)?);
-            (index.function(alloc)?.end == free).then_some((alloc, free))
+            // It is right before what frees, whether or not they are called through a table.
+            let alloc = index.callee(&three[2])?;
+            let free = index.function(alloc)?.end;
+            let fits = !three[2].is_ip_rel_memory_operand()
+                || index
+                    .image
+                    .word(three[2].ip_rel_memory_address() as usize + 8)
+                    == Some(free);
+            fits.then_some((alloc, free))
         })
         .collect();
     one(found, "Discord's allocator")

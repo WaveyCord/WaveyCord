@@ -4,6 +4,7 @@
 //! Only Linux on x86-64 is supported. Elsewhere [`image::Image::loaded`] and
 //! the functions of [`hook`] report so.
 pub mod find;
+mod frame;
 pub mod hook;
 pub mod image;
 pub mod index;

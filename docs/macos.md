@@ -1,18 +1,18 @@
 # macOS
 
-**macOS is unfinished and untested.** Nothing here has run on a Mac, and nothing has been
-tried against a macOS build of Discord Phoenix, as none has been read yet. Plugins report
-the platform as unsupported and Discord is left as it is.
+**macOS is unfinished.** Plugins report the platform as unsupported and Discord is left as
+it is. WaveyCord has read Discord's Intel build, 2.0.102247, and 18 of its 53 parts fit. It
+has not run inside Discord on a Mac.
 
 ## Where it stands
 
 | Part | State |
 | --- | --- |
-| Reading an x86-64 Mach-O file | Written, tested on small files and on `ld64.lld` output |
-| Reading the running program | Written for Intel, compiles, never run |
-| Hooking | Written for Intel, compiles, never run |
+| Reading an x86-64 Mach-O file | Works on Discord's |
+| Reading the running program | Written for Intel, never run in Discord |
+| Hooking | Written for Intel, its tests pass on an Intel Mac |
 | Launching, installing | Written earlier (`scripts/macos-launch.sh`, `src/install.rs`), not tried |
-| Finders against Discord's macOS build | Unknown. `waveycord-mod check` can answer it on any computer |
+| Finders against Discord's macOS build | 18 of 53, see [below](#what-differs-in-discords-code) |
 | arm64 | Not started |
 | Crash guard and restarting | Partly Linux only, see [below](#other-gaps) |
 
@@ -69,6 +69,19 @@ To check on a Mac:
 Only starts are known, so a function's end includes the padding up to the next one. Finders
 that pick functions by size may need looser bounds than on Linux.
 
+## What differs in Discord's code
+
+It is the same program with the same layouts, as far as seen, but another compiler target:
+
+- All functions keep their frame in `rbp`. `src/engine/frame.rs` has the finders see that as
+  offsets from `rsp`, as on Linux.
+- Calls are direct, not through a table.
+- Small steps are more often functions of their own, such as moving a view to the heap.
+- What the Linux linker keeps once may be there several times, such as the names of icons.
+- **Some internal functions take other arguments.** What draws the settings pages has its
+  page in `rdi`, where on Linux it comes later. So a function that is found is not enough:
+  its detour has to be compared with the code too, or Discord would crash.
+
 ## Hooking
 
 `src/engine/hook/x86.rs` is shared with Linux. `hook/macos.rs` gets a page near the target
@@ -117,18 +130,12 @@ signing and hooking before arm64 is started.
 
 ## What is needed next
 
-From a Mac with Discord Canary's native client:
+1. The finders that every plugin needs: a node's typography, buttons, the settings page and
+   gateway events. `waveycord-mod check` tells how many are left, on any computer.
+2. For each detour, whether its arguments are the same.
+3. A Mac to try loading, signing and hooking in Discord itself. Then `src/api/mod.rs` and
+   `src/patches/settings.rs`, which only allow Linux, can be opened to macOS.
 
-1. The whole `.app` bundle. The launcher expects it in
-   `~/Library/Application Support/discordcanary/phoenix-<version>/`, which is not verified.
-2. `lipo -archs` of its executable, and `codesign -dvv --entitlements - <app>`.
-
-Then, on any computer:
-
-```sh
-waveycord-mod check "<app>/Contents/MacOS/<executable>" <version>
-```
-
-And on a Mac, `cargo test` (CI runs it on both architectures once a branch is pushed).
-`src/api/mod.rs` and `src/patches/settings.rs` still allow Linux only. Open them to macOS
-once `check` passes and the hooks' tests have run there.
+Discord offers its builds at the addresses in
+[discord-versions](https://github.com/WaveyCord/discord-versions), under `osx-x64` and
+`osx-arm64`: a tar, packed with Brotli, with the app in `files/`.

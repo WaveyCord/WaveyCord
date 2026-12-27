@@ -115,14 +115,13 @@ fn names(index: &Index) -> Result<Vec<String>, String> {
         .text(b"A Accessibility Achievements ")
         .into_iter()
         .flat_map(|at| index.references(at).map(move |site| (at, site)))
-        .filter_map(|(at, site)| Some((at, length_after(index, site)?)))
-        .collect();
-    let (at, length) = one(lists, "the list of icon names")?;
-    let list = index
-        .image
-        .read(at, length)
-        .and_then(|list| std::str::from_utf8(list).ok())
-        .ok_or("the list of icon names is not text")?;
+        .filter_map(|(at, site)| index.image.read(at, length_after(index, site)?));
+    // There may be a copy for each crate that uses it.
+    let mut lists = lists.collect::<Vec<_>>();
+    lists.sort_unstable();
+    lists.dedup();
+    let list = one(lists, "the list of icon names")?;
+    let list = std::str::from_utf8(list).map_err(|_| "the list of icon names is not text")?;
     Ok(list.split(' ').map(str::to_owned).collect())
 }
 

@@ -1,5 +1,8 @@
 //! Where the program's functions are, and what refers to what.
-use super::image::{Bounds, Image, Segment};
+use super::{
+    frame::flatten,
+    image::{Bounds, Image, Segment},
+};
 use iced_x86::{Decoder, DecoderOptions, FlowControl, Instruction, OpKind, Register};
 use memchr::memmem::Finder;
 use std::{
@@ -111,7 +114,11 @@ impl Index {
             return Vec::new();
         };
         let start = range.start;
-        let decode = || decode(&self.image, range).into_iter().flatten().collect();
+        let decode = || {
+            let mut code = decode(&self.image, range).into_iter().flatten().collect();
+            flatten(&mut code);
+            code
+        };
         self.decoded.get(&start, decode).to_vec()
     }
 
@@ -191,6 +198,7 @@ impl Index {
                 .filter(|range| {
                     code.clear();
                     code.extend(decode(&self.image, range.clone()).into_iter().flatten());
+                    flatten(&mut code);
                     wanted(&code)
                 })
                 .map(|range| range.start)
