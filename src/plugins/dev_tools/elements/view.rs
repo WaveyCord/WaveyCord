@@ -9,6 +9,7 @@ use super::{
 use crate::{
     plugins::dev_tools::{
         find::{CODE, SMALL, SMALL_BOLD},
+        parts::{NAME, QUIET, TAG, VALUE, arrow, filled, indented, join},
         requests::clipped,
     },
     style::{ALIGN_CENTER, Pen},
@@ -20,20 +21,13 @@ use crate::{
 
 use std::cell::Cell;
 
-/// Of what stands for code, on dark and on light alike.
-const TAG: u32 = 0x5a9c_f8ff;
-const NAME: u32 = 0x4db6_c9ff;
-const VALUE: u32 = 0xe58a_4fff;
-const QUIET: u32 = 0x8f8f_8fff;
 const LINE: u32 = 0x8080_803d;
 const SELECTED: u32 = 0x5a9c_f840;
 const HEADER: u32 = 0x8080_8012;
 const CONTENT: u32 = 0x5a9c_f866;
 
-/// In rems: of a line of the tree, and of the bars around it.
-const HEIGHT: f32 = 1.125;
+/// In rems, of the bars around the tree.
 const BAR: f32 = 1.75;
-const STEP: f32 = 0.75;
 /// Of the page, as one of Discord's lengths.
 const SIDE: u64 = 0x3EB3_3333_0000_0002;
 
@@ -94,17 +88,6 @@ fn whole(page: &mut Page) -> Option<Div> {
     all = join(all, tools(page)?);
     all = join(all, middle);
     Some(join(all, way()?))
-}
-
-fn join(mut parent: Div, child: Div) -> Div {
-    let mut out = Div::room();
-    // SAFETY: both are ours, and given away.
-    unsafe { ui::add(&raw mut out, &raw mut parent, child) };
-    out
-}
-
-fn filled(parent: Div, texts: impl IntoIterator<Item = Option<Div>>) -> Div {
-    texts.into_iter().flatten().fold(parent, join)
 }
 
 fn bar(write: impl FnOnce(&Pen)) -> Option<Div> {
@@ -197,17 +180,6 @@ fn tree(page: &mut Page) -> Option<Div> {
     Some(tree)
 }
 
-fn indented(depth: usize, inside: Option<Div>) -> Option<Div> {
-    let row = ui::row(|pen| {
-        pen.full_width();
-        pen.tall(HEIGHT);
-        pen.no_shrink();
-        pen.align_items(ALIGN_CENTER);
-        pen.padding_left(0.5 + STEP * depth as f32);
-    })?;
-    Some(filled(row, [inside]))
-}
-
 /// An element like a tag, which selects it when pressed, and what opens or closes it.
 fn branch(line: Line, chosen: bool) -> Option<Div> {
     let Line {
@@ -222,19 +194,8 @@ fn branch(line: Line, chosen: bool) -> Option<Div> {
         // SAFETY: ours, until it is given away.
         unsafe { ui::restyle(&raw mut row, |pen| pen.background(SELECTED)) };
     }
-    let mut arrow = ui::row(|pen| {
-        pen.square_rems(0.875);
-        pen.no_shrink();
-    })?;
-    if let Some(open) = open {
-        let icon = if open {
-            "ChevronSmallDown"
-        } else {
-            "ChevronSmallRight"
-        };
-        if let Some(mut icon) = kit::small_icon(icon, 12.0, QUIET) {
-            ui::push_child(&mut arrow, &mut icon);
-        }
+    let mut arrow = arrow(open)?;
+    if open.is_some() {
         let id = id.clone();
         let name = format!("elements-arrow-{id}");
         arrow = kit::pressable(&name, arrow, move |app| {

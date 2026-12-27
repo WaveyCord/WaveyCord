@@ -74,11 +74,11 @@ pub(crate) static PATCH: Patch<Panes> = Patch {
 };
 
 /// `text` in one of Mana's styles and in `color`, as `0xRRGGBBAA`, on a line of its own.
-pub(super) fn text(text: &str, style: u32, color: u32) -> Option<Div> {
+pub(in super::super) fn text(text: &str, style: u32, color: u32) -> Option<Div> {
     let (dress, fill) = (STYLE.get()?, TEXT.get()?);
     let mut plain = ui::row(|pen| pen.no_shrink())?;
     let (mut dressed, mut out) = (Div::room(), Div::room());
-    let mut text = SharedString::new(ui::keep(text));
+    let mut text = SharedString::fresh(text);
     // SAFETY: Discord's own builders, each with room for what it makes, which take the rest.
     unsafe {
         dress(&raw mut dressed, &raw mut plain, style);

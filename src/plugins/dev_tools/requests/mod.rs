@@ -7,16 +7,21 @@ mod table;
 mod tools;
 
 use super::{
+    details,
     find::{Requests, requests},
     patch::enabled,
 };
 use crate::{
+    api::{
+        App,
+        messages::{self, ViewId},
+    },
     engine::patch::{Patch, call, function, keep},
     ui::{self, AnyElement, Div},
 };
 pub(super) use noise::PATCH as NOISE;
 use std::{cell::Cell, ffi::c_void, sync::OnceLock};
-pub(super) use table::PATCH as TABLE;
+pub(super) use table::{PATCH as TABLE, let_go};
 pub(super) use tools::PATCH as TOOLS;
 
 type PageFn = unsafe extern "C" fn(*mut Div, *mut c_void, *mut c_void, *mut c_void) -> *mut Div;
@@ -40,6 +45,8 @@ static CLIP: OnceLock<ClipFn> = OnceLock::new();
 thread_local! {
     /// What the page is being drawn with: itself, its window and its context.
     pub(super) static DRAWING: Cell<Option<[*mut c_void; 3]>> = const { Cell::new(None) };
+    /// The view that the page is in.
+    static VIEW: Cell<Option<ViewId>> = const { Cell::new(None) };
     /// The tabs over the details, until what goes before them is there.
     static HELD: Cell<Option<Div>> = const { Cell::new(None) };
 }
@@ -61,6 +68,13 @@ pub(crate) static PATCH: Patch<Requests> = Patch {
     ..Patch::BASE
 };
 
+/// Draws the page again.
+pub(super) fn again(app: &App) {
+    if let Some(view) = VIEW.get() {
+        app.redraw_view(view);
+    }
+}
+
 /// `div`, with what does not fit in it out of sight, if that can be had.
 pub(super) fn clipped(mut div: Div) -> Div {
     let Some(clip) = CLIP.get() else {
@@ -79,7 +93,11 @@ unsafe extern "C" fn page_detour(
     context: *mut c_void,
 ) -> *mut Div {
     if enabled() {
-        unsafe { noise::prepare(page, context) };
+        // SAFETY: the live ones that the page is about to be drawn with.
+        unsafe {
+            VIEW.set(messages::current_view(window.cast()));
+            noise::prepare(page, context);
+        }
     }
     DRAWING.set(enabled().then_some([page, window, context]));
     let drawn = unsafe { PAGE.wait()(out, page, window, context) };
@@ -136,6 +154,7 @@ unsafe extern "C" fn list_detour(out: *mut Div, page: *mut Div, list: *mut c_voi
         let mut both = Div::room();
         ui::add(&raw mut both, &raw mut row, clipped);
         let mut details = AnyElement::empty();
+        details::select(state);
         DETAILS.wait()(&raw mut details, state, window, context);
         columns::narrow(!details.is_empty());
         if !details.is_empty() {
@@ -205,6 +224,18 @@ unsafe extern "C" fn close_detour(out: *mut Div, bar: *mut Div, button: *mut c_v
         };
         let mut first = Div::room();
         CLOSE.wait()(&raw mut first, bar, button);
-        TABS.wait()(out, &raw mut first, (&raw mut tabs).cast())
+        // SAFETY: what the page is being drawn with.
+        let tools = DRAWING
+            .get()
+            .and_then(|[_, window, context]| details::tools(window, context));
+        let (Some(tools), Some(mut both)) = (tools, ui::full_column()) else {
+            return TABS.wait()(out, &raw mut first, (&raw mut tabs).cast());
+        };
+        // There is no room for more next to the tabs, so it goes below.
+        ui::restyle(&raw mut both, |pen| pen.no_shrink());
+        let (mut above, mut half) = (Div::room(), Div::room());
+        TABS.wait()(&raw mut above, &raw mut first, (&raw mut tabs).cast());
+        ui::add(&raw mut half, &raw mut both, above);
+        ui::add(out, &raw mut half, tools)
     }
 }

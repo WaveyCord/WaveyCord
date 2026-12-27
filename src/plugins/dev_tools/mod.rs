@@ -1,9 +1,13 @@
 //! Opens Discord's own developer tools, which only its staff get to see otherwise.
 mod address;
+mod copy;
+mod details;
 mod elements;
 mod find;
+mod originals;
 mod overrides;
 mod page;
+mod parts;
 mod patch;
 mod requests;
 mod settings;
@@ -33,6 +37,9 @@ pub const PLUGIN: Plugin = Plugin {
         &requests::TABLE,
         &requests::NOISE,
         &requests::TOOLS,
+        &originals::PATCH,
+        &details::PATCH,
+        &copy::PATCH,
         &elements::PATCH,
         &elements::MARKS,
         &elements::PICKS,

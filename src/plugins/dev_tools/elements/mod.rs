@@ -20,7 +20,7 @@ use crate::{
     ui::{self, Div, SharedString, kit},
 };
 pub(super) use highlight::PATCH as MARKS;
-pub(super) use panes::PATCH as PANES;
+pub(super) use panes::{PATCH as PANES, text};
 pub(super) use pick::PATCH as PICKS;
 use std::{
     cell::{Cell, RefCell},

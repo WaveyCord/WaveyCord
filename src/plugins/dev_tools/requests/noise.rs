@@ -1,6 +1,6 @@
 //! Leaves out of the list what Discord asks for all the time and nobody looks for.
+use super::again;
 use crate::{
-    api::messages::{self, ViewId},
     engine::patch::{Patch, function, keep},
     plugins::dev_tools::{
         find::{Matches, matches},
@@ -33,8 +33,6 @@ static ADDRESS: OnceLock<usize> = OnceLock::new();
 thread_local! {
     /// Whether what is listed was chosen by another setting.
     static CHANGED: Cell<bool> = const { Cell::new(false) };
-    /// The view that the page is in.
-    static VIEW: Cell<Option<ViewId>> = const { Cell::new(None) };
 }
 
 pub(crate) static PATCH: Patch<Matches> = Patch {
@@ -96,17 +94,12 @@ pub(super) unsafe fn prepare(page: *mut c_void, context: *mut c_void) {
 pub(super) unsafe fn button(window: *mut c_void, context: *mut c_void) -> Option<Div> {
     REFILTER.get()?;
     // SAFETY: a context starts with the app.
-    let app = unsafe {
-        VIEW.set(messages::current_view(window.cast()));
-        context.cast::<*mut c_void>().read()
-    };
+    let app = unsafe { context.cast::<*mut c_void>().read() };
     let draw = |page: &mut kit::Page| {
         let choice = Choice::new("noise", "Hide noise", hidden(), |app| {
             SETTINGS.change(|settings| settings.noise = !settings.noise);
             CHANGED.set(true);
-            if let Some(view) = VIEW.get() {
-                app.redraw_view(view);
-            }
+            again(app);
         });
         if let Some(button) = page.small(choice) {
             page.whole(button);

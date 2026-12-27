@@ -104,13 +104,24 @@ pub(crate) static PATCH: Patch<Table> = Patch {
 unsafe fn change(text: *mut SharedString, to: &str) {
     // SAFETY: a live text that is given away to who calls this.
     unsafe {
-        let mut before = text.replace(SharedString::new(ui::keep(to)));
-        before.release(|shared| {
-            if let Some(free) = FREE.get() {
-                free(shared);
-            }
-        });
+        let before = text.replace(SharedString::new(ui::keep(to)));
+        let_go(before);
     }
+}
+
+/// Lets go of a text of Discord's.
+///
+/// # Safety
+/// It is a live one that was given away to who calls this.
+pub(in super::super) unsafe fn let_go(mut text: SharedString) {
+    let free = |shared| {
+        if let Some(free) = FREE.get() {
+            // SAFETY: as this expects it, once nobody else has it.
+            unsafe { free(shared) };
+        }
+    };
+    // SAFETY: as for this function.
+    unsafe { text.release(free) };
 }
 
 unsafe extern "C" fn head_detour(

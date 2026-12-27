@@ -74,6 +74,20 @@ pub fn row(write: impl FnOnce(&Pen)) -> Option<Div> {
     Some(styled(symbols.style.as_ref()?, element(symbols), write))
 }
 
+/// `div` as an element of any kind.
+pub fn any(mut div: Div) -> Option<AnyElement> {
+    let symbols = SYMBOLS.get()?;
+    let mut out = AnyElement::empty();
+    // SAFETY: Discord's own function, with room for one and what it takes over.
+    unsafe {
+        std::mem::transmute::<usize, AnyFn>(symbols.div_into_any)(
+            (&raw mut out).cast(),
+            &raw mut div,
+        );
+    }
+    Some(out)
+}
+
 /// Changes the style of a `div` of Discord's.
 ///
 /// # Safety
