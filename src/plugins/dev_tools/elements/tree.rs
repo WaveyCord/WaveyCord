@@ -1,4 +1,5 @@
 //! The elements, from what GPUI writes of them for those who debug screen readers.
+use super::highlight::Bounds;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
@@ -26,6 +27,12 @@ pub(super) struct Line {
 }
 
 impl Element {
+    /// Whether it is open before it was ever turned, `depth` deep.
+    fn usual(&self, depth: usize) -> bool {
+        const OPEN: usize = 3;
+        depth < OPEN || self.children.len() == 1
+    }
+
     /// Like a tag of HTML, with its label.
     fn text(&self) -> String {
         const MOST: usize = 80;
@@ -89,7 +96,6 @@ impl Tree {
     /// Those in open ones. The first few levels are open, and so are those with just one
     /// in them; the ones in `turned` are the other way around.
     pub(super) fn lines(&self, turned: &HashSet<String>) -> Vec<Line> {
-        const OPEN: usize = 3;
         let mut lines = Vec::new();
         let mut seen = HashSet::new();
         let mut left = self
@@ -103,8 +109,7 @@ impl Tree {
                 continue;
             };
             let count = element.children.len();
-            let usual = depth < OPEN || count == 1;
-            let open = (count > 0).then(|| usual != turned.contains(id));
+            let open = (count > 0).then(|| element.usual(depth) != turned.contains(id));
             if open == Some(true) {
                 left.extend(element.children.iter().rev().map(|id| (id, depth + 1)));
             }
@@ -140,6 +145,71 @@ impl Tree {
             }
         }
         lines
+    }
+
+    /// The innermost element at a point, of those on top. What is in an element is no larger
+    /// to the eye than that, and later ones are over earlier ones.
+    pub(super) fn at(&self, at: [f32; 2], bounds: &HashMap<u64, Bounds>) -> Option<String> {
+        let mut seen = HashSet::new();
+        let mut roots = self.roots.iter().rev();
+        roots.find_map(|root| self.hit(root, at, bounds, &mut seen))
+    }
+
+    fn hit<'a>(
+        &'a self,
+        id: &'a str,
+        at: [f32; 2],
+        bounds: &HashMap<u64, Bounds>,
+        seen: &mut HashSet<&'a str>,
+    ) -> Option<String> {
+        let element = self.elements.get(id).filter(|_| seen.insert(id))?;
+        let own = id.parse().ok().and_then(|id| bounds.get(&id));
+        let within = own.map(|&[x, y, width, height]| {
+            (x..x + width).contains(&at[0]) && (y..y + height).contains(&at[1])
+        });
+        if within == Some(false) {
+            return None;
+        }
+        let mut inner = element.children.iter().rev();
+        let inner = inner.find_map(|child| self.hit(child, at, bounds, seen));
+        // An empty one that says nothing is likely to be over something that does.
+        let says = !element.children.is_empty() || !element.label.is_empty();
+        inner.or_else(|| (within == Some(true) && says).then(|| id.to_owned()))
+    }
+
+    /// What to turn for just those around `id` to be open.
+    pub(super) fn reveal(&self, id: &str) -> HashSet<String> {
+        let mut around = HashMap::new();
+        for (parent, element) in &self.elements {
+            around.extend(
+                element
+                    .children
+                    .iter()
+                    .map(|child| (child.as_str(), parent)),
+            );
+        }
+        let mut path = HashSet::new();
+        let mut inner = id;
+        while let Some(&parent) = around
+            .get(inner)
+            .filter(|parent| path.insert(parent.as_str()))
+        {
+            inner = parent;
+        }
+        let mut turned = HashSet::new();
+        let mut seen = HashSet::new();
+        let mut left = self.roots.iter().map(|root| (root, 0)).collect::<Vec<_>>();
+        while let Some((id, depth)) = left.pop() {
+            let Some(element) = self.elements.get(id).filter(|_| seen.insert(id)) else {
+                continue;
+            };
+            let open = path.contains(id.as_str());
+            if element.usual(depth) != open {
+                turned.insert(id.clone());
+            }
+            left.extend(element.children.iter().map(|child| (child, depth + 1)));
+        }
+        turned
     }
 
     /// An element as it shows, and all else that is known of it.
@@ -195,5 +265,16 @@ mod tests {
             details.contains(&"on action: Click, Focus".to_owned()),
             "{details:?}"
         );
+    }
+
+    #[test]
+    fn a_point_is_in_the_innermost_element() {
+        let tree = Tree::read(WRITTEN.as_bytes()).unwrap();
+        let bounds = [(1, [0.0, 0.0, 100.0, 100.0]), (2, [10.0, 10.0, 20.0, 20.0])];
+        let bounds = HashMap::from(bounds);
+        assert_eq!(tree.at([15.0, 15.0], &bounds).as_deref(), Some("2"));
+        assert_eq!(tree.at([50.0, 50.0], &bounds).as_deref(), Some("1"));
+        assert_eq!(tree.at([500.0, 5.0], &bounds), None);
+        assert_eq!(texts(&tree.lines(&tree.reveal("2"))).len(), 3);
     }
 }

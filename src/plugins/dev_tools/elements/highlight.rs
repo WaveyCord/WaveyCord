@@ -5,10 +5,10 @@ use crate::{
     plugins::dev_tools::find::{Highlight, NODE, highlight},
     ui::{Div, SharedString},
 };
-use std::{ffi::c_void, mem::MaybeUninit, slice, sync::OnceLock};
+use std::{collections::HashMap, ffi::c_void, mem::MaybeUninit, slice, sync::OnceLock};
 
 /// `x`, `y`, and how wide and high.
-type Bounds = [f32; 4];
+pub(super) type Bounds = [f32; 4];
 
 #[repr(C)]
 struct Mark {
@@ -93,7 +93,10 @@ pub(super) unsafe fn mark(id: &str, label: &str, app: *mut c_void) {
     let Some(set) = SET.get().filter(|_| !window.is_null()) else {
         return;
     };
-    let bounds = id.parse().ok().and_then(|id| unsafe { bounds(window, id) });
+    let bounds = id
+        .parse()
+        .ok()
+        .and_then(|id| unsafe { all(window) }.remove(&id));
     let mut mark = bounds.map_or_else(nothing, |bounds| {
         MaybeUninit::new(Mark {
             label: SharedString::new(crate::ui::keep(label)),
@@ -104,32 +107,49 @@ pub(super) unsafe fn mark(id: &str, label: &str, app: *mut c_void) {
     unsafe { set(&raw mut mark, window.cast_mut().cast(), app) };
 }
 
-/// Where the element `id` was when `window` was last drawn, in units of the window.
-unsafe fn bounds(window: *const u8, id: u64) -> Option<Bounds> {
-    /// What is known of an element: a kind, then as much as the largest takes.
-    type Property = [u64; 5];
-    const BOUNDS: u8 = 0x19;
-    let (at, scale) = (*NODES.get()?, *SCALE.get()?);
-    // SAFETY: the live window's own `Vec` of elements, in each of which are its id and
-    // another `Vec` of what is known of it.
+/// Where each element was when `window` was last drawn, by its id, in units of the window.
+///
+/// # Safety
+/// It is Discord's live window, on its thread, or null.
+pub(super) unsafe fn all(window: *const u8) -> HashMap<u64, Bounds> {
+    let (Some(&at), Some(&scale)) = (NODES.get(), SCALE.get()) else {
+        return HashMap::new();
+    };
+    if window.is_null() {
+        return HashMap::new();
+    }
+    // SAFETY: the live window's own `Vec` of elements.
     unsafe {
         let scale = window.add(scale).cast::<f32>().read();
         let [start, count] = window.add(at).cast::<[usize; 2]>().read();
         if start == 0 || count > 1 << 20 {
-            return None;
+            return HashMap::new();
         }
         let nodes = (0..count).map(|node| start + node * NODE);
-        let mut nodes = nodes.map(|at| std::ptr::with_exposed_provenance::<[usize; 4]>(at).read());
-        let [_, _, known, count] = nodes.find(|node| node[0] as u64 == id)?;
+        nodes.filter_map(|node| bounds(node, scale)).collect()
+    }
+}
+
+/// The id of the element at `node`, and where it is.
+///
+/// # Safety
+/// It is a live one. In it are its id and a `Vec` of what is known of it.
+unsafe fn bounds(node: usize, scale: f32) -> Option<(u64, Bounds)> {
+    /// What is known of an element: a kind, then as much as the largest takes.
+    type Property = [u64; 5];
+    const BOUNDS: u8 = 0x19;
+    let known = unsafe {
+        let [id, _, known, count] = std::ptr::with_exposed_provenance::<[usize; 4]>(node).read();
         if known == 0 || count > 1 << 8 {
             return None;
         }
         let known = std::ptr::with_exposed_provenance::<Property>(known);
         let mut known = slice::from_raw_parts(known, count).iter();
-        let found = known.find(|property| property[0] as u8 == BOUNDS)?;
-        let [_, x0, y0, x1, y1] = found.map(|edge| f64::from_bits(edge) as f32 / scale);
-        let bounds = [x0, y0, x1 - x0, y1 - y0];
-        let shown = bounds.iter().all(|it| it.is_finite()) && bounds[2] > 0.0 && bounds[3] > 0.0;
-        shown.then_some(bounds)
-    }
+        (id, known.find(|property| property[0] as u8 == BOUNDS)?)
+    };
+    let (id, [_, edges @ ..]) = known;
+    let [x0, y0, x1, y1] = edges.map(|edge| f64::from_bits(edge) as f32 / scale);
+    let bounds = [x0, y0, x1 - x0, y1 - y0];
+    let shown = bounds.iter().all(|it| it.is_finite()) && bounds[2] > 0.0 && bounds[3] > 0.0;
+    shown.then_some((id as u64, bounds))
 }

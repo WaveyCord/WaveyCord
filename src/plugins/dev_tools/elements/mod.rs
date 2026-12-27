@@ -1,5 +1,6 @@
 //! A page of all elements of Discord's window, in the room of a page nobody needs.
 mod highlight;
+mod pick;
 mod tree;
 
 use super::{
@@ -20,6 +21,7 @@ use crate::{
     },
 };
 pub(super) use highlight::PATCH as MARKS;
+pub(super) use pick::PATCH as PICKS;
 use std::{
     cell::{Cell, RefCell},
     collections::HashSet,
@@ -225,10 +227,17 @@ fn draw(page: &mut Page) {
         page.changing();
         return;
     }
-    page.buttons(vec![Choice::new("refresh", "Refresh", false, |app| {
+    let mut buttons = vec![Choice::new("refresh", "Refresh", false, |app| {
         mark(app);
         again(app);
-    })]);
+    })];
+    if let Some(picking) = pick::picking() {
+        buttons.push(Choice::new("pick", "Pick an element", picking, |app| {
+            pick::turn(app);
+            again(app);
+        }));
+    }
+    page.buttons(buttons);
     if let Some((element, details)) = details {
         page.divider();
         page.heading(&element);
