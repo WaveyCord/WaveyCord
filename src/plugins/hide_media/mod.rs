@@ -121,7 +121,13 @@ fn place(message: &Message) -> Place {
         let shown = &message.json[name];
         !shown.is_null() && shown.as_array().is_none_or(|list| !list.is_empty())
     });
-    if more { Place::Below } else { Place::Within }
+    // The line above a reply or a command's answer makes it tall enough without an empty one.
+    let headed = matches!(message.json["type"].as_u64(), Some(19 | 20 | 23));
+    if more || headed {
+        Place::Below
+    } else {
+        Place::Within
+    }
 }
 
 /// How a view of `message`'s media draws, with the note where it is `noted`.

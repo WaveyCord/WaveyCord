@@ -28,6 +28,10 @@ message(links.id, ada, 'Read https://example.com/page?utm_source=test&keep=1', {
 message(dm.id, bob, 'Hello from a direct message', { time: minutes(3) })
 for (const c of [...channels, dm]) c.last_message_id = messages.get(c.id)?.at(-1).id ?? null
 
+// The account is one of those that may use Phoenix: `2026-11-phoenix-app-access` and
+// `2026-12-phoenix-app-access-desktop`, by the murmur3 hash of their names, at variant 1.
+const PHOENIX = [[437195989, 1], [3746822912, 1]]
+
 const ready = () => ({
   v: 9, user: me, users: [ada, bob], session_id: 'harness', session_type: 'normal', static_client_session_id: 'harness', auth_session_id_hash: 'aGFybmVzcw==', resume_gateway_url: 'wss://gateway.discord.gg', _trace: ['harness'], api_code_version: 1,
   guilds: [{
@@ -39,7 +43,7 @@ const ready = () => ({
   merged_members: [[member(me.id)]], private_channels: [dm], relationships: [{ id: bob.id, user_id: bob.id, type: 1, nickname: null, since: '2024-01-01T00:00:00.000000+00:00', is_spam_request: false, user_ignored: false }],
   read_state: { version: 1, partial: false, entries: [...channels.slice(1), dm].map(c => ({ id: c.id, last_message_id: c.last_message_id, mention_count: 0, flags: 0, last_viewed: null, last_pin_timestamp: '1970-01-01T00:00:00+00:00' })) },
   user_guild_settings: { version: 0, partial: false, entries: [] }, user_settings_proto: '', guild_join_requests: [], connected_accounts: [], pending_payments: [], sessions: [{ session_id: 'harness', status: 'online', client_info: { client: 'desktop', os: 'linux', version: 0 }, activities: [], active: true }],
-  experiments: [], guild_experiments: [], apex_experiments: {}, analytics_token: '', geo_ordered_rtc_regions: [], country_code: 'US', friend_suggestion_count: 0, consents: { personalization: { consented: false } }, tutorial: null, tos: { unaccepted: false }, broadcaster_user_ids: [], notification_settings: { flags: 0 }, explicit_content_scan_version: 2, notes: {}, feature_settings: {}, game_relationships: [], linked_users: [], av_sf_protocol_floor: -1,
+  experiments: [], guild_experiments: [], apex_experiments: { assignments: { 1: { [me.id]: { assignments: PHOENIX } } } }, analytics_token: '', geo_ordered_rtc_regions: [], country_code: 'US', friend_suggestion_count: 0, consents: { personalization: { consented: false } }, tutorial: null, tos: { unaccepted: false }, broadcaster_user_ids: [], notification_settings: { flags: 0 }, explicit_content_scan_version: 2, notes: {}, feature_settings: {}, game_relationships: [], linked_users: [], av_sf_protocol_floor: -1,
 })
 const presence = (id, status, client_status) => ({ user: { id }, user_id: id, status, client_status, activities: [], processed_at_timestamp: 0 })
 const people = [presence(ada.id, 'online', { mobile: 'online' }), presence(bob.id, 'idle', { desktop: 'idle' })]

@@ -11,5 +11,15 @@ discord=$!
 # Finding what to change takes Waveycord a while, more so with several boxes at once.
 for _ in $(seq 400); do grep -qs "^GATEWAY < 2" /out/requests.log && break; sleep 0.1; done
 sleep "$SECONDS_TO_RUN"
-import -window root /out/end.png
+
+# For the steps of a test, in pixels of the picture.
+shot() { import -window root "/out/$1.png"; }
+move() { xdotool mousemove "$1" "$2"; sleep 0.4; }
+click() { move "$1" "$2"; xdotool click "${3:-1}"; sleep "${4:-0.6}"; }
+key() { xdotool key "$1"; sleep 0.5; }
+# Has the server tell of an event: `event MESSAGE_DELETE '{"id":"1",…}'`.
+event() { curl -s --cacert /tls/ca.pem -d "[\"$1\",$2]" https://discord.com/api/v9/harness > /dev/null; sleep 0.5; }
+world() { curl -s --cacert /tls/ca.pem https://discord.com/api/v9/harness/world; }
+if [ -f /steps.sh ]; then . /steps.sh; fi
+shot end
 if kill -0 $discord; then echo running; else echo "Discord is gone"; fi > /out/state 2>&1

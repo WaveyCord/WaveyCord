@@ -43,14 +43,22 @@ Discord gives the original. `waveycord-mod check` tries all of them against a ve
 
 ## Try it without your account
 
-`harness/run.sh DISCORD OUT` runs an unpacked `phoenix-…` folder with Waveycord in a box:
-offline, with an empty home, on a screen that nobody sees. `harness/server.js` answers in
-place of Discord's servers and signs in a made-up account, whose server, people and messages
-are in `harness/world.js`. `OUT` gets the logs and a picture. It needs `bwrap`,
-`kwin_wayland`, `Xwayland`, `import`, `openssl` and `node`, and `waveycord-mod prepare` first.
+`harness/run.sh DISCORD OUT [STEPS]` runs an unpacked `phoenix-…` folder with Waveycord in
+a box: offline, with an empty home, on a screen that nobody sees. `harness/server.js` answers
+in place of Discord's servers and signs in a made-up account, whose server, people and
+messages are in `harness/world.js`. `OUT` gets the logs and pictures. It needs `bwrap`,
+`kwin_wayland`, `Xwayland`, `import`, `xdotool`, `curl`, `openssl` and `node`, and
+`waveycord-mod prepare` first.
 
-It shows whether plugins load and what they do with events. Discord does not yet let the
-made-up account past its "No Access" page, so what is behind that cannot be tried this way.
+`STEPS` is a script with what to do once signed in, such as
+
+```bash
+click 38 108          # Opens the server.
+event MESSAGE_DELETE '{"id":"…","channel_id":"2000000000000000011"}'
+shot deleted          # Leaves OUT/deleted.png.
+```
+
+Settings to start with go in `OUT/home/.config/waveycord-mod`.
 
 ## Add a plugin
 
