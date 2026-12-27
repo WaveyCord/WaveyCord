@@ -82,17 +82,29 @@ if ((do_build)); then
         echo "--build needs a source checkout (Cargo.toml not found in $repo)." >&2
         exit 1
     fi
-    if [[ $host_arch == arm64 ]]; then
-        if ! rustup target list --installed 2>/dev/null | grep -qx x86_64-apple-darwin; then
-            echo "Installing Rust target x86_64-apple-darwin…"
-            rustup target add x86_64-apple-darwin
+    (
+        cd "$repo"
+        if [[ $host_arch == arm64 ]]; then
+            if ! command -v rustup >/dev/null 2>&1; then
+                echo "Cross-compiling for x86_64 needs rustup (Homebrew's standalone rust only includes arm64)." >&2
+                exit 1
+            fi
+            if ! rustup target list --installed 2>/dev/null | grep -qx x86_64-apple-darwin; then
+                echo "Installing Rust target x86_64-apple-darwin…"
+                rustup target add x86_64-apple-darwin
+            fi
+            # Use rustup's toolchain directly so a standalone Homebrew cargo/rustc earlier in PATH does not shadow it.
+            if rustup_cargo=$(rustup which cargo 2>/dev/null); then
+                export PATH="$(dirname "$rustup_cargo"):$PATH"
+                unset RUSTC
+            fi
+            echo "Building WaveyCord for x86_64-apple-darwin…"
+            MACOSX_DEPLOYMENT_TARGET=13.0 cargo build --release --locked --target x86_64-apple-darwin
+        else
+            echo "Building WaveyCord…"
+            MACOSX_DEPLOYMENT_TARGET=13.0 cargo build --release --locked
         fi
-        echo "Building WaveyCord for x86_64-apple-darwin…"
-        (cd "$repo" && MACOSX_DEPLOYMENT_TARGET=13.0 cargo build --release --locked --target x86_64-apple-darwin)
-    else
-        echo "Building WaveyCord…"
-        (cd "$repo" && MACOSX_DEPLOYMENT_TARGET=13.0 cargo build --release --locked)
-    fi
+    )
 fi
 
 # Find an x86_64 dylib first, before downloading anything.
