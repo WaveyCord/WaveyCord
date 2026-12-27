@@ -2,6 +2,11 @@
 use super::x86::{PAGE, REACH, STEP};
 use std::ffi::c_void;
 
+/// What memory may be used for.
+pub(super) const READ: i32 = libc::PROT_READ;
+pub(super) const WRITE: i32 = libc::PROT_WRITE;
+pub(super) const EXECUTE: i32 = libc::PROT_EXEC;
+
 /// A writable page near `target`, to be sealed with [`seal`].
 pub(super) fn page_near(target: usize) -> Result<usize, String> {
     let page = target & !(PAGE - 1);

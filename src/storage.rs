@@ -1,7 +1,7 @@
 //! The files plugins keep, in `~/.config/waveycord-mod`.
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
-    env, fs,
+    fs,
     io::{self, Write},
     path::PathBuf,
     sync::{Mutex, MutexGuard, OnceLock, PoisonError},
@@ -57,14 +57,7 @@ impl<T: Clone + Default + Serialize + DeserializeOwned> Kept<T> {
 }
 
 fn directory(plugin: &str) -> io::Result<PathBuf> {
-    let base = match env::var_os("XDG_CONFIG_HOME") {
-        Some(path) => PathBuf::from(path),
-        None => {
-            PathBuf::from(env::var_os("HOME").ok_or_else(|| io::Error::other("HOME is not set"))?)
-                .join(".config")
-        }
-    };
-    Ok(base.join("waveycord-mod").join(plugin))
+    Ok(crate::guard::config()?.join(crate::guard::OWN).join(plugin))
 }
 
 pub fn read(plugin: &str, name: &str) -> io::Result<String> {

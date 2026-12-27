@@ -2,6 +2,7 @@
 //! lookups without running it, rebuilt from its file.
 mod elf;
 mod macho;
+mod pe;
 pub use elf::build_ids;
 
 use std::{io, path::Path};
@@ -33,6 +34,8 @@ pub enum Bounds {
     /// Where each function starts, in order. One ends where the next starts, or with
     /// its segment.
     Starts(Vec<usize>),
+    /// Where each function starts and ends, in order.
+    Ranges(Vec<(usize, usize)>),
     /// The program says nothing of it.
     Unknown,
 }
@@ -45,17 +48,23 @@ pub struct Image {
 }
 
 impl Image {
-    #[cfg(not(all(any(target_os = "linux", target_os = "macos"), target_arch = "x86_64")))]
+    #[cfg(not(all(
+        any(target_os = "linux", target_os = "macos", target_os = "windows"),
+        target_arch = "x86_64"
+    )))]
     pub fn loaded() -> Result<Self, String> {
         Err(super::UNSUPPORTED.into())
     }
 
-    /// The x86-64 program at `path`, an ELF or a Mach-O, laid out and relocated as if
-    /// loaded where it asks to be. Of a universal Mach-O the x86-64 part is read.
+    /// The x86-64 program at `path`, an ELF, a PE or a Mach-O, laid out and relocated as
+    /// if loaded where it asks to be. Of a universal Mach-O the x86-64 part is read.
     pub fn open(path: &Path) -> io::Result<Self> {
         let file = std::fs::read(path)?;
         if file.starts_with(b"\x7fELF") {
             Self::elf(&file)
+        } else if file.starts_with(b"MZ") {
+            // Kept for good: most sections are read where the file has them.
+            Self::pe(file.leak())
         } else {
             Self::macho(&file)
         }

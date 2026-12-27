@@ -38,8 +38,12 @@ fn here(seconds: i64) -> Option<libc::tm> {
     // SAFETY: plain numbers, for which nothing is a value too.
     let mut here = unsafe { std::mem::zeroed::<libc::tm>() };
     // SAFETY: both are live, and it keeps neither.
-    let done = unsafe { libc::localtime_r(&raw const seconds, &raw mut here) };
-    (!done.is_null()).then_some(here)
+    #[cfg(not(target_os = "windows"))]
+    let done = !unsafe { libc::localtime_r(&raw const seconds, &raw mut here) }.is_null();
+    // Windows has it under another name, and takes the two the other way around.
+    #[cfg(target_os = "windows")]
+    let done = unsafe { libc::localtime_s(&raw mut here, &raw const seconds) } == 0;
+    done.then_some(here)
 }
 
 pub(super) fn said(here: &libc::tm) -> Option<String> {

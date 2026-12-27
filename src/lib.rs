@@ -41,4 +41,5 @@ pub fn needing(part: &engine::patch::Fit) -> Vec<&'static str> {
 #[used]
 #[cfg_attr(target_os = "linux", unsafe(link_section = ".init_array"))]
 #[cfg_attr(target_os = "macos", unsafe(link_section = "__DATA,__mod_init_func"))]
+#[cfg_attr(target_os = "windows", unsafe(link_section = ".CRT$XCU"))]
 static INIT: extern "C" fn() = native::initialize;

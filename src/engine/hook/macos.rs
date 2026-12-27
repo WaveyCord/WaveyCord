@@ -3,6 +3,11 @@
 use super::x86::{PAGE, REACH, STEP, overwrite};
 use std::ffi::c_void;
 
+/// What memory may be used for.
+pub(super) const READ: i32 = libc::PROT_READ;
+pub(super) const WRITE: i32 = libc::PROT_WRITE;
+pub(super) const EXECUTE: i32 = libc::PROT_EXEC;
+
 /// Gives the writer its own copy of the pages, which raises what they may be used
 /// for. A program's code may not be written otherwise.
 const COPY: i32 = 0x10;

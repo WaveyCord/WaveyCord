@@ -1,5 +1,7 @@
 #[cfg(target_os = "linux")]
 use std::os::unix::fs::symlink;
+// Windows has no shortcut of ours yet.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::{fs, path::PathBuf, process::Command};
 
 #[cfg(target_os = "linux")]

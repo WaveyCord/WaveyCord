@@ -15,6 +15,7 @@ on disk.
 | --- | --- |
 | Linux, x86-64 | Supported and locally tested |
 | macOS | Unfinished and untested. The mod reports that it is unsupported and leaves Discord alone. `launch` there runs a re-signed copy of Discord with some protections off, see [docs/macos.md](docs/macos.md) |
+| Windows, x86-64 | Unfinished. It builds and reads Discord's program, but cannot be loaded into Discord yet, see [docs/windows.md](docs/windows.md) |
 
 Before you use it, know that:
 
