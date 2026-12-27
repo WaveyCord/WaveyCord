@@ -8,8 +8,8 @@ use iced_x86::{FlowControl, Mnemonic, OpKind, Register};
 /// `align` and one method.
 pub const ON_DISPATCH_SLOT: usize = 0x20;
 
-/// The `WsMessage` variant that carries text.
-pub const TEXT_TAG: u64 = 2;
+/// What dispatching an event gives when nothing went wrong.
+pub const DISPATCHED: i32 = -1;
 
 pub struct Stream {
     pub poll_next: usize,
@@ -20,12 +20,15 @@ pub struct Stream {
 pub struct Gateway {
     /// `register(client, observer, vtable)` of an observer of dispatches.
     pub register: usize,
+    /// `dispatch(out, &client, &event, bool)` of an event's name and its data as JSON.
+    pub dispatch: usize,
     pub streams: Vec<Stream>,
 }
 
 pub fn find(index: &Index) -> Result<Gateway, String> {
     Ok(Gateway {
         register: register(index)?,
+        dispatch: dispatch(index)?,
         streams: streams(index)?,
     })
 }
@@ -42,6 +45,16 @@ fn register(index: &Index) -> Result<usize, String> {
         }
     }
     one(targets, "the dispatch observers' registration")
+}
+
+/// The function that has the stores read one event, then tells the observers of it and that
+/// it was the last. The gateway's own does so with many, in the source of connections.
+fn dispatch(index: &Index) -> Result<usize, String> {
+    let ends = index.users(b"dispatch observer panicked at a batch end");
+    let ends = one(ends, "the end of a batch of events")?;
+    let mut whole = calling(index, ends);
+    whole.retain(|&function| !names_source(index, function, "/src/client/connection.rs"));
+    one(whole, "Discord's dispatcher")
 }
 
 /// What is called next with the table loaded at `site` as its third argument.

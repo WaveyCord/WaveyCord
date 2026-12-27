@@ -15,10 +15,10 @@ enough. Update this table whenever a plugin is tried or changed.
 | AnonymiseFileNames | ✅ Works | Tried December 25, 2026, its settings too |
 | ClearURLs | ✅ Works | Tried December 25, 2026 |
 | CoreUtils | ✅ Works | Tried December 25, 2026. Not tried: the warning at the top of Experiments. Missing: the setting that puts Discord's developer menu in the toolbar |
-| DevTools | ⬜ Not tried | Written December 27, 2026 |
+| DevTools | ✅ Works | Tried December 27, 2026: opening it. Not tried: recording requests |
 | ForceOwnerCrown | ✅ Works | Tried December 26, 2026 |
 | HideMedia | ✅ Works | Tried December 25, 2026 |
-| MessageLogger | ✅ Works | Tried December 25, 2026, but for what is not tried below |
+| MessageLogger | ✅ Works | Tried December 25, 2026, but for what is not tried below. A deleted message may turn red only once something else is drawn, such as when the mouse moves over it |
 | MutedServersActivityBadge | ⬜ Not tried | Written December 26, 2026 |
 | NoMaskedUrlPaste | ✅ Works | Tried December 26, 2026 |
 | NoTypingAnimation | ✅ Works | Tried December 26, 2026 |

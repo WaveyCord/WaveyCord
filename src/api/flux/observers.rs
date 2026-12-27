@@ -72,7 +72,10 @@ pub(super) unsafe extern "C" fn register_detour(
     observer: *const u8,
     table: *const usize,
 ) {
-    let ours = std::panic::catch_unwind(|| unsafe { wrap(observer, table) });
+    let ours = std::panic::catch_unwind(|| unsafe {
+        super::dispatch::note(client.cast());
+        wrap(observer, table)
+    });
     let ours = ours.ok().flatten().unwrap_or(table);
     unsafe { REGISTER.wait()(client, observer, ours) }
 }

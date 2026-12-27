@@ -114,11 +114,8 @@ fn kept(_channel: u64, id: u64) {
     };
     if log.deleted.insert(id) {
         messages::changed(id);
-        // Not on this thread, which may be in the middle of the gateway's work.
-        std::thread::spawn(move || {
-            if let Err(error) = flux::dispatch("MESSAGE_UPDATE", &message) {
-                eprintln!("[waveycord] A deleted message shows as such later: {error}");
-            }
-        });
+        if let Err(error) = flux::dispatch("MESSAGE_UPDATE", &message) {
+            eprintln!("[waveycord] A deleted message shows as such later: {error}");
+        }
     }
 }

@@ -1,30 +1,27 @@
 //! Discord's gateway events, like `MESSAGE_CREATE`: what the Flux dispatcher
 //! carried in the old client.
 //!
-//! [`dispatch`] hands the client an event as if its gateway had sent it, so all of
-//! the client takes part. [`intercept`] stands between the client and what
+//! [`dispatch`] gives an event to Discord's own dispatcher, so all of the client takes
+//! part, as it does in one from the gateway. [`intercept`] stands between the client and what
 //! listens to events: notifications, sounds and other features. The stores have
 //! read an event by then, so dropping one does not undo it there.
+mod dispatch;
 mod event;
 mod observers;
 mod stream;
 
-use crate::{
-    api::http::memory::HEAP,
-    engine::{
-        find::gateway::{self, Gateway},
-        hook,
-        patch::{Patch, function},
-    },
+use crate::engine::{
+    find::gateway::{self, Gateway},
+    hook,
+    patch::{Patch, function, keep},
 };
+use dispatch::DISPATCH;
+pub use dispatch::dispatch;
 pub use event::{Action, Event, Intercept};
 use observers::{REGISTER, SEGMENTS, register_detour};
-use std::{
-    sync::{PoisonError, RwLock},
-    task::Waker,
-};
-pub use stream::dispatch;
-use stream::{GATEWAY, IDLE, POLLS, PollFn, poll_detour};
+use std::sync::{PoisonError, RwLock};
+use stream::{POLLS, PollFn, poll_detour};
+pub(super) use stream::{connected, wake};
 
 static INTERCEPTS: RwLock<Vec<Intercept>> = RwLock::new(Vec::new());
 
@@ -38,29 +35,6 @@ pub fn intercept(intercept: Intercept) {
         .push(intercept);
 }
 
-/// Whether a gateway connection is open.
-pub(super) fn connected() -> bool {
-    GATEWAY
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .streams
-        .iter()
-        .any(|stream| stream.polled.elapsed() < IDLE)
-}
-
-/// Has every gateway connection polled again soon.
-pub(super) fn wake() {
-    let wakers = GATEWAY
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .streams
-        .iter()
-        .map(|stream| stream.waker.clone())
-        .collect::<Vec<_>>();
-    wakers.into_iter().for_each(Waker::wake);
-}
-
-/// Goes in after HTTP, which finds Discord's allocator.
 pub(crate) static PATCH: Patch<(Gateway, Vec<(usize, usize)>)> = Patch {
     name: "Gateway events",
     find: |discord| {
@@ -70,15 +44,11 @@ pub(crate) static PATCH: Patch<(Gateway, Vec<(usize, usize)>)> = Patch {
             .map(|segment| (segment.addr, segment.addr + segment.bytes.len()));
         Ok((gateway::find(discord.index)?, data.collect()))
     },
-    replacement: &[function(
-        |found| found.0.register,
-        &REGISTER,
-        register_detour,
-    )],
+    replacement: &[
+        function(|found| found.0.register, &REGISTER, register_detour),
+        keep(|found| found.0.dispatch, &DISPATCH),
+    ],
     ready: |(found, data)| {
-        if HEAP.get().is_none() {
-            return Err("Discord's allocator was not found".into());
-        }
         let _ = SEGMENTS.set(data);
         let detours = [poll_detour::<0> as PollFn, poll_detour::<1>];
         let mut writes = Vec::new();
