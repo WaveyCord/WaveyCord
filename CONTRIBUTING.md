@@ -41,6 +41,17 @@ pub(crate) static PATCH: Patch<Links> = Patch {
 A patch that does not fit is left out, also if its detour would not pass on all that
 Discord gives the original. `waveycord-mod check` tries all of them against a version.
 
+## Try it without your account
+
+`harness/run.sh DISCORD OUT` runs an unpacked `phoenix-…` folder with Waveycord in a box:
+offline, with an empty home, on a screen that nobody sees. `harness/server.js` answers in
+place of Discord's servers and signs in a made-up account, whose server, people and messages
+are in `harness/world.js`. `OUT` gets the logs and a picture. It needs `bwrap`,
+`kwin_wayland`, `Xwayland`, `import`, `openssl` and `node`, and `waveycord-mod prepare` first.
+
+It shows whether plugins load and what they do with events. Discord does not yet let the
+made-up account past its "No Access" page, so what is behind that cannot be tried this way.
+
 ## Add a plugin
 
 Create a folder in `src/plugins/` whose `mod.rs` has a `PLUGIN: Plugin`: its name and
