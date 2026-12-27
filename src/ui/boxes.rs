@@ -68,6 +68,24 @@ pub fn push_child(parent: &mut Div, child: &mut AnyElement) {
     }
 }
 
+/// Puts `div` where Discord has room for one of its own, which is smaller than ours.
+///
+/// # Safety
+/// `out` is that room, with nothing in it yet.
+pub unsafe fn place(out: *mut Div, mut div: Div) -> bool {
+    let Some(mut around) = full_column() else {
+        return false;
+    };
+    let Some(symbols) = SYMBOLS.get() else {
+        return false;
+    };
+    // SAFETY: Discord's own builder, which writes as much as one of its own takes.
+    unsafe {
+        std::mem::transmute::<usize, ChildFn>(symbols.div_child_div)(out, &mut around, &mut div)
+    };
+    true
+}
+
 /// `dialog` centered over the settings, it and its surroundings listening for
 /// presses.
 pub fn backdrop(

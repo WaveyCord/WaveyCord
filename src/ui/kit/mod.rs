@@ -118,6 +118,21 @@ pub fn close() -> bool {
 /// `window` and `app` are the live ones of the current render.
 pub unsafe fn opened(window: *mut c_void, app: *mut c_void) -> Option<(Rc<Sheet>, Div)> {
     let sheet = OPENED.with_borrow(Clone::clone)?;
+    let page = unsafe { page(sheet.name, window, app, &*sheet.draw) }?;
+    Some((sheet, page))
+}
+
+/// What `draw` puts on a page, for wherever Discord has room for one. `name` tells what is
+/// on it from what is on others.
+///
+/// # Safety
+/// `window` and `app` are the live ones of the current render.
+pub unsafe fn page(
+    name: &'static str,
+    window: *mut c_void,
+    app: *mut c_void,
+    draw: &dyn Fn(&mut Page),
+) -> Option<Div> {
     let symbols = SYMBOLS.get()?;
     let style = symbols.style.as_ref()?;
     let mut page = Page {
@@ -127,16 +142,28 @@ pub unsafe fn opened(window: *mut c_void, app: *mut c_void) -> Option<(Rc<Sheet>
             pen.shrinkable();
             pen.gap(1.5);
         })),
-        name: sheet.name,
+        name,
         changing: false,
         window,
         app,
     };
-    (sheet.draw)(&mut page);
+    draw(&mut page);
     if page.changing {
         unsafe { messages::next_frame(window, app) };
     }
-    Some((sheet, page.root?))
+    page.root
+}
+
+/// A line of a tree.
+pub struct Branch {
+    /// Tells it from the others.
+    pub name: String,
+    pub depth: usize,
+    /// Whether it is open, if there is anything in it.
+    pub open: Option<bool>,
+    pub text: String,
+    pub chosen: bool,
+    pub run: Run,
 }
 
 /// One of a row of buttons.
@@ -313,6 +340,37 @@ impl Page<'_> {
         row = push(self.symbols, row, texts);
         row = push(self.symbols, row, control);
         self.add(row);
+    }
+
+    /// Lines that go deeper to the right, each of which does something when pressed.
+    pub fn tree(&mut self, branches: Vec<Branch>) {
+        const STEP: f32 = 0.75;
+        let mut tree = styled(self.style, column(self.symbols), |pen| pen.gap(0.125));
+        for branch in branches {
+            let id = keep(&format!("waveycord-{}-{}", self.name, branch.name));
+            let mark = match branch.open {
+                Some(true) => "▾",
+                Some(false) => "▸",
+                None => " ",
+            };
+            let line = keep(&format!("{mark} {}", branch.text));
+            let line = if branch.chosen {
+                words(self.symbols, true, line)
+            } else {
+                body(self.symbols, line)
+            };
+            let row = styled(self.style, element(self.symbols), |pen| {
+                pen.padding_left(STEP * branch.depth as f32);
+            });
+            let row = push(self.symbols, row, line);
+            let at = action(id, branch.run);
+            tree = push(
+                self.symbols,
+                tree,
+                listen(self.symbols, row, at + 1, &ACTION_PRESS),
+            );
+        }
+        self.add(tree);
     }
 
     /// A thin line across.

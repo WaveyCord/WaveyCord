@@ -1,5 +1,6 @@
-//! Puts the page of requests first, and has the tools open on it.
+//! Puts the pages of requests and of elements first, and has the tools open on it.
 use super::{
+    elements,
     find::{Tabs, tabs},
     patch::enabled,
 };
@@ -43,20 +44,21 @@ unsafe extern "C" fn strip_detour(out: *mut Buffer, all: *mut c_void) -> *mut Bu
             } else {
                 &[]
             };
-            let tabs = first(requests, tabs);
+            let ours = std::iter::once(requests).chain(elements::tab());
+            let tabs = first(&ours.collect::<Vec<_>>(), tabs);
             shown.replace(heap, &tabs);
         }
         out
     }
 }
 
-fn first(tab: u8, tabs: &[u8]) -> Vec<u8> {
-    let rest = tabs.iter().copied().filter(|other| *other != tab);
-    std::iter::once(tab).chain(rest).collect()
+fn first(ours: &[u8], tabs: &[u8]) -> Vec<u8> {
+    let rest = tabs.iter().filter(|other| !ours.contains(other));
+    ours.iter().chain(rest).copied().collect()
 }
 
-/// Above the width, which is an `f32`.
-const TAB: u32 = 32;
+/// Where the tab is in how the tools are left: above their width, which is an `f32`.
+pub(super) const TAB: u32 = 32;
 
 /// Runs once, as the tools are first drawn. The overview is what they are left on by
 /// those who never chose a tab.
@@ -76,9 +78,9 @@ mod tests {
     use super::first;
 
     #[test]
-    fn a_tab_goes_first_and_shows_once() {
-        assert_eq!(first(82, &[1, 2, 0]), [82, 1, 2, 0]);
-        assert_eq!(first(82, &[1, 82]), [82, 1]);
-        assert_eq!(first(82, &[]), [82]);
+    fn our_tabs_go_first_and_show_once() {
+        assert_eq!(first(&[82, 48], &[1, 2, 0]), [82, 48, 1, 2, 0]);
+        assert_eq!(first(&[82, 48], &[1, 82]), [82, 48, 1]);
+        assert_eq!(first(&[82], &[]), [82]);
     }
 }

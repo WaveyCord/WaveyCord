@@ -1,5 +1,6 @@
 //! Opens Discord's own developer tools, which only its staff get to see otherwise.
 mod address;
+mod elements;
 mod find;
 mod overrides;
 mod page;
@@ -27,6 +28,7 @@ pub const PLUGIN: Plugin = Plugin {
         &patch::RECORDER,
         &patch::PAGE,
         &address::PATCH,
+        &elements::PATCH,
         &tabs::PATCH,
         &window::PATCH,
     ],

@@ -59,6 +59,11 @@ impl App {
         unsafe { messages::redraw(messages::view(id), self.0) };
     }
 
+    /// Draws `view` again.
+    pub fn redraw_view(&self, view: messages::ViewId) {
+        unsafe { messages::redraw(Some(view), self.0) };
+    }
+
     /// Draws every message lately seen again.
     pub fn redraw_messages(&self) {
         unsafe { messages::redraw_all(self.0) };

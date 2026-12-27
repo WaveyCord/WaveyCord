@@ -47,6 +47,7 @@ pub(crate) static PATCH: Patch<Window> = Patch {
 };
 
 unsafe extern "C" fn shortcut_detour(view: *mut c_void, window: *const u8, context: *mut c_void) {
+    super::elements::note(window);
     let handle = HANDLE.get().filter(|_| enabled() && !window.is_null());
     // SAFETY: the live window, which keeps its handle there.
     FROM.set(handle.map(|&at| unsafe { window.add(at).cast::<Handle>().read() }));

@@ -12,7 +12,7 @@ mod symbols;
 mod tests;
 mod wording;
 
-pub use boxes::{AnyElement, Div, backdrop, cover, full_column, push_child};
+pub use boxes::{AnyElement, Div, backdrop, cover, full_column, place, push_child};
 pub use buttons::{Button, button};
 pub use handlers::{Handler, PressVtable, pressed};
 pub use page::{redraw, render};
