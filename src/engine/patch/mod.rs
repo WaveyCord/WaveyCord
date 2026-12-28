@@ -69,6 +69,7 @@ pub struct Replacement<T> {
 
 enum With<T> {
     Function(*const (), &'static dyn Slot),
+    OptionalFunction(fn(&T) -> Option<usize>, *const (), &'static dyn Slot),
     Call(*const (), &'static dyn Slot),
     Nothing(&'static dyn Slot),
     Byte(fn(&T) -> [u8; 2]),
@@ -80,6 +81,7 @@ enum Change {
     Call(usize, usize, &'static dyn Slot),
     Nothing(usize, &'static dyn Slot),
     Byte(usize, [u8; 2]),
+    Skip,
 }
 
 // SAFETY: the pointers are to functions.
@@ -94,6 +96,18 @@ pub const fn function<T, F: Function>(
     Replacement {
         matches,
         with: With::Function(address(replace), original),
+    }
+}
+
+/// Like [`function`], when a target only exists on some builds.
+pub const fn optional_function<T, F: Function>(
+    matches: fn(&T) -> Option<usize>,
+    original: &'static OnceLock<F>,
+    replace: F,
+) -> Replacement<T> {
+    Replacement {
+        matches: |_| 0,
+        with: With::OptionalFunction(matches, address(replace), original),
     }
 }
 
@@ -216,6 +230,10 @@ impl<T> Replacement<T> {
         let at = (self.matches)(found);
         match self.with {
             With::Function(_, slot) => passes(discord.index, at, slot),
+            With::OptionalFunction(pick, _, slot) => match pick(found) {
+                Some(at) => passes(discord.index, at, slot),
+                None => Ok(()),
+            },
             With::Call(_, slot) => {
                 let call = discord.index.instruction(at);
                 let called = call.and_then(|one| discord.index.callee(&one));
@@ -230,6 +248,10 @@ impl<T> Replacement<T> {
         let at = (self.matches)(found);
         match self.with {
             With::Function(detour, slot) => Change::Function(at, detour as usize, slot),
+            With::OptionalFunction(pick, detour, slot) => match pick(found) {
+                Some(at) => Change::Function(at, detour as usize, slot),
+                None => Change::Skip,
+            },
             With::Call(detour, slot) => Change::Call(at, detour as usize, slot),
             With::Nothing(slot) => Change::Nothing(at, slot),
             With::Byte(replace) => Change::Byte(at, replace(found)),
@@ -260,6 +282,7 @@ impl Change {
                 Self::Call(site, detour, slot) => slot.keep(hook::call(site, detour)?),
                 Self::Nothing(at, slot) => slot.keep(at),
                 Self::Byte(at, [from, to]) => hook::byte(at, from, to)?,
+                Self::Skip => {}
             }
         }
         Ok(())

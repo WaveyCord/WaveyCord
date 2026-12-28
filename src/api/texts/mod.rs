@@ -192,8 +192,13 @@ unsafe fn drawn_before(
             }
         });
     });
-    let above = ABOVE.read().unwrap_or_else(PoisonError::into_inner).clone();
-    let texts = above.iter().flat_map(|above| above(id)).collect::<Vec<_>>();
+    let texts: Vec<_> = {
+        let above = ABOVE.read().unwrap_or_else(PoisonError::into_inner);
+        if above.is_empty() {
+            return Vec::new();
+        }
+        above.iter().flat_map(|above| above(id)).collect()
+    };
     if texts.is_empty() {
         return Vec::new();
     }
@@ -242,8 +247,13 @@ unsafe extern "C" fn buttons_detour(kind: u8, parts: *const c_void) -> Node {
     messages::with_buttons();
     let buttons = unsafe { BUTTONS.wait()(kind, parts) };
     let bare = messages::drawing().is_some_and(|message| {
-        let bare = BARE.read().unwrap_or_else(PoisonError::into_inner).clone();
-        std::panic::catch_unwind(|| bare.iter().any(|bare| bare(message.id))).unwrap_or(false)
+        std::panic::catch_unwind(|| {
+            BARE.read()
+                .unwrap_or_else(PoisonError::into_inner)
+                .iter()
+                .any(|bare| bare(message.id))
+        })
+        .unwrap_or(false)
     });
     let Some(nothing) = bare.then(views::empty).flatten() else {
         return buttons;

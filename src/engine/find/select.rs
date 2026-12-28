@@ -40,7 +40,16 @@ pub fn find(index: &Index) -> Result<Select, String> {
         .max_by_key(|&maker| index.callers(maker).len())
         .ok_or("what makes a dropdown not found")?;
     let mut errors = Vec::new();
-    for shows in index.naming("features_ui/checkout/payment_select.rs") {
+    let mut users = index.naming("features_ui/checkout/payment_select.rs");
+    if users.is_empty() {
+        users = makers
+            .iter()
+            .flat_map(|&maker| super::calling(index, maker))
+            .collect();
+        users.sort_unstable();
+        users.dedup();
+    }
+    for shows in users {
         match learn(index, shows, &makers, new) {
             Ok(select) => return Ok(select),
             Err(why) => errors.push(why),

@@ -6,6 +6,7 @@ pub mod elf;
 pub mod engine;
 pub mod guard;
 pub mod host;
+pub mod log;
 mod native;
 mod patches;
 pub mod plugins;

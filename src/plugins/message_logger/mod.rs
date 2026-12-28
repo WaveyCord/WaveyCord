@@ -69,7 +69,7 @@ fn start() -> Result<(), String> {
         return Err("deleted messages cannot be kept on this build".into());
     }
     if !texts::ready() {
-        eprintln!("[waveycord] Edits cannot be shown on this build.");
+        crate::log::line(format_args!("Edits cannot be shown on this build."));
     }
     flux::intercept(|event| {
         learn(event);
@@ -97,7 +97,7 @@ fn start() -> Result<(), String> {
 /// only there for the user.
 fn wants(_channel: u64, id: u64) -> bool {
     const EPHEMERAL: u64 = 1 << 6;
-    let settings = SETTINGS.get().clone();
+    let settings = SETTINGS.get();
     settings.enabled
         && settings.log_deletes
         && log().seen.get(&id).is_some_and(|message| {
@@ -108,18 +108,24 @@ fn wants(_channel: u64, id: u64) -> bool {
 
 /// Has a message that was deleted drawn as such.
 fn kept(_channel: u64, id: u64) {
-    let mut log = log();
-    let Some(mut message) = log.seen.get(&id).cloned() else {
+    let message = {
+        let mut log = log();
+        if !log.seen.contains_key(&id) || !log.deleted.insert(id) {
+            return;
+        }
+        log.seen.get(&id).cloned()
+    };
+    let Some(mut message) = message else {
         return;
     };
-    if log.deleted.insert(id) {
-        messages::changed(id);
-        // Discord draws nothing for an update that changes nothing. This flag is none of its.
-        const DELETED: u64 = 1 << 40;
-        let flags = message["flags"].as_u64().unwrap_or_default();
-        message["flags"] = (flags | DELETED).into();
-        if let Err(error) = flux::dispatch("MESSAGE_UPDATE", &message) {
-            eprintln!("[waveycord] A deleted message shows as such later: {error}");
-        }
+    messages::changed(id);
+    // Discord draws nothing for an update that changes nothing. This flag is none of its.
+    const DELETED: u64 = 1 << 40;
+    let flags = message["flags"].as_u64().unwrap_or_default();
+    message["flags"] = (flags | DELETED).into();
+    if let Err(error) = flux::dispatch("MESSAGE_UPDATE", &message) {
+        crate::log::line(format_args!(
+            "A deleted message shows as such later: {error}"
+        ));
     }
 }

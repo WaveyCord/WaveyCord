@@ -47,6 +47,8 @@ pub struct Toolbar {
     pub record: usize,
     /// What takes the clicks in the message list, before their type is checked.
     pub receive: [usize; 2],
+    /// A third click receiver added in newer builds.
+    pub extra_receive: Option<usize>,
 }
 
 /// Past the two counts of an `Rc`.
@@ -262,13 +264,15 @@ fn toolbar(index: &Index, nodes: &Nodes) -> Result<Toolbar, String> {
             .flatten()
         })
         .ok_or("a message button records no place")?;
+    let (receive, extra_receive) = receivers(index)?;
     Ok(Toolbar {
         react,
         button,
         message,
         attach: code[attached].ip() as usize,
         record: record.ip() as usize,
-        receive: receivers(index)?,
+        receive,
+        extra_receive,
     })
 }
 
@@ -315,9 +319,9 @@ fn sends(code: &[Instruction]) -> Result<(usize, usize), String> {
     one(found, "the message in a button's command")
 }
 
-/// The two functions that take a click as their fourth argument and hand it to the
-/// one that checks it is meant for the message list.
-fn receivers(index: &Index) -> Result<[usize; 2], String> {
+/// The two or three functions that take a click as their fourth argument and hand it to
+/// the one that checks it is meant for the message list.
+fn receivers(index: &Index) -> Result<([usize; 2], Option<usize>), String> {
     const CLICK: &[u8] = b"discord_desktop_app_api::ui::message_row::MessagesMsg";
     let found = index
         .users(CLICK)
@@ -334,7 +338,11 @@ fn receivers(index: &Index) -> Result<[usize; 2], String> {
                     hands
                 })
                 .collect::<Vec<_>>();
-            <[usize; 2]>::try_from(receive).ok()
+            match receive[..] {
+                [first, second] => Some(([first, second], None)),
+                [first, second, third] => Some(([first, second], Some(third))),
+                _ => None,
+            }
         })
         .collect();
     one(found, "what takes the clicks on messages")

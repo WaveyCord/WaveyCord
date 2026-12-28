@@ -57,7 +57,7 @@ pub(super) static ATTACH: OnceLock<AttachFn> = OnceLock::new();
 
 pub(super) static RECORD: OnceLock<RecordFn> = OnceLock::new();
 
-pub(super) static RECEIVE: [OnceLock<ReceiveFn>; 2] = [const { OnceLock::new() }; 2];
+pub(super) static RECEIVE: [OnceLock<ReceiveFn>; 3] = [const { OnceLock::new() }; 3];
 
 /// The tags of the command a toolbar button sends, read off our first one.
 pub(super) static COMMAND: OnceLock<[u64; 2]> = OnceLock::new();

@@ -24,36 +24,63 @@ pub(super) fn columns(index: &Index, forms: &[usize]) -> Result<Columns, String>
     /// A jump by way of a table.
     const JUMP: usize = 0x10;
     let size = |function: usize| index.function(function).map_or(0, |own| own.len());
-    let mut builders = Vec::new();
-    let mut callers = Vec::new();
-    let mut given = Vec::new();
-    for &form in forms {
-        let code = index.code(form);
-        let calls = index.calls(form);
-        let [new, flex, col, ..] = calls[..] else {
-            continue;
-        };
-        if flex.1 == col.1 || size(flex.1) != size(col.1) || size(new.1) <= size(flex.1) {
-            continue;
-        }
-        let caller = code
-            .iter()
-            .take_while(|one| (one.ip() as usize) < new.0)
-            .filter(|one| one.is_ip_rel_memory_operand())
-            .map(|one| one.ip_rel_memory_address() as usize)
-            .find(|&at| index.location(at).is_some());
-        let Some(caller) = caller else { continue };
-        builders.push([new.1, flex.1, col.1]);
-        callers.push(caller);
-        trace(&code, |one, held| {
-            if held.argument(0) == Some(Value::Argument(0, 0))
-                && matches!(held.argument(1), Some(Value::Stack(_)))
-                && let Some(callee) = index.callee(one)
-                && (1..=JUMP).contains(&size(callee))
-            {
-                given.push(callee);
+    let scan = |only_first: bool| {
+        let mut builders = Vec::new();
+        let mut callers = Vec::new();
+        let mut given = Vec::new();
+        for &form in forms {
+            let code = index.code(form);
+            let calls = index.calls(form);
+            let limit = if only_first {
+                calls.len().min(3)
+            } else {
+                calls.len()
+            };
+            let mut matched = false;
+            for window in calls[..limit].windows(3) {
+                let [new, flex, col] = [window[0], window[1], window[2]];
+                if flex.1 == col.1 || size(flex.1) != size(col.1) || size(new.1) <= size(flex.1) {
+                    continue;
+                }
+                let at = code.partition_point(|one| (one.ip() as usize) < new.0);
+                let start = if only_first { 0 } else { at.saturating_sub(8) };
+                let caller = code[start..at]
+                    .iter()
+                    .filter(|one| one.is_ip_rel_memory_operand())
+                    .map(|one| one.ip_rel_memory_address() as usize)
+                    .find(|&at| index.location(at).is_some());
+                let Some(caller) = caller else { continue };
+                builders.push([new.1, flex.1, col.1]);
+                callers.push(caller);
+                matched = true;
             }
-        });
+            if matched {
+                trace(&code, |one, held| {
+                    if held.argument(0) == Some(Value::Argument(0, 0))
+                        && matches!(held.argument(1), Some(Value::Stack(_)))
+                        && let Some(callee) = index.callee(one)
+                        && (1..=JUMP).contains(&size(callee))
+                    {
+                        given.push(callee);
+                    }
+                });
+            }
+        }
+        (builders, callers, given)
+    };
+    let (mut builders, mut callers, mut given) = scan(true);
+    if builders.is_empty() {
+        (builders, callers, given) = scan(false);
+        if builders.len() > 1 {
+            let mut counts = std::collections::BTreeMap::<[usize; 3], usize>::new();
+            for &triple in &builders {
+                *counts.entry(triple).or_default() += 1;
+            }
+            let best = counts.values().copied().max().unwrap_or(0);
+            if best > 1 {
+                builders.retain(|triple| counts[triple] == best);
+            }
+        }
     }
     Ok(Columns {
         builders: one(builders, "the builders of a column")?,

@@ -59,10 +59,13 @@ pub(super) struct Seen {
     pub(in crate::api) message: Option<Rc<Message>>,
     /// The view that drew it.
     pub(in crate::api) view: Option<ViewId>,
+    /// Monotonic counter of the last render that touched this entry.
+    tick: u64,
 }
 
 thread_local! {
     pub(super) static SEEN: RefCell<HashMap<u64, Seen>> = RefCell::default();
+    static TICK: Cell<u64> = const { Cell::new(0) };
     /// The message whose row is being built.
     pub(super) static ROW_OF: Cell<Option<u64>> = const { Cell::new(None) };
     pub(super) static DRAWING: RefCell<Option<Rc<Message>>> = const { RefCell::new(None) };
@@ -94,15 +97,22 @@ pub(super) unsafe fn read_row(
         .map(|field| unsafe { &raw mut (*message.add(field).cast::<RawVec>()).len });
     let counts = lengths.map(|length| unsafe { length.read() });
     let version = (message.addr(), counts);
+    let tick = TICK.with(|cell| {
+        let next = cell.get().wrapping_add(1);
+        cell.set(next);
+        next
+    });
     SEEN.with_borrow_mut(|seen| {
         if seen.len() >= MAX_SEEN && !seen.contains_key(&id) {
-            seen.clear();
+            evict_oldest(seen, MAX_SEEN / 2);
         }
         let entry = seen.entry(id).or_insert_with(|| Seen {
             version: (0, [0; 4]),
             message: None,
             view: None,
+            tick,
         });
+        entry.tick = tick;
         entry.view = unsafe { current_view(window) };
         if entry.version != version {
             entry.message = unsafe { json(found, message) }
@@ -113,6 +123,18 @@ pub(super) unsafe fn read_row(
         }
         Some((entry.message.clone()?, lengths[3]))
     })
+}
+
+/// Drops the oldest entries until at most `keep` remain, leaving visible rows cached.
+fn evict_oldest(seen: &mut HashMap<u64, Seen>, keep: usize) {
+    if seen.len() <= keep {
+        return;
+    }
+    let mut ticks: Vec<u64> = seen.values().map(|entry| entry.tick).collect();
+    let split = ticks.len() - keep;
+    let (_, cutoff, _) = ticks.select_nth_unstable(split);
+    let cutoff = *cutoff;
+    seen.retain(|_, entry| entry.tick >= cutoff);
 }
 
 /// The message as Discord's own serializer writes it.
@@ -131,4 +153,28 @@ pub(super) unsafe fn json(found: &Messages, message: *const u8) -> Option<Vec<u8
                 .then(|| std::slice::from_raw_parts(buffer.ptr, buffer.len).to_vec())
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn evict_oldest_keeps_recent_entries() {
+        let mut seen = HashMap::new();
+        for tick in 1..=10_u64 {
+            seen.insert(
+                tick,
+                Seen {
+                    version: (0, [0; 4]),
+                    message: None,
+                    view: None,
+                    tick,
+                },
+            );
+        }
+        evict_oldest(&mut seen, 4);
+        assert_eq!(seen.len(), 4);
+        assert!((7..=10).all(|id| seen.contains_key(&id)));
+    }
 }

@@ -21,6 +21,12 @@ pub use types::{ANY_ELEMENT, COLORS, Controls, DIV, Listen, Looks, Paint, SCRATC
 
 /// The builders of whole rows and columns.
 const FORMS: &str = "discord-desktop-kit/src/forms.rs";
+/// Other files that build plain columns with `div().flex().flex_col()`.
+const COLUMNS: [&str; 3] = [
+    "discord-desktop-chat/src/chat/list.rs",
+    "discord-desktop-inbox/src/nav/inbox.rs",
+    "discord-desktop-friends/src/nav/friends.rs",
+];
 /// The builders of single texts.
 const TEXTS: &str = "discord-desktop-app-api/src/nav/forms.rs";
 
@@ -30,7 +36,12 @@ const DESCRIPTION: u32 = 0xF;
 
 pub fn find(index: &Index) -> Result<Ui, String> {
     let forms = index.naming(FORMS);
-    let columns = columns(index, &forms)?;
+    let columns = columns(index, &forms).or_else(|error| {
+        COLUMNS
+            .iter()
+            .find_map(|file| columns(index, &index.naming(file)).ok())
+            .ok_or(error)
+    })?;
     let [div_new, div_flex, div_flex_col] = columns.builders;
     let div_into_any = columns.into_any;
     let div_child_div = child(index, div_into_any)?;

@@ -1,8 +1,11 @@
-//! Keeps a crash from happening twice.
+//! Keeps a crash from happening twice, and pauses or disables parts that stall or panic the UI.
 //!
 //! A crash cannot be undone while it happens: Discord's memory may already be
-//! damaged. But what we changed right before it is noted as we go, so at the next
+//! damaged. What we changed right before it is noted as we go, so at the next
 //! start that part is left off, until either WaveyCord or Discord changes.
+mod lag;
+
+use crate::log;
 use std::{
     env, fs, io,
     os::fd::AsRawFd,
@@ -11,7 +14,7 @@ use std::{
         OnceLock,
         atomic::{AtomicU32, AtomicU64, Ordering},
     },
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 /// A part of WaveyCord that can be left off by itself.
@@ -32,9 +35,13 @@ pub enum Part {
     Badges,
     Experiments,
     Groups,
+    Rows,
+    Blocked,
 }
 
-const PARTS: [Part; 14] = [
+pub(crate) const PART_COUNT: usize = 16;
+
+const PARTS: [Part; PART_COUNT] = [
     Part::Page,
     Part::Modal,
     Part::Menus,
@@ -49,7 +56,15 @@ const PARTS: [Part; 14] = [
     Part::Badges,
     Part::Experiments,
     Part::Groups,
+    Part::Rows,
+    Part::Blocked,
 ];
+
+impl Part {
+    pub(crate) const fn index(self) -> usize {
+        (self as usize) - 1
+    }
+}
 
 /// How long after we changed something a crash is put down to it.
 const BLAME: u64 = 3000;
@@ -73,15 +88,26 @@ pub fn acting(part: Part) {
     }
 }
 
-/// Whether `part` may run, not having crashed this version before.
+/// Whether `part` may run, not having crashed this version or tripped UI safety.
 pub fn allowed(part: Part) -> bool {
-    !OFF.get().is_some_and(|off| off.contains(&part))
+    !OFF.get().is_some_and(|off| off.contains(&part)) && lag::allowed(part)
+}
+
+/// Records a caught panic in `part` and disables it for the session if panics repeat.
+pub fn panicked(part: Part, context: &str) {
+    lag::panicked(part, context);
+}
+
+/// Records WaveyCord's own UI-thread work duration for `part`, pausing or disabling it
+/// if it stalls or saturates the UI thread.
+pub fn record_ui(part: Part, elapsed: Duration) {
+    lag::record_ui(part, elapsed);
 }
 
 /// Looks at how the last run ended, then starts taking notes for this one.
 pub fn start() {
     if let Err(error) = begin() {
-        eprintln!("[waveycord] The crash guard is off: {error}");
+        log::line(format_args!("The crash guard is off: {error}"));
     }
 }
 
@@ -112,15 +138,25 @@ fn begin() -> io::Result<()> {
         .map(|text| read(&text, &version))
         .unwrap_or_default();
     let crash = fs::read(config.join(REPORT));
-    if same
-        && let (Ok(note), Ok(crash)) = (fs::read(&notes), crash)
-        && let Some(part) = blamed(&note, &crash)
-        && !off.contains(&part)
-    {
-        eprintln!("[waveycord] {part:?} crashed Discord last time, so it stays off.");
-        off.push(part);
-        let lines = off.iter().map(|part| format!("{part:?}\n"));
-        fs::write(&list, format!("{version}\n{}", lines.collect::<String>()))?;
+    if same && let (Ok(note), Ok(crash)) = (fs::read(&notes), crash) {
+        if let Some(pid) = ours(&note, &crash) {
+            log::file_only(format_args!(
+                "previous run pid={pid} ended with a native crash report"
+            ));
+        }
+        if let Some(part) = blamed(&note, &crash)
+            && !off.contains(&part)
+        {
+            log::line(format_args!(
+                "{part:?} crashed Discord last time, so it stays off."
+            ));
+            off.push(part);
+            let lines = off.iter().map(|part| format!("{part:?}\n"));
+            fs::write(&list, format!("{version}\n{}", lines.collect::<String>()))?;
+        }
+    }
+    if !off.is_empty() {
+        log::file_only(format_args!("Crash guard keeping off: {off:?}"));
     }
     let _ = OFF.set(off);
     #[cfg(target_os = "linux")]
@@ -212,7 +248,7 @@ fn blamed(note: &[u8], crash: &[u8]) -> Option<Part> {
         .flatten()
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |time| time.as_millis() as u64)
@@ -250,8 +286,11 @@ mod tests {
 
     #[test]
     fn what_was_left_off_is_tried_again_with_another_version() {
-        let text = "1 2 3\nStickers\nEmojis\nNonsense\n";
-        assert_eq!(read(text, "1 2 3"), [Part::Stickers, Part::Emojis]);
+        let text = "1 2 3\nStickers\nEmojis\nBlocked\nRows\nNonsense\n";
+        assert_eq!(
+            read(text, "1 2 3"),
+            [Part::Stickers, Part::Emojis, Part::Blocked, Part::Rows]
+        );
         assert!(read(text, "1 2 4").is_empty());
     }
 }

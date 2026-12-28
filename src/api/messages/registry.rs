@@ -1,6 +1,6 @@
 //! What plugins have registered.
 use super::types::{Accessories, Button, Restyle, Strip};
-use std::sync::{PoisonError, RwLock};
+use std::sync::{PoisonError, RwLock, RwLockReadGuard};
 
 pub(super) static LOOKS: RwLock<Vec<Restyle>> = RwLock::new(Vec::new());
 
@@ -10,8 +10,12 @@ pub(super) static ACCESSORIES: RwLock<Vec<Accessories>> = RwLock::new(Vec::new()
 
 pub(super) static STRIPS: RwLock<Vec<Strip>> = RwLock::new(Vec::new());
 
+pub(super) fn read<T>(from: &RwLock<Vec<T>>) -> RwLockReadGuard<'_, Vec<T>> {
+    from.read().unwrap_or_else(PoisonError::into_inner)
+}
+
 pub(super) fn list<T: Copy>(from: &RwLock<Vec<T>>) -> Vec<T> {
-    from.read().unwrap_or_else(PoisonError::into_inner).clone()
+    read(from).clone()
 }
 
 pub(super) fn add<T>(to: &RwLock<Vec<T>>, new: T) {

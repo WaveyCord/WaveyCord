@@ -37,13 +37,14 @@ pub(super) fn highlighted(log: &Log, id: u64) -> bool {
 
 /// Remembers a message that is about to be drawn, and has a deleted one stand out.
 pub(super) fn look(message: &Message) -> Colors {
-    let settings = SETTINGS.get().clone();
+    let settings = SETTINGS.get();
     if !settings.enabled {
         return Colors::default();
     }
     let mut log = log();
-    let edits = settings.log_edits && logged(&message.json, &settings);
-    log.note(message.id, &message.json, edits);
+    log.note_with(message.id, &message.json, || {
+        settings.log_edits && logged(&message.json, &settings)
+    });
     if !highlighted(&log, message.id) {
         return Colors::default();
     }
@@ -61,9 +62,11 @@ pub(super) fn look(message: &Message) -> Colors {
 
 /// What a message said before, which goes above what it says now.
 pub(super) fn above(message: u64) -> Vec<Before> {
-    let settings = SETTINGS.get().clone();
-    if !settings.enabled || !settings.inline_edits {
-        return Vec::new();
+    {
+        let settings = SETTINGS.get();
+        if !settings.enabled || !settings.inline_edits {
+            return Vec::new();
+        }
     }
     let log = log();
     let edits = log.edits.get(&message).into_iter().flatten();

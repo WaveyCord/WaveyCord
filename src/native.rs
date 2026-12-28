@@ -27,6 +27,7 @@ pub extern "C" fn initialize() {
         env::remove_var("DYLD_INSERT_LIBRARIES")
     };
     if !preparing {
+        crate::log::start();
         crate::guard::start();
         crate::broken::ask();
     }
@@ -37,29 +38,35 @@ pub extern "C" fn initialize() {
     for plugin in required.into_iter().chain(others) {
         let Some(start) = plugin.start else { continue };
         if let Some(reason) = crate::broken::why_off(plugin) {
-            eprintln!(
-                "[waveycord] {} stays off, it is broken on this build: {reason}",
+            crate::log::line(format_args!(
+                "{} stays off, it is broken on this build: {reason}",
                 plugin.name
-            );
+            ));
             continue;
         }
-        eprintln!("[waveycord] Loading {}...", plugin.name);
+        crate::log::line(format_args!("Loading {}...", plugin.name));
         match std::panic::catch_unwind(start) {
-            Ok(Ok(())) => eprintln!("[waveycord] {} ready.", plugin.name),
+            Ok(Ok(())) => crate::log::line(format_args!("{} ready.", plugin.name)),
             Ok(Err(error)) => {
                 prepared &= !plugin.required;
-                eprintln!(
-                    "[waveycord] {} unavailable on this build: {error}",
+                crate::log::line(format_args!(
+                    "{} unavailable on this build: {error}",
                     plugin.name
-                );
+                ));
             }
             Err(_) => {
                 prepared &= !plugin.required;
-                eprintln!("[waveycord] {} disabled: discovery panicked.", plugin.name);
+                crate::log::line(format_args!(
+                    "{} disabled: discovery panicked.",
+                    plugin.name
+                ));
             }
         }
     }
-    eprintln!("[waveycord] Loaded in {} ms.", begun.elapsed().as_millis());
+    crate::log::line(format_args!(
+        "Loaded in {} ms.",
+        begun.elapsed().as_millis()
+    ));
     if preparing {
         crate::broken::prepare();
         if prepared {

@@ -6,10 +6,16 @@ use super::{
 use std::{
     collections::HashSet,
     ffi::c_void,
-    sync::{Mutex, PoisonError},
+    sync::{
+        Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 pub(super) type NotifyFn = unsafe extern "C" fn(*mut c_void, u32, u32);
+
+/// Fast check so idle row renders skip both change mutexes.
+static HAS_CHANGES: AtomicBool = AtomicBool::new(false);
 
 /// Messages to draw again, which only the render thread can do.
 pub(super) static CHANGED: Mutex<Vec<u64>> = Mutex::new(Vec::new());
@@ -58,8 +64,12 @@ pub unsafe fn next_frame(window: *mut c_void, app: *mut c_void) {
 
 /// Has the message `id` drawn again soon. This may be called on any thread.
 pub fn changed(id: u64) {
+    const MOST: usize = 4096;
     let mut changed = CHANGED.lock().unwrap_or_else(PoisonError::into_inner);
-    changed.push(id);
+    if changed.len() < MOST {
+        changed.push(id);
+        HAS_CHANGES.store(true, Ordering::Release);
+    }
 }
 
 /// Has the messages of `users` drawn again soon. This may be called on any thread.
@@ -69,7 +79,13 @@ pub fn changed_by(users: Vec<u64>) {
     let mut changed = CHANGED_BY.lock().unwrap_or_else(PoisonError::into_inner);
     if changed.len() < MOST {
         changed.extend(users);
+        HAS_CHANGES.store(true, Ordering::Release);
     }
+}
+
+/// Deduplicates views for a batch of changed message ids so `notify` runs once per view.
+fn unique_views(ids: &[u64], lookup: impl Fn(u64) -> Option<ViewId>) -> HashSet<ViewId> {
+    ids.iter().filter_map(|&id| lookup(id)).collect()
 }
 
 /// Draws the messages that [`changed`] again.
@@ -77,6 +93,9 @@ pub fn changed_by(users: Vec<u64>) {
 /// # Safety
 /// Both are the live ones of the current render.
 pub(super) unsafe fn redraw_changed(window: *mut c_void, app: *mut c_void) {
+    if !HAS_CHANGES.swap(false, Ordering::AcqRel) {
+        return;
+    }
     let mut changed = std::mem::take(&mut *CHANGED.lock().unwrap_or_else(PoisonError::into_inner));
     let users = std::mem::take(&mut *CHANGED_BY.lock().unwrap_or_else(PoisonError::into_inner));
     if !users.is_empty() {
@@ -93,8 +112,8 @@ pub(super) unsafe fn redraw_changed(window: *mut c_void, app: *mut c_void) {
     if changed.is_empty() || window.is_null() {
         return;
     }
-    for id in changed {
-        unsafe { redraw(view(id), app) };
+    for view in unique_views(&changed, view) {
+        unsafe { redraw(Some(view), app) };
     }
     // SAFETY: as in [`next_frame`].
     unsafe {
@@ -130,5 +149,20 @@ pub unsafe fn redraw(view: Option<ViewId>, app: *mut c_void) {
         unsafe {
             std::mem::transmute::<usize, NotifyFn>(found.notify)(app, generation, index);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unique_views_deduplicates_and_skips_missing() {
+        let views = unique_views(&[1, 2, 3, 4], |id| match id {
+            1 | 2 => Some((1, 7)),
+            3 => Some((2, 9)),
+            _ => None,
+        });
+        assert_eq!(views, HashSet::from([(1, 7), (2, 9)]));
     }
 }

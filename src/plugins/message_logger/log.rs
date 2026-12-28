@@ -39,7 +39,18 @@ pub(super) struct Log {
 
 impl Log {
     /// Remembers `message`, and what it said if that has changed.
+    #[cfg(test)]
     pub(in crate::plugins) fn note(&mut self, id: u64, message: &Value, edits: bool) {
+        self.note_with(id, message, || edits);
+    }
+
+    /// Remembers `message`, asking `edits` only when its content actually changed.
+    pub(in crate::plugins) fn note_with(
+        &mut self,
+        id: u64,
+        message: &Value,
+        edits: impl FnOnce() -> bool,
+    ) {
         if self.gone.contains(&id) {
             return;
         }
@@ -57,7 +68,7 @@ impl Log {
         let said = before["content"].as_str().unwrap_or_default().to_owned();
         let since = said_at(before);
         *before = message.clone();
-        if edits && !message["edited_timestamp"].is_null() && !said.is_empty() {
+        if !message["edited_timestamp"].is_null() && !said.is_empty() && edits() {
             self.since.entry(id).or_insert(since);
             let texts = self.edits.entry(id).or_default();
             texts.push(Edit {

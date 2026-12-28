@@ -114,9 +114,13 @@ pub fn dispatch(name: &str, data: &serde_json::Value) -> Result<(), String> {
 }
 
 fn run(name: &str, data: &str) {
-    let clients = CLIENTS.lock().unwrap_or_else(PoisonError::into_inner);
-    let clients = clients.iter().map(|client| Weak(client.0));
-    let clients = clients.collect::<Vec<_>>();
+    // Drop the lock before dispatching so callbacks re-entering dispatch cannot deadlock.
+    let clients = CLIENTS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .map(|client| Weak(client.0))
+        .collect::<Vec<_>>();
     let event = Named {
         name: (name.as_ptr(), name.len()),
         data: (data.as_ptr(), data.len()),
@@ -130,8 +134,40 @@ fn run(name: &str, data: &str) {
             // SAFETY: what Discord calls it with. Both strings outlive the call.
             unsafe { DISPATCH.wait()(&mut outcome, client, &event, false) };
             if outcome.tag != DISPATCHED {
-                eprintln!("[waveycord] Discord did not take our {name}.");
+                crate::log::line(format_args!("Discord did not take our {name}."));
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicBool;
+
+    static UNLOCKED: AtomicBool = AtomicBool::new(false);
+
+    unsafe extern "C" fn check_unlocked(
+        out: *mut Outcome,
+        _client: *const usize,
+        _event: *const Named,
+        _batch: bool,
+    ) -> *mut Outcome {
+        UNLOCKED.store(CLIENTS.try_lock().is_ok(), Ordering::SeqCst);
+        unsafe { (*out).tag = DISPATCHED };
+        out
+    }
+
+    #[test]
+    fn clients_lock_is_released_before_dispatching() {
+        let _ = DISPATCH.set(check_unlocked);
+        let counts = Box::leak(Box::new(Counts {
+            strong: AtomicUsize::new(2),
+            weak: AtomicUsize::new(1),
+        }));
+        let ptr = (&raw const *counts).expose_provenance();
+        unsafe { note(&raw const ptr) };
+        run("MESSAGE_UPDATE", "{}");
+        assert!(UNLOCKED.load(Ordering::SeqCst));
     }
 }
