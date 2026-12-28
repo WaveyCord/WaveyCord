@@ -63,21 +63,51 @@ pub fn find(index: &Index, styled: usize, muted: usize, title: u32) -> Result<In
     }
     let size = copied(&index.code(link_into_any)).ok_or("a text button's size not found")?;
 
-    // A new one stores the style of its text along with its looks, whose last byte is
-    // the third of them.
+    // A new one stores the style of its text along with its looks, either packed into one
+    // 8-byte immediate (`title | 2 << 56`) or as `mov qword [base + at], title` followed by
+    // storing `2` right after it at `at + 8`.
     let looks = u64::from(title) | 2 << 56;
+    let split_style = |code: &[Instruction]| {
+        let two_reg = code.iter().find_map(|one| {
+            (one.mnemonic() == Mnemonic::Mov
+                && one.op0_kind() == OpKind::Register
+                && one.op1_kind() == OpKind::Immediate8
+                && one.immediate8() == 2)
+                .then(|| one.op0_register())
+        });
+        code.iter().find_map(|one| {
+            let at = one.memory_displacement64() as usize;
+            let writes_title = one.mnemonic() == Mnemonic::Mov
+                && one.op0_kind() == OpKind::Memory
+                && one.op1_kind() == OpKind::Immediate32to64
+                && one.immediate32to64() == i64::from(title);
+            let writes_two = writes_title
+                && code.iter().any(|next| {
+                    next.mnemonic() == Mnemonic::Mov
+                        && next.op0_kind() == OpKind::Memory
+                        && next.memory_base() == one.memory_base()
+                        && next.memory_displacement64() == (at + 8) as u64
+                        && ((next.op1_kind() == OpKind::Immediate8 && next.immediate8() == 2)
+                            || two_reg.is_some_and(|reg| stores(next, reg)))
+                });
+            writes_two.then_some(at)
+        })
+    };
     let starts = |code: &[Instruction]| {
-        code.iter()
+        (code
+            .iter()
             .any(|one| one.op1_kind() == OpKind::Immediate64 && one.immediate64() == looks)
+            || split_style(code).is_some())
             && code.iter().any(|one| stores(one, Register::RSI))
             && code.iter().any(|one| stores(one, Register::RDX))
             && !code.iter().any(|one| one.mnemonic() == Mnemonic::Call)
     };
     let link_new = one(index.search(1..0x80, starts), "what makes a text button")?;
     let mut held = Register::None;
-    let mut link_text = None;
+    let new_code = index.code(link_new);
+    let mut link_text = split_style(&new_code);
     let mut empty = Vec::new();
-    for one in index.code(link_new) {
+    for one in new_code {
         let at = one.memory_displacement64() as usize;
         if one.op1_kind() == OpKind::Immediate64 && one.immediate64() == looks {
             held = one.op0_register();
@@ -147,11 +177,30 @@ fn exact(index: &Index, code: &[Instruction]) -> bool {
             return false;
         }
         let color = two[1].op0_register();
+        let spilled = code.get(at + 2).and_then(|one| {
+            (stores(one, color) && one.memory_base() == Register::RSP)
+                .then(|| one.memory_displacement64())
+        });
         let near = &code[at + 2..code.len().min(at + NEAR)];
-        let replaced = near
-            .windows(2)
-            .find(|two| two[0].op0_register() == color && two[0].memory_index() != Register::None);
-        let Some(past) = replaced.map(|two| two[1].ip() as usize) else {
+        let past = if let Some(slot) = spilled {
+            near.windows(3).find_map(|three| {
+                let loaded = three[0].mnemonic() == Mnemonic::Mov
+                    && three[0].op0_register().is_gpr32()
+                    && three[0].memory_index() != Register::None;
+                (loaded
+                    && stores(&three[1], three[0].op0_register())
+                    && three[1].memory_base() == Register::RSP
+                    && three[1].memory_displacement64() == slot)
+                    .then(|| three[2].ip() as usize)
+            })
+        } else {
+            near.windows(2)
+                .find(|two| {
+                    two[0].op0_register() == color && two[0].memory_index() != Register::None
+                })
+                .map(|two| two[1].ip() as usize)
+        };
+        let Some(past) = past else {
             return false;
         };
         let tables = near
