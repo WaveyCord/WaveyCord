@@ -64,32 +64,23 @@ pub fn find(index: &Index, styled: usize, muted: usize, title: u32) -> Result<In
     let size = copied(&index.code(link_into_any)).ok_or("a text button's size not found")?;
 
     // A new one stores the style of its text along with its looks, whose last byte is
-    // the third of them.
+    // the third of them — either as one 64-bit write or as separate word/dword writes.
     let looks = u64::from(title) | 2 << 56;
     let starts = |code: &[Instruction]| {
-        code.iter()
-            .any(|one| one.op1_kind() == OpKind::Immediate64 && one.immediate64() == looks)
+        text_style(code, title, looks).is_some()
             && code.iter().any(|one| stores(one, Register::RSI))
             && code.iter().any(|one| stores(one, Register::RDX))
             && !code.iter().any(|one| one.mnemonic() == Mnemonic::Call)
     };
-    let link_new = one(index.search(1..0x80, starts), "what makes a text button")?;
-    let mut held = Register::None;
-    let mut link_text = None;
-    let mut empty = Vec::new();
-    for one in index.code(link_new) {
-        let at = one.memory_displacement64() as usize;
-        if one.op1_kind() == OpKind::Immediate64 && one.immediate64() == looks {
-            held = one.op0_register();
-        } else if stores(&one, held) {
-            link_text = Some(at);
-            // What the register holds from here on is something else.
-            held = Register::None;
-        } else if one.mnemonic() == Mnemonic::Mov && one.op0_kind() == OpKind::Memory {
-            empty.push(at);
-        }
-    }
-    let link_text = link_text.ok_or("a text button's style not found")?;
+    let link_new = one(index.search(1..0x90, starts), "what makes a text button")?;
+    let code = index.code(link_new);
+    let link_text = text_style(&code, title, looks).ok_or("a text button's style not found")?;
+    let empty: Vec<usize> = code
+        .iter()
+        .filter(|one| one.mnemonic() == Mnemonic::Mov && one.op0_kind() == OpKind::Memory)
+        .map(|one| one.memory_displacement64() as usize)
+        .filter(|&at| at != link_text)
+        .collect();
 
     // Where one becomes an element, it was given a handler just before. Setters move all
     // of what they set.
@@ -183,6 +174,34 @@ fn stores(one: &Instruction, register: Register) -> bool {
         && one.op0_kind() == OpKind::Memory
         && one.op1_kind() == OpKind::Register
         && one.op1_register() == register
+}
+
+/// Where `code` writes the default text style (`title`) followed 7 bytes later by `2`.
+fn text_style(code: &[Instruction], title: u32, looks: u64) -> Option<usize> {
+    let mut held = Register::None;
+    for one in code {
+        if one.op1_kind() == OpKind::Immediate64 && one.immediate64() == looks {
+            held = one.op0_register();
+        } else if stores(one, held) {
+            return Some(one.memory_displacement64() as usize);
+        }
+    }
+    code.iter().find_map(|one| {
+        let at = one.memory_displacement64() as usize;
+        let writes_title = one.mnemonic() == Mnemonic::Mov
+            && one.op0_kind() == OpKind::Memory
+            && one.memory_size().size() == 2
+            && one.try_immediate(1).ok() == Some(u64::from(title));
+        let writes_kind = writes_title
+            && code.iter().any(|other| {
+                other.mnemonic() == Mnemonic::Mov
+                    && other.op0_kind() == OpKind::Memory
+                    && other.memory_size().size() == 4
+                    && other.memory_displacement64() as usize == at + 4
+                    && other.try_immediate(1).ok() == Some(2 << 24)
+            });
+        writes_kind.then_some(at)
+    })
 }
 
 /// How many bytes `code` first copies.

@@ -22,6 +22,7 @@ pub(super) fn field(index: &Index) -> Result<Field, String> {
     let mut pairs = Vec::new();
     for &set in &states {
         let mut reads = [false; 2];
+        let mut reads_head = false;
         let mut drops = false;
         let mut get = None;
         trace(&index.code(set), |one, held| {
@@ -40,12 +41,14 @@ pub(super) fn field(index: &Index) -> Result<Field, String> {
                     drops = true;
                 }
             } else if one.op1_kind() == OpKind::Memory {
-                // Where a string starts, and its length.
+                // Where a string starts, and its length; a `SharedString` also reads offset 0.
+                reads_head |= held.place(one) == Some(Value::Argument(1, 0));
                 reads[0] |= held.place(one) == Some(Value::Argument(1, 8));
                 reads[1] |= held.place(one) == Some(Value::Argument(1, 0x10));
             }
         });
         if !drops
+            && !reads_head
             && reads == [true; 2]
             && let Some(Some(get)) = get
         {
@@ -89,14 +92,14 @@ pub(super) fn field(index: &Index) -> Result<Field, String> {
         )?,
         downgrade: most_used(
             index,
-            index.search(0x20..0x34, |code| {
+            index.search(0x20..0x48, |code| {
                 counts(code, Register::RSI, Mnemonic::Inc)
             }),
             "what makes a weak entity",
         )?,
         drop_weak: most_used(
             index,
-            index.search(0x18..0x28, |code| {
+            index.search(0x18..0x3c, |code| {
                 counts(code, Register::RDI, Mnemonic::Dec)
             }),
             "what drops a weak entity",
@@ -132,12 +135,21 @@ pub(super) fn counts(code: &[Instruction], from: Register, change: Mnemonic) -> 
                 && one.op1_kind() == OpKind::Immediate32
                 && one.immediate32() == 0x50
         });
+    let first = code
+        .iter()
+        .find(|one| {
+            !(one.mnemonic() == Mnemonic::Push && one.op0_register() == Register::RBP)
+                && !(one.mnemonic() == Mnemonic::Mov
+                    && one.op0_register() == Register::RBP
+                    && one.op1_register() == Register::RSP)
+        })
+        .unwrap_or(&code[0]);
     code[at].has_lock_prefix()
         && code[at].memory_displacement64() == 8
         && read
         && skips
         && frees
-        && (change == Mnemonic::Dec) == (code[0].op0_register() == Register::RDI)
+        && (change == Mnemonic::Dec) == (first.op0_register() == Register::RDI)
 }
 
 /// What `code` calls when the count of a shared string, whose kind is 0x19, reaches

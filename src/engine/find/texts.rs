@@ -7,7 +7,7 @@ use super::{
     only_calling,
 };
 use crate::engine::{index::Index, one};
-use iced_x86::{Instruction, Mnemonic, OpKind, Register};
+use iced_x86::{FlowControl, Instruction, Mnemonic, OpKind, Register};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -82,7 +82,7 @@ pub fn find(index: &Index, messages: &Messages) -> Result<Texts, String> {
     let after = code.partition_point(|one| (one.ip() as usize) <= site);
     let finish = code[after..]
         .iter()
-        .position(|one| one.mnemonic() == Mnemonic::Call && one.op0_kind() == OpKind::Register);
+        .position(|one| one.flow_control() == FlowControl::IndirectCall);
     let finish = after + finish.ok_or("what finishes a row's text not found")?;
     let child = code[finish..]
         .iter()
@@ -195,11 +195,18 @@ fn copies(index: &Index, draw: usize) -> Result<(usize, usize), String> {
             let dropped = index.calls(share).into_iter().map(|call| call.1);
             let dropped = dropped.filter(|&each| sized(&index.code(each), block));
             for drop in dropped.collect::<Vec<_>>() {
+                let slice = index.calls(drop).first().map(|call| call.1);
+                let drops = |callee: usize| {
+                    callee == drop
+                        || (slice.is_some()
+                            && sized(&index.code(callee), block)
+                            && index.calls(callee).first().map(|call| call.1) == slice)
+                };
                 for user in calling(index, share) {
                     let calls = index.calls(user);
                     let clones = calls.windows(2).filter(|two| {
                         two[1].1 == share
-                            && index.calls(two[0].1).iter().any(|call| call.1 == drop)
+                            && index.calls(two[0].1).iter().any(|call| drops(call.1))
                             && sized(&index.code(two[0].1), block)
                     });
                     found.extend(clones.map(|two| (two[0].1, drop)));

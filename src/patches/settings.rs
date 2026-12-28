@@ -20,11 +20,20 @@ use std::{
 };
 
 type NameFn = unsafe extern "C" fn(*mut ui::SharedString, u8) -> *mut ui::SharedString;
-/// `draw(out, span, &[state, data, methods, window, context]) -> out`.
-type DrawFn = unsafe extern "C" fn(*mut c_void, u32, *const [usize; 5]) -> *mut c_void;
+/// Either `draw(out, span, &[state, data, methods, window, context])` (packed) or
+/// `draw(out, state, data, methods, window, context)` directly.
+type DrawFn = unsafe extern "C" fn(
+    *mut c_void,
+    usize,
+    usize,
+    usize,
+    *mut c_void,
+    *const *mut c_void,
+) -> *mut c_void;
 type VisibilityFn = unsafe extern "C" fn(u8, u64) -> bool;
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+static PACKED: AtomicBool = AtomicBool::new(true);
 static PAGE: AtomicU8 = AtomicU8::new(0);
 /// Where the settings keep the number of the open page.
 static OPEN: AtomicUsize = AtomicUsize::new(0);
@@ -64,6 +73,7 @@ static PAGES: Patch<Settings> = Patch {
     ready: |found| {
         PAGE.store(found.page, Ordering::Release);
         OPEN.store(found.open, Ordering::Release);
+        PACKED.store(found.packed, Ordering::Release);
         Ok(())
     },
     ..Patch::BASE
@@ -72,7 +82,10 @@ static PAGES: Patch<Settings> = Patch {
 pub static PATCHES: &[&dyn AnyPatch] = &[&ELEMENTS, &PAGES, &ui::LISTS];
 
 pub fn install() -> Result<(), String> {
-    if cfg!(not(all(target_os = "linux", target_arch = "x86_64"))) {
+    if cfg!(not(all(
+        any(target_os = "linux", target_os = "macos"),
+        target_arch = "x86_64"
+    ))) {
         return Err(crate::engine::UNSUPPORTED.into());
     }
     engine::put(PATCHES, |discord| discord)?;
@@ -108,18 +121,32 @@ unsafe fn ours(state: usize) -> bool {
 /// Draws our page above Discord's own.
 unsafe extern "C" fn draw_detour(
     out: *mut c_void,
-    span: u32,
-    args: *const [usize; 5],
+    a1: usize,
+    a2: usize,
+    a3: usize,
+    a4: *mut c_void,
+    a5: *const *mut c_void,
 ) -> *mut c_void {
     unsafe {
-        if args.is_null() || !ours((*args)[0]) {
-            return DRAW.wait()(out, span, args);
+        let (state, window, context) = if PACKED.load(Ordering::Acquire) {
+            let args = std::ptr::with_exposed_provenance::<[usize; 5]>(a2);
+            if args.is_null() {
+                return DRAW.wait()(out, a1, a2, a3, a4, a5);
+            }
+            (
+                (*args)[0],
+                std::ptr::with_exposed_provenance_mut((*args)[3]),
+                std::ptr::with_exposed_provenance::<*mut c_void>((*args)[4]),
+            )
+        } else {
+            (a1, a4, a5)
+        };
+        if !ours(state) {
+            return DRAW.wait()(out, a1, a2, a3, a4, a5);
         }
         let mut native = ui::AnyElement::empty();
-        DRAW.wait()((&raw mut native).cast(), span, args);
-        let window = std::ptr::with_exposed_provenance_mut((*args)[3]);
+        DRAW.wait()((&raw mut native).cast(), a1, a2, a3, a4, a5);
         // The context opens with the app.
-        let context = std::ptr::with_exposed_provenance::<*mut c_void>((*args)[4]);
         let app = if context.is_null() {
             std::ptr::null_mut()
         } else {

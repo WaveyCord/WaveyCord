@@ -40,7 +40,7 @@ pub fn escape(index: &Index) -> Result<Escape, String> {
     const LAST_KIND: u64 = 0x40;
     /// How many functions have to enter something of a kind for it to be common.
     const COMMON: usize = 3;
-    let joins = index.search(0x20..0x30, |code| {
+    let joins = index.search(0x20..0x40, |code| {
         let moves = |to, from| {
             code.iter().take(6).any(|one| {
                 one.mnemonic() == Mnemonic::Mov

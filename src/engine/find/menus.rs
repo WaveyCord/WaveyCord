@@ -88,8 +88,12 @@ pub fn find(index: &Index) -> Result<Menus, String> {
         return Err("menus of channels and groups end differently".into());
     }
     // What takes the items of this one goes through them itself.
-    let direct = index.naming("/dm_menu.rs").into_iter().filter(|&build| {
-        let fills = index.calls(build).iter().any(|call| call.1 == grow);
+    let mut direct: Vec<_> = index
+        .naming("/dm_menu.rs")
+        .into_iter()
+        .filter(|&build| index.calls(build).iter().any(|call| call.1 == grow))
+        .collect();
+    if direct.len() > 1 {
         let walks = |function: usize| {
             index.code(function).iter().any(|one| {
                 one.mnemonic() == Mnemonic::Imul
@@ -97,14 +101,15 @@ pub fn find(index: &Index) -> Result<Menus, String> {
                     && one.try_immediate(2).is_ok_and(|by| by == size as u64)
             })
         };
-        fills
-            && super::calling(index, build).into_iter().any(|caller| {
+        direct.retain(|&build| {
+            super::calling(index, build).into_iter().any(|caller| {
                 let calls = index.calls(caller);
                 let mut pairs = calls.windows(2);
                 pairs.any(|two| two[0].1 == build && walks(two[1].1))
             })
-    });
-    let dm = one(direct.collect(), "a DM's menu")?;
+        });
+    }
+    let dm = one(direct, "a DM's menu")?;
     Ok(Menus {
         items: Items {
             size,
@@ -246,9 +251,12 @@ fn props(index: &Index, size: usize) -> Result<usize, String> {
 
 /// Whether `code` makes room for one more item of `size` bytes.
 fn grows(code: &[Instruction], size: usize) -> bool {
-    let first = code
-        .iter()
-        .position(|one| one.flow_control() == FlowControl::IndirectCall);
+    let first = code.iter().position(|one| {
+        matches!(
+            one.flow_control(),
+            FlowControl::Call | FlowControl::IndirectCall
+        )
+    });
     let before = &code[..first.unwrap_or(0)];
     number(before, Register::R8D) == Some(size)
         && number(before, Register::EDX) == Some(1)
@@ -258,9 +266,12 @@ fn grows(code: &[Instruction], size: usize) -> bool {
 /// Whether `code` starts by making room for as many items as its second argument
 /// has.
 fn copies(code: &[Instruction], size: usize) -> bool {
-    let first = code
-        .iter()
-        .position(|one| one.flow_control() == FlowControl::IndirectCall);
+    let first = code.iter().position(|one| {
+        matches!(
+            one.flow_control(),
+            FlowControl::Call | FlowControl::IndirectCall
+        )
+    });
     let before = &code[..first.unwrap_or(0).min(24)];
     number(before, Register::R8D) == Some(size)
         && number(before, Register::ECX) == Some(8)

@@ -98,10 +98,15 @@ fn warning(code: &[Instruction]) -> Option<(u64, usize, usize)> {
             let places = stores.iter().filter(move |store| store.1 == size);
             places.map(|store| store.0).max()
         };
+        let string = |at: usize| {
+            stores.contains(&(at, 16))
+                || (stores.contains(&(at, 8)) && stores.contains(&(at + 8, 8)))
+        };
         // Two strings of three words each, then a flag.
-        if let (Some(app), Some(shown)) = (place(1), place(16))
-            && shown + 24 == app
-            && stores.contains(&(8, 16))
+        if let Some(app) = place(1)
+            && let Some(shown) = app.checked_sub(24)
+            && string(8)
+            && string(shown)
         {
             found.push((one.immediate32to64() as u64, shown, app));
         }

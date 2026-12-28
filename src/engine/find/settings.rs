@@ -15,21 +15,25 @@ pub struct Settings {
     pub name: usize,
     /// `visible(page, flags) -> bool`.
     pub visible: usize,
-    /// `draw(out, span, &[state, data, methods, window, context]) -> out`.
+    /// `draw(out, span, &[state, data, methods, window, context]) -> out`, or the six
+    /// arguments directly when `packed` is false.
     pub draw: usize,
     /// Where `state` keeps the number of the open page.
     pub open: usize,
+    /// Whether `draw` takes its arguments packed in a five-word array (`rdx`).
+    pub packed: bool,
 }
 
 pub fn find(index: &Index) -> Result<Settings, String> {
     let (name, page) = name(index)?;
-    let (draw, open) = draw(index)?;
+    let (draw, open, packed) = draw(index)?;
     Ok(Settings {
         page,
         name,
         visible: visible(index, page)?,
         draw,
         open,
+        packed,
     })
 }
 
@@ -89,6 +93,17 @@ fn jump_table(index: &Index, function: usize) -> Option<Vec<usize>> {
 /// `page`.
 fn visible(index: &Index, page: u8) -> Result<usize, String> {
     let found = index.search(0x60..0x180, |code| {
+        // Mach-O embeds jump tables after `ret` inside the same function range.
+        let start = code.first().map_or(0, |one| one.ip());
+        let end = code.last().map_or(0, |one| one.next_ip());
+        let table = code
+            .iter()
+            .filter(|one| one.mnemonic() == Mnemonic::Lea && one.is_ip_rel_memory_operand())
+            .map(|one| one.ip_rel_memory_address())
+            .filter(|&target| target > start && target < end)
+            .min()
+            .unwrap_or(end);
+        let body = &code[..code.partition_point(|one| one.ip() < table)];
         let widens = |one: &iced_x86::Instruction| {
             one.mnemonic() == Mnemonic::Movzx && one.op1_register() == Register::DIL
         };
@@ -104,10 +119,10 @@ fn visible(index: &Index, page: u8) -> Result<usize, String> {
                 && one.op1_kind() == OpKind::Immediate8to32
                 && one.immediate8() == page
         };
-        code.iter().any(widens)
-            && code.iter().take(8).any(tests_flag)
-            && code.iter().any(knows)
-            && !code.iter().any(|one| {
+        body.iter().any(widens)
+            && body.iter().take(8).any(tests_flag)
+            && body.iter().any(knows)
+            && !body.iter().any(|one| {
                 matches!(
                     one.flow_control(),
                     FlowControl::Call | FlowControl::IndirectCall
@@ -117,9 +132,9 @@ fn visible(index: &Index, page: u8) -> Result<usize, String> {
     one(found, "what decides whether a settings page shows")
 }
 
-/// The function that draws every page's loading panel, and where it reads which
-/// page is open from.
-fn draw(index: &Index) -> Result<(usize, usize), String> {
+/// The function that draws every page's loading panel, where it reads which page is
+/// open from, and whether its arguments are packed behind `rdx`.
+fn draw(index: &Index) -> Result<(usize, usize, bool), String> {
     let mut panels = [
         b"family-center-loading".as_slice(),
         b"accessibility-loading",
@@ -142,10 +157,14 @@ fn draw(index: &Index) -> Result<(usize, usize), String> {
             && (0..2).any(|operand| one.op_kind(operand) == OpKind::Memory)
             && one.memory_size().size() == 1
             && (0x100..0x2000).contains(&offset)
-            && held.get(one.memory_base()) == Some(Value::Field(2, 0))
         {
-            offsets.push(offset);
+            match held.get(one.memory_base()) {
+                Some(Value::Field(2, 0)) => offsets.push((offset, true)),
+                Some(Value::Argument(1, 0)) => offsets.push((offset, false)),
+                _ => {}
+            }
         }
     });
-    Ok((draw, one(offsets, "the number of the open settings page")?))
+    let (open, packed) = one(offsets, "the number of the open settings page")?;
+    Ok((draw, open, packed))
 }

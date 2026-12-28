@@ -37,8 +37,12 @@ pub fn find(index: &Index) -> Result<Notices, String> {
         index.users(b"voice-last-session-notice"),
         "the notice of the last call",
     )?;
-    let calls = index.calls(simple).into_iter().map(|call| call.1);
-    let calls = calls.collect::<Vec<_>>();
+    let calls = index
+        .calls(simple)
+        .into_iter()
+        .map(|call| call.1)
+        .filter(|&callee| index.function(callee).is_some())
+        .collect::<Vec<_>>();
     let at = calls.iter().position(|&callee| callee == wrap);
     let before = at.and_then(|at| calls.get(at.checked_sub(4)?..at));
     let Some(&[new, with_button, closed, _]) = before else {

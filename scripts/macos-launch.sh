@@ -81,6 +81,18 @@ fi
 selected_version=$(bundle_version "$app")
 echo "Launching $app ($selected_version)…" >&2
 
+if ! has_arch "$library" x86_64; then
+    echo "WaveyCord on macOS currently requires an x86_64 build (Rosetta on Apple Silicon)." >&2
+    echo "Build and run it with:" >&2
+    echo "  rustup target add x86_64-apple-darwin && MACOSX_DEPLOYMENT_TARGET=13.0 cargo build --release --target x86_64-apple-darwin" >&2
+    echo "  target/x86_64-apple-darwin/release/waveycord-mod launch" >&2
+    exit 1
+fi
+if ! has_arch "$app/Contents/MacOS/$executable" x86_64; then
+    echo "$app has no x86_64 slice; arm64 is not supported yet." >&2
+    exit 1
+fi
+
 root="$HOME/Library/Application Support/Waveycord"
 if [[ "$root" == *:* ]]; then
     echo "DYLD_INSERT_LIBRARIES does not support a home directory containing a colon." >&2

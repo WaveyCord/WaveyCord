@@ -1,18 +1,19 @@
 # macOS
 
-**macOS is unfinished.** Plugins report the platform as unsupported and Discord is left as
-it is. WaveyCord has read Discord's Intel build, 2.0.102247, and 18 of its 53 parts fit. On an
-Intel Mac it was loaded into a signed copy of Discord, and could change its code.
+**macOS x86-64 patching is enabled (experimental).** WaveyCord has verified 40 of 53 parts
+against Discord's Intel build 2.0.102247 — including every core requirement (UI elements,
+the WaveyCord settings page, modals, menus, messages, icons, gateway, HTTP) and most
+plugins. On Apple Silicon, build for `x86_64-apple-darwin` and run under Rosetta.
 
 ## Where it stands
 
 | Part | State |
 | --- | --- |
 | Reading an x86-64 Mach-O file | Works on Discord's |
-| Reading the running program | Written for Intel, never run in Discord |
-| Hooking | Written for Intel, its tests pass on an Intel Mac |
-| Launching, installing | Written earlier (`scripts/macos-launch.sh`, `src/install.rs`), not tried |
-| Finders against Discord's macOS build | 18 of 53, see [below](#what-differs-in-discords-code) |
+| Reading the running program | Enabled for x86-64 (Intel / Rosetta) |
+| Hooking | Enabled for x86-64 (`mach_vm_protect` + `VM_PROT_COPY`) |
+| Launching, installing | `scripts/macos-launch.sh`, `scripts/macos-test.sh`, `src/install.rs` |
+| Finders against Discord's macOS build | 40 of 53, see [below](#what-differs-in-discords-code) |
 | arm64 | Not started |
 | Crash guard and restarting | Partly Linux only, see [below](#other-gaps) |
 

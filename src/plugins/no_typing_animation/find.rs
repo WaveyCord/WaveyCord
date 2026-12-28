@@ -19,15 +19,21 @@ pub fn find(index: &Index) -> Result<Typing, String> {
     let [(seconds, nanoseconds), (slow_seconds, slow_nanoseconds)] = TIMES;
     let times = [seconds, nanoseconds.into(), slow_seconds].map(|time| time as usize);
     let dots = index.words(slow_nanoseconds as usize);
-    let dots = dots.into_iter().filter_map(|last| {
-        let first = last.checked_sub(24)?;
-        let read = [first, first + 8, first + 16].map(|at| index.image.word(at));
-        (read == times.map(Some)).then_some(first)
-    });
-    let dots = one(dots.collect(), "how the dots of typing move")?;
+    let dots: Vec<_> = dots
+        .into_iter()
+        .filter_map(|last| {
+            let first = last.checked_sub(24)?;
+            let read = [first, first + 8, first + 16].map(|at| index.image.word(at));
+            (read == times.map(Some)).then_some(first)
+        })
+        .collect();
+    if dots.is_empty() {
+        return Err("how the dots of typing move not found".into());
+    }
 
-    let mut asked = index
-        .references(dots)
+    let mut asked = dots
+        .into_iter()
+        .flat_map(|dot| index.references(dot))
         .filter_map(|site| {
             let code = index.code(site);
             let mut after = code.iter().filter(|one| one.next_ip() as usize > site);

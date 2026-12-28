@@ -68,10 +68,13 @@ fn table_receiver(index: &Index, site: usize) -> Option<usize> {
     if load.mnemonic() != Mnemonic::Lea || load.op0_register() != Register::RDX {
         return None;
     }
-    let call = code[at + 1..].iter().take(6).find(|one| {
+    let call = code[at + 1..].iter().take(10).find(|one| {
         matches!(
             one.flow_control(),
-            FlowControl::Call | FlowControl::IndirectCall | FlowControl::IndirectBranch
+            FlowControl::Call
+                | FlowControl::IndirectCall
+                | FlowControl::UnconditionalBranch
+                | FlowControl::IndirectBranch
         )
     })?;
     if call.op0_kind() == OpKind::NearBranch64 {

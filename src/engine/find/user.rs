@@ -72,13 +72,21 @@ fn of_client(index: &Index, code: &[Instruction]) -> bool {
         .find_map(|(at, one)| Some((at, index.callee(one)?)));
     first.is_some_and(|(at, callee)| {
         let inner = index.code(callee);
+        let body: Vec<_> = inner
+            .iter()
+            .filter(|one| {
+                !matches!(one.mnemonic(), Mnemonic::Nop | Mnemonic::Int3)
+                    && !(matches!(one.mnemonic(), Mnemonic::Push | Mnemonic::Pop)
+                        && one.op0_register() == Register::RBP)
+            })
+            .collect();
         let untouched = code[..at]
             .iter()
             .all(|one| one.op0_register() != Register::RDI);
         untouched
-            && inner.len() == 2
-            && inner[0].mnemonic() == Mnemonic::Lea
-            && inner[0].memory_base() == Register::RDI
-            && inner[1].mnemonic() == Mnemonic::Ret
+            && body.len() == 2
+            && body[0].mnemonic() == Mnemonic::Lea
+            && body[0].memory_base() == Register::RDI
+            && body[1].mnemonic() == Mnemonic::Ret
     })
 }

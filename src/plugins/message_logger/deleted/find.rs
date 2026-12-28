@@ -40,10 +40,13 @@ fn requests(index: &Index) -> Result<(usize, usize), String> {
             .collect()
     });
     let mut found = Vec::new();
-    for &begin in both
+    let starts: Vec<_> = both
         .iter()
-        .filter(|&&each| may_begin_nothing(&index.code(each)))
-    {
+        .copied()
+        .filter(|&each| may_begin_nothing(&index.code(each)))
+        .collect();
+    let starts = if starts.is_empty() { &both } else { &starts };
+    for &begin in starts {
         for deletes in calling(index, begin) {
             let code = index.code(deletes);
             let calls = index.calls(deletes);
@@ -124,23 +127,31 @@ fn about(code: &[Instruction], site: usize) -> Option<[(Register, u64); 3]> {
 fn reader(index: &Index) -> Result<usize, String> {
     // The dispatcher and what only listens know the event's name too, but the store's
     // parts are reached by table and have the event read for them.
-    let parts = index.users(b"MESSAGE_DELETE");
-    let parts = parts
-        .into_iter()
-        .filter(|&part| !index.slots(part).is_empty());
-    let parts = parts.collect::<BTreeSet<_>>();
-    let mut readers = Vec::new();
-    for &part in &parts {
-        readers.extend(index.calls(part).into_iter().map(|(_, callee)| callee));
+    let all = index.users(b"MESSAGE_DELETE");
+    let slotted: BTreeSet<_> = all
+        .iter()
+        .copied()
+        .filter(|&part| !index.slots(part).is_empty())
+        .collect();
+    let find_in = |parts: &BTreeSet<usize>| {
+        let mut readers = Vec::new();
+        for &part in parts {
+            readers.extend(index.calls(part).into_iter().map(|(_, callee)| callee));
+        }
+        readers.sort_unstable();
+        readers.dedup();
+        readers.retain(|&reader| {
+            let callers = index.callers(reader).into_iter();
+            let callers = callers.filter_map(|site| Some(index.function(site)?.start));
+            let callers = callers.collect::<BTreeSet<_>>();
+            callers.len() > 1 && callers.is_subset(parts) && reads(&index.code(reader))
+        });
+        readers
+    };
+    let mut readers = find_in(&slotted);
+    if readers.is_empty() {
+        readers = find_in(&all.into_iter().collect());
     }
-    readers.sort_unstable();
-    readers.dedup();
-    readers.retain(|&reader| {
-        let callers = index.callers(reader).into_iter();
-        let callers = callers.filter_map(|site| Some(index.function(site)?.start));
-        let callers = callers.collect::<BTreeSet<_>>();
-        callers.len() > 1 && callers.is_subset(&parts) && reads(&index.code(reader))
-    });
     one(readers, "what reads deleted messages")
 }
 

@@ -91,7 +91,7 @@ fn table(index: &Index, names: &[String]) -> Result<Table, String> {
             let count = word(head + WORD);
             count.is_some_and(|count| (names.len()..names.len() * 4).contains(&count))
         });
-        for kept in heads.flat_map(|head| within(head, 0)) {
+        for kept in heads.flat_map(|head| within(head, 0).chain([head])) {
             let sites = index.references(kept);
             users.extend(sites.filter_map(|site| Some(index.function(site)?.start)));
         }

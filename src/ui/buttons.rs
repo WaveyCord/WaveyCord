@@ -124,34 +124,14 @@ pub(super) fn icon_button(
     label: &'static str,
     handler: &'static Handler,
 ) -> Option<Button> {
-    let controls = SYMBOLS.get()?.controls.as_ref()?;
-    let looks = controls.looks.as_ref()?;
+    let looks = SYMBOLS.get()?.controls.as_ref()?.looks.as_ref()?;
     let icon = crate::api::mana_icon(name)?;
-    let mut button = Button([0; layout::SCRATCH]);
-    // SAFETY: as for `button`, which this one starts out as.
+    let mut button = button(id, label, handler)?;
+    // SAFETY: `icon` and `icon_only` are located in `Button::new`.
     unsafe {
-        std::mem::transmute::<
-            usize,
-            unsafe extern "C" fn(
-                *mut Button,
-                *const u8,
-                usize,
-                u32,
-                *const SharedString,
-            ) -> *mut Button,
-        >(looks.icon_new)(
-            &mut button,
-            id.as_ptr(),
-            id.len(),
-            u32::from(icon),
-            &SharedString::new(label),
-        );
-        button
-            .0
-            .as_mut_ptr()
-            .add(controls.on_click)
-            .cast::<[usize; 2]>()
-            .write_unaligned(handler.boxed());
+        let start = button.0.as_mut_ptr();
+        start.add(looks.icon).cast::<u16>().write_unaligned(icon);
+        start.add(looks.icon + 2).write(1);
     }
     Some(dressed(looks, button, Look::Bare))
 }

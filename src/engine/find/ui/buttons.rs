@@ -195,38 +195,8 @@ pub(super) fn looks(index: &Index, button_new: usize) -> Option<Looks> {
         .filter(|&&(at, size, value)| size == 4 && value == 0xFFFF_FFFF && at > background)
         .map(|&(at, ..)| at)
         .max()?;
-    // One with only an icon starts as any other, then has its icon put in.
-    const SMALL: usize = 0x600;
-    let puts_icon = |function: usize| {
-        if index.function(function).is_none_or(|own| own.len() > SMALL) {
-            return false;
-        }
-        let code = index.code(function);
-        code.windows(2).any(|two| {
-            let to = |one: &Instruction, at: usize, size: usize| {
-                one.mnemonic() == Mnemonic::Mov
-                    && one.op0_kind() == OpKind::Memory
-                    && one.memory_displacement64() as usize == at
-                    && one.memory_size().size() == size
-            };
-            to(&two[0], icon, 2)
-                && two[0].op1_kind() == OpKind::Register
-                && to(&two[1], icon + 2, 1)
-                && two[1].try_immediate(1).ok() == Some(1)
-        }) && code.iter().any(|one| {
-            one.mnemonic() == Mnemonic::Mov
-                && one.op1_register() == Register::ECX
-                && one.op0_kind() == OpKind::Register
-        })
-    };
-    let mut makers = calling(index, button_new);
-    makers.retain(|&function| puts_icon(function));
-    // There may be a copy for each crate that uses it.
-    let icon_new = makers
-        .into_iter()
-        .max_by_key(|&function| index.callers(function).len())?;
     Some(Looks {
-        icon_new,
+        icon,
         style,
         size,
         background,

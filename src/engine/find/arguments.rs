@@ -31,13 +31,26 @@ fn frame(code: &[Instruction]) -> i64 {
 /// How many arguments a function reads off the stack.
 pub fn on_stack(index: &Index, function: usize) -> i64 {
     let code = index.code(function);
+    let framed = code.len() >= 2
+        && code[0].mnemonic() == Mnemonic::Push
+        && code[0].op0_register() == Register::RBP
+        && code[1].mnemonic() == Mnemonic::Mov
+        && code[1].op0_register() == Register::RBP
+        && code[1].op1_register() == Register::RSP;
     let frame = frame(&code);
     let (mut depth, mut most) = (0, 0);
     let mut begun = false;
     for one in &code {
-        let reads = (0..one.op_count()).any(|at| one.op_kind(at) == OpKind::Memory)
-            && one.memory_base() == Register::RSP
+        let memory = (0..one.op_count()).any(|at| one.op_kind(at) == OpKind::Memory)
             && one.memory_index() == Register::None;
+        if framed && begun && memory && one.memory_base() == Register::RBP {
+            // `rbp` points to the saved `rbp`, one word below the return address.
+            let past = one.memory_displacement64().cast_signed() - WORD;
+            if (WORD..0x20 * WORD).contains(&past) {
+                most = most.max(past / WORD);
+            }
+        }
+        let reads = memory && one.memory_base() == Register::RSP;
         if begun && reads {
             let past = one.memory_displacement64().cast_signed() - depth;
             if (WORD..0x20 * WORD).contains(&past) {

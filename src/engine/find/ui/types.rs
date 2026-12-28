@@ -79,8 +79,8 @@ pub struct Controls {
 /// How a button keeps its looks.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Looks {
-    /// `Button::icon_only(out, id, length, icon: u32, &label) -> out`.
-    pub icon_new: usize,
+    /// Its `Option<IconName>` (`u16`, `0xFFFF` for none), followed by `icon_only: bool`.
+    pub icon: usize,
     /// A byte each: which style it has, and which of three sizes.
     pub style: usize,
     pub size: usize,

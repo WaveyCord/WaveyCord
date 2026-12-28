@@ -96,7 +96,7 @@ fn shape(code: &[Instruction]) -> Option<(usize, u8, u8)> {
         one.code() == Code::Cmovne_r32_rm32
             && one.op1_kind() == OpKind::Register
             && one.len() == 3
-            && shapes(&code[at.saturating_sub(18)..*at], one.op1_register())
+            && shapes(&code[at.saturating_sub(28)..*at], one.op1_register())
     });
     let (_, only) = found.next()?;
     let [to, from] = [only.op0_register(), only.op1_register()].map(|one| one.number() as u8);

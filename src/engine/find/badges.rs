@@ -119,15 +119,27 @@ fn row(index: &Index) -> Result<(usize, usize), String> {
         if !reads(one, Mnemonic::Mov, 8) {
             continue;
         }
-        let near = &code[at + 1..code.len().min(at + 5)];
-        found.extend(
-            near.iter()
-                .filter(|rest| {
-                    reads(rest, Mnemonic::Movups, 16)
-                        && rest.memory_displacement64() + 0x10 == one.memory_displacement64()
-                })
-                .map(|rest| rest.memory_displacement64() as usize),
-        );
+        let near = &code[at + 1..code.len().min(at + 6)];
+        let Some(base) = one.memory_displacement64().checked_sub(0x10) else {
+            continue;
+        };
+        let wide = near
+            .iter()
+            .any(|rest| reads(rest, Mnemonic::Movups, 16) && rest.memory_displacement64() == base);
+        let split = near.iter().any(|rest| {
+            rest.mnemonic() == Mnemonic::Mov
+                && rest.op0_kind() == OpKind::Memory
+                && rest.memory_base() == Register::RSI
+                && rest.memory_displacement64() == 0x10
+        }) && near.windows(2).any(|two| {
+            reads(&two[0], Mnemonic::Mov, 8)
+                && two[0].memory_displacement64() == base
+                && reads(&two[1], Mnemonic::Mov, 8)
+                && two[1].memory_displacement64() == base + 8
+        });
+        if wide || split {
+            found.push(base as usize);
+        }
     }
     Ok((row, one(found, "the badges in a row")?))
 }

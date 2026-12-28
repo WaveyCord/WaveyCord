@@ -129,7 +129,7 @@ pub fn saturate(index: &Index) -> Result<usize, String> {
             && index
                 .code(each)
                 .iter()
-                .any(|one| one.mnemonic() == Mnemonic::Inc && one.op0_register() == Register::AL)
+                .any(|one| one.mnemonic() == Mnemonic::Inc && one.op0_register().is_gpr8())
     });
     one(found.collect(), "what takes the color out of a node")
 }
@@ -195,15 +195,23 @@ fn typesets(code: &[Instruction]) -> bool {
     let flag = code
         .iter()
         .position(|one| one.mnemonic() == Mnemonic::Movzx && one.op0_register() == Register::EDX);
-    let leaves = code
-        .iter()
-        .position(|one| one.flow_control() == FlowControl::IndirectBranch);
+    let leaves = code.iter().position(|one| {
+        matches!(
+            one.flow_control(),
+            FlowControl::UnconditionalBranch | FlowControl::IndirectBranch
+        )
+    });
     flag.zip(leaves).is_some_and(|(flag, leaves)| {
         flag < leaves
             && leaves < 20
             && code[..flag]
                 .iter()
-                .filter(|one| one.flow_control() == FlowControl::IndirectCall)
+                .filter(|one| {
+                    matches!(
+                        one.flow_control(),
+                        FlowControl::Call | FlowControl::IndirectCall
+                    )
+                })
                 .count()
                 == 1
             && code[flag..leaves]

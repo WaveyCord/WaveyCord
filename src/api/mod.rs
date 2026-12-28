@@ -102,7 +102,10 @@ pub fn install() -> Result<(), String> {
     static INSTALLED: OnceLock<Result<(), String>> = OnceLock::new();
     INSTALLED
         .get_or_init(|| {
-            if cfg!(not(all(target_os = "linux", target_arch = "x86_64"))) {
+            if cfg!(not(all(
+                any(target_os = "linux", target_os = "macos"),
+                target_arch = "x86_64"
+            ))) {
                 return Err(crate::engine::UNSUPPORTED.into());
             }
             let patches = [PATCHES, &plugins::patches()].concat();

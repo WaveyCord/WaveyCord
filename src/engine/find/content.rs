@@ -219,7 +219,10 @@ pub fn emoji_button(index: &Index) -> Result<usize, String> {
     let labels = index.text(b"CHAT_INPUT_BUTTON_INSERT_EMOJI");
     let users = index.referrers(labels);
     let mut buttons = index.naming("chat/composer_buttons.rs");
-    buttons.retain(|button| users.contains(button) && !index.slots(*button).is_empty());
+    buttons.retain(|button| users.contains(button));
+    if buttons.len() > 1 {
+        buttons.retain(|button| !index.slots(*button).is_empty());
+    }
     one(buttons, "the chat bar's emoji button")
 }
 

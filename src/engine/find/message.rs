@@ -121,7 +121,7 @@ pub(super) fn serializer(index: &Index) -> Result<(usize, usize, [usize; 4]), St
         let Some(id) = field("id") else { continue };
         // It is only reached through the function that takes a whole message.
         for whole in calling(index, writer) {
-            if index.function(whole).is_some_and(|own| own.len() < 0x20) {
+            if index.function(whole).is_some_and(|own| own.len() <= 0x20) {
                 found.push((whole, id, [attachments, embeds, stickers, components]));
             }
         }

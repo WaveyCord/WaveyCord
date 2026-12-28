@@ -38,15 +38,35 @@ pub fn find(index: &Index) -> Result<Tooltip, String> {
         if next[..end].iter().any(more) {
             continue;
         }
-        // Whether there is more to take apart is asked where the result starts.
-        let element = next[end..].iter().find_map(|one| {
-            let before = one.memory_displacement64().cast_signed();
-            (one.mnemonic() == Mnemonic::Cmp
-                && one.memory_size().size() == 1
-                && one.memory_base() != Register::RSP
-                && (-0x100..0).contains(&before))
-            .then(|| before.unsigned_abs() as usize)
-        });
+        // Whether there is more to take apart is asked where the result starts; if that drop is
+        // not inlined, the element is copied from an offset past the return slot on the stack.
+        let element = next[end..]
+            .iter()
+            .find_map(|one| {
+                let before = one.memory_displacement64().cast_signed();
+                (one.mnemonic() == Mnemonic::Cmp
+                    && one.memory_size().size() == 1
+                    && one.memory_base() != Register::RSP
+                    && (-0x100..0).contains(&before))
+                .then(|| before.unsigned_abs() as usize)
+            })
+            .or_else(|| {
+                let out = next[..end].iter().rev().find_map(|one| {
+                    (one.mnemonic() == Mnemonic::Lea
+                        && one.op0_register() == Register::RDI
+                        && one.memory_base() == Register::RSP)
+                        .then(|| one.memory_displacement64())
+                })?;
+                next[end + 1..].iter().take(6).find_map(|one| {
+                    (one.mnemonic() == Mnemonic::Lea
+                        && one.op0_register() == Register::RSI
+                        && one.memory_base() == Register::RSP)
+                        .then(|| one.memory_displacement64().checked_sub(out))
+                        .flatten()
+                        .filter(|&at| (1..0x100).contains(&at))
+                        .map(|at| at as usize)
+                })
+            });
         let ids = code[..at].iter().filter_map(|one| index.callee(one));
         let ids = ids.filter(|&callee| takes_id(&index.code(callee)));
         if let (Some(attach), Some(element)) = (index.callee(&next[end]), element) {
@@ -64,7 +84,7 @@ pub fn find(index: &Index) -> Result<Tooltip, String> {
 /// Whether `code` starts by copying an id, of 0x28 bytes, off its third argument, and then
 /// replaces the one that there is, if any.
 fn takes_id(code: &[Instruction]) -> bool {
-    let start = &code[..code.len().min(24)];
+    let start = &code[..code.len().min(32)];
     let reads = |at, size| {
         start.iter().any(|one| {
             one.op1_kind() == OpKind::Memory
@@ -73,10 +93,11 @@ fn takes_id(code: &[Instruction]) -> bool {
                 && one.memory_size().size() == size
         })
     };
+    let pair = |at| reads(at, 16) || (reads(at, 8) && reads(at + 8, 8));
     let replaces = |one: &Instruction| {
         one.mnemonic() == Mnemonic::Cmp
             && one.memory_size().size() == 1
             && one.memory_base() == Register::RAX
     };
-    reads(0, 16) && reads(0x10, 16) && reads(0x20, 8) && start.iter().any(replaces)
+    pair(0) && pair(0x10) && reads(0x20, 8) && start.iter().any(replaces)
 }

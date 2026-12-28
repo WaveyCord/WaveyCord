@@ -47,7 +47,7 @@ pub fn find(index: &Index) -> Result<Theme, String> {
     let code = index.code(row);
     let gives = code.windows(5).filter_map(|some| {
         let given = index.callee(&some[0])?;
-        let small = index.function(given)?.len() < 0x40;
+        let small = index.function(given)?.len() < 0x60;
         let copied = some[1..].iter().find_map(copies) == Some(size);
         let from = some[1..].iter().any(|one| {
             one.mnemonic() == Mnemonic::Mov
