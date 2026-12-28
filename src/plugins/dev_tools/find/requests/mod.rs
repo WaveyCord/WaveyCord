@@ -42,7 +42,11 @@ pub fn requests(index: &Index) -> Result<Requests, String> {
         index.users(b"devtools-requests-detail-close"),
         "the details of a request",
     )?;
-    let calls = index.calls(page);
+    let calls: Vec<_> = index
+        .calls(page)
+        .into_iter()
+        .filter(|&(_, callee)| index.function(callee).is_some())
+        .collect();
     let shown = calls.iter().position(|call| call.1 == panel);
     let shown = shown.ok_or("where the details of a request go not found")?;
     let list = calls[..shown].last();
@@ -80,7 +84,11 @@ pub fn requests(index: &Index) -> Result<Requests, String> {
     let switch = switch.ok_or("where the switch goes not found")?;
     // What closes the details is added like the first of the tools.
     let button = switch[0].1;
-    let inside = index.calls(panel);
+    let inside: Vec<_> = index
+        .calls(panel)
+        .into_iter()
+        .filter(|&(_, callee)| index.function(callee).is_some())
+        .collect();
     let bars = inside.windows(2).filter(|two| two[1].1 == button);
     let bars = bars.map(|two| [two[0].0, two[1].0]).collect::<Vec<_>>();
     Ok(Requests {
@@ -101,7 +109,11 @@ pub fn requests(index: &Index) -> Result<Requests, String> {
 fn frame(index: &Index, panel: usize) -> Result<(usize, usize, (usize, usize)), String> {
     /// What tells a part of the parent from other lengths.
     const PART: u32 = 2;
-    let calls = index.calls(panel);
+    let calls: Vec<_> = index
+        .calls(panel)
+        .into_iter()
+        .filter(|&(_, callee)| index.function(callee).is_some())
+        .collect();
     let code = index.code(panel);
     let parts = code.iter().filter(|one| {
         one.mnemonic() == Mnemonic::Mov

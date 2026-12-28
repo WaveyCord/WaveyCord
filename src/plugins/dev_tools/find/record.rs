@@ -113,7 +113,6 @@ fn numbers(index: &Index) -> Result<(usize, usize), String> {
         lines.filter(|it| !page.contains(it)).collect(),
         "a line of the list",
     )?;
-    let code = index.code(line);
     let same = |two: &[Instruction]| {
         let (read, compare) = (&two[0], &two[1]);
         let fits = read.mnemonic() == Mnemonic::Mov
@@ -129,6 +128,18 @@ fn numbers(index: &Index) -> Result<(usize, usize), String> {
         );
         (fits && page > number).then(|| (number, page - number))
     };
-    let found = code.windows(2).filter_map(same).collect();
+    let mut found: Vec<_> = index.code(line).windows(2).filter_map(same).collect();
+    if found.is_empty() {
+        found = calling(index, line)
+            .into_iter()
+            .flat_map(|caller| {
+                index
+                    .code(caller)
+                    .windows(2)
+                    .filter_map(same)
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+    }
     one(found, "the number of a request")
 }

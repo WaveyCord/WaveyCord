@@ -1,9 +1,9 @@
 # macOS
 
-**macOS x86-64 patching is enabled (experimental).** WaveyCord has verified 40 of 53 parts
+**macOS x86-64 patching is enabled (experimental).** WaveyCord has verified 50 of 53 parts
 against Discord's Intel build 2.0.102247 — including every core requirement (UI elements,
-the WaveyCord settings page, modals, menus, messages, icons, gateway, HTTP) and most
-plugins. On Apple Silicon, build for `x86_64-apple-darwin` and run under Rosetta.
+the WaveyCord settings page, modals, menus, messages, icons, gateway, HTTP), all 17 DevTools
+parts, and most plugins. On Apple Silicon, build for `x86_64-apple-darwin` and run under Rosetta.
 
 ## Where it stands
 
@@ -13,7 +13,7 @@ plugins. On Apple Silicon, build for `x86_64-apple-darwin` and run under Rosetta
 | Reading the running program | Enabled for x86-64 (Intel / Rosetta) |
 | Hooking | Enabled for x86-64 (`mach_vm_protect` + `VM_PROT_COPY`) |
 | Launching, installing | `scripts/macos-launch.sh`, `scripts/macos-test.sh`, `src/install.rs` |
-| Finders against Discord's macOS build | 40 of 53, see [below](#what-differs-in-discords-code) |
+| Finders against Discord's macOS build | 50 of 53, see [below](#what-differs-in-discords-code) |
 | arm64 | Not started |
 | Crash guard and restarting | Partly Linux only, see [below](#other-gaps) |
 

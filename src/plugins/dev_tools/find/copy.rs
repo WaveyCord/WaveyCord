@@ -7,16 +7,25 @@ use iced_x86::{Mnemonic, OpKind};
 pub fn copy(index: &Index) -> Result<usize, String> {
     let log = index.naming("/devtools/panels/overlay/logging.rs");
     let found = log.into_iter().filter(|&function| {
-        let calls = index.calls(function);
+        let calls: Vec<_> = index
+            .calls(function)
+            .into_iter()
+            .filter(|&(_, callee)| index.function(callee).is_some())
+            .collect();
         let [_, (_, write), _] = calls[..] else {
             return false;
         };
         // The platform is only known by its table.
-        index.code(write).last().is_some_and(|last| {
-            last.mnemonic() == Mnemonic::Jmp
-                && last.op0_kind() == OpKind::Memory
-                && !last.is_ip_rel_memory_operand()
-        })
+        index
+            .code(write)
+            .into_iter()
+            .rev()
+            .find(|one| !matches!(one.mnemonic(), Mnemonic::Nop | Mnemonic::Int3))
+            .is_some_and(|last| {
+                last.mnemonic() == Mnemonic::Jmp
+                    && last.op0_kind() == OpKind::Memory
+                    && !last.is_ip_rel_memory_operand()
+            })
     });
     one(found.collect(), "what copies a text")
 }

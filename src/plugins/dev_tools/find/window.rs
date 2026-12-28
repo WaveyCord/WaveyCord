@@ -34,9 +34,16 @@ pub fn window(index: &Index) -> Result<Window, String> {
     let open = one(opens, "the opening of the tools' window")?;
     let small =
         |function: usize, most: usize| index.function(function).is_some_and(|it| it.len() < most);
-    let defers = index.slots(open).into_iter().flat_map(|slot| {
+    let mut slots = index.slots(open);
+    if slots.is_empty() {
+        slots = calling(index, open)
+            .into_iter()
+            .flat_map(|caller| index.slots(caller))
+            .collect();
+    }
+    let defers = slots.into_iter().flat_map(|slot| {
         let users = index.referrers([slot - CALL]).into_iter();
-        users.filter(|&user| small(user, 0x80))
+        users.filter(|&user| small(user, 0xA0))
     });
 
     let kept = one(

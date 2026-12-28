@@ -12,7 +12,39 @@ pub const STEPS: usize = 7;
 /// Where each step of the network recorder asks `staff(client) -> bool`. Much else asks
 /// the same, and is none of ours.
 pub fn recorder(index: &Index) -> Result<[usize; STEPS], String> {
-    let steps = index.users(b"network capture runs only for ");
+    let mut steps = index.users(b"network capture runs only for ");
+    if steps.is_empty() {
+        // When the message is copied as 8-byte immediates, its bytes appear inside code.
+        const PART: &[u8] = b"aff and ";
+        const NEXT: &[u8] = b"in devel";
+        let mut inlined = Vec::new();
+        for segment in index
+            .image
+            .segments
+            .iter()
+            .filter(|segment| segment.executable())
+        {
+            let mut at = 0;
+            while let Some(pos) = segment.bytes[at..]
+                .windows(PART.len())
+                .position(|window| window == PART)
+            {
+                let addr = segment.addr + at + pos;
+                if let Some(own) = index.function(addr)
+                    && index
+                        .image
+                        .read(own.start, own.len())
+                        .is_some_and(|bytes| bytes.windows(NEXT.len()).any(|w| w == NEXT))
+                {
+                    inlined.push(own.start);
+                }
+                at += pos + PART.len();
+            }
+        }
+        inlined.sort_unstable();
+        inlined.dedup();
+        steps = inlined;
+    }
     let first = |step: &usize| index.calls(*step).first().copied();
     let calls = steps.iter().filter_map(first).collect::<Vec<_>>();
     // The first thing that all but the reading of a finished recording do.
@@ -81,11 +113,15 @@ pub fn address(index: &Index) -> Result<usize, String> {
     // has it logged, and recorded.
     let (logged, whole) = calling(index, parts)
         .into_iter()
-        .partition::<Vec<_>, _>(|&function| calling(index, function).iter().any(logs));
-    let log = one(
-        calling(index, one(logged, "what the log keeps")?),
-        "the log",
-    )?;
+        .partition::<Vec<_>, _>(|&function| {
+            logs(&function) || calling(index, function).iter().any(logs)
+        });
+    let logged = one(logged, "what the log keeps")?;
+    let log = if logs(&logged) {
+        logged
+    } else {
+        one(calling(index, logged), "the log")?
+    };
     let send = calling(index, log);
     let whole = one(whole, "the shortening of whole addresses")?;
     let sites = calling(index, whole).into_iter().filter(|&function| {

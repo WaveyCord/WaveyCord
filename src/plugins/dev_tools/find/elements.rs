@@ -1,7 +1,11 @@
 //! What knows the elements of a window, and the page for them.
 use super::tabs::number;
-use crate::engine::{find::names_source, index::Index, one};
-use iced_x86::{Mnemonic, OpKind};
+use crate::engine::{
+    find::{calling, names_source},
+    index::Index,
+    one,
+};
+use iced_x86::{Mnemonic, OpKind, Register};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -59,6 +63,25 @@ pub fn elements(index: &Index) -> Result<Elements, String> {
 pub(super) fn writer(index: &Index) -> Result<usize, String> {
     let mut write = index.users(b"active_descendant_focus");
     write.retain(|&function| names_source(index, function, "/window/a11y/debug.rs"));
+    if write.is_empty() {
+        let debug = index.naming("a11y/debug.rs");
+        for &function in &debug {
+            let callers: Vec<_> = calling(index, function)
+                .into_iter()
+                .filter(|caller| !debug.contains(caller))
+                .collect();
+            for caller in callers {
+                let adjusts = index.code(caller).iter().any(|one| {
+                    one.mnemonic() == Mnemonic::Add
+                        && one.op0_register() == Register::RSI
+                        && one.try_immediate(1).is_ok_and(|offset| offset > 0x1000)
+                });
+                if adjusts {
+                    write.push(caller);
+                }
+            }
+        }
+    }
     one(write, "what writes elements out")
 }
 

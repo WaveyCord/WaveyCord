@@ -34,7 +34,7 @@ pub fn highlight(index: &Index) -> Result<Highlight, String> {
         set,
         refresh: refresh(index)?,
         draw,
-        nodes: nodes(&index.code(writer(index)?))?,
+        nodes: nodes(index, writer(index)?)?,
         scale: scale(index)?,
         height: height(&index.code(draw))?,
     })
@@ -86,7 +86,25 @@ fn scale(index: &Index) -> Result<usize, String> {
 
 /// What writes the elements out goes through all of them: it looks at whether there are any,
 /// then has their start and count, and from both their end.
-fn nodes(code: &[Instruction]) -> Result<usize, String> {
+fn nodes(index: &Index, writer: usize) -> Result<usize, String> {
+    let code = index.code(writer);
+    // When `writer` only adjusts `rsi` to the field on the window and tail-calls, follow it.
+    let (base, code) = if let Some(offset) = code.iter().find_map(|one| {
+        (one.mnemonic() == Mnemonic::Add && one.op0_register() == Register::RSI)
+            .then(|| one.try_immediate(1).ok())
+            .flatten()
+            .filter(|&offset| offset > 0x1000)
+    }) && let Some(target) = code
+        .iter()
+        .rev()
+        .find(|one| !matches!(one.mnemonic(), Mnemonic::Nop | Mnemonic::Int3))
+        .filter(|one| one.mnemonic() == Mnemonic::Jmp)
+        .and_then(|one| index.callee(one))
+    {
+        (offset as usize, index.code(target))
+    } else {
+        (0, code)
+    };
     let known = code.iter().find(|one| {
         one.mnemonic() == Mnemonic::Cmp
             && one.op0_kind() == OpKind::Memory
@@ -111,7 +129,7 @@ fn nodes(code: &[Instruction]) -> Result<usize, String> {
             && two[1].memory_index_scale() == 8
     });
     if has(start) && has(start + 8) && sized {
-        return Ok(start as usize);
+        return Ok(base + start as usize);
     }
     Err("where a window has its elements not found".into())
 }

@@ -33,7 +33,11 @@ pub fn sizes(index: &Index) -> Result<Sizes, String> {
         index.users(b"devtools-requests-bodies"),
         "the page of requests",
     )?;
-    let calls = index.calls(page);
+    let calls: Vec<_> = index
+        .calls(page)
+        .into_iter()
+        .filter(|&(_, callee)| index.function(callee).is_some())
+        .collect();
     let code = index.code(page);
     let after = |text: &[u8]| {
         let places = index.text(text);
