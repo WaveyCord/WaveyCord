@@ -8,6 +8,7 @@ mod force_owner_crown;
 pub mod hide_media;
 mod message_logger;
 mod muted_servers_activity_badge;
+mod no_blocked_messages;
 mod no_masked_url_paste;
 mod no_typing_animation;
 mod outgoing;
@@ -75,6 +76,7 @@ pub static PLUGINS: LazyLock<Vec<Plugin>> = LazyLock::new(|| {
         hide_media::PLUGIN,
         message_logger::PLUGIN,
         muted_servers_activity_badge::PLUGIN,
+        no_blocked_messages::PLUGIN,
         no_masked_url_paste::PLUGIN,
         no_typing_animation::PLUGIN,
         platform_indicators::PLUGIN,
@@ -98,6 +100,14 @@ pub fn patches() -> Vec<&'static dyn AnyPatch> {
 }
 
 impl Plugin {
+    /// Who made this plugin.
+    pub fn credit(&self) -> &'static str {
+        match self.name {
+            "NoBlockedMessages" => "by Gemini Neon, maintained by Wavy",
+            _ => CREDIT,
+        }
+    }
+
     /// Every patch that it does not work without.
     pub fn all(&self) -> impl Iterator<Item = &'static dyn AnyPatch> {
         self.patches.iter().chain(self.needs).copied()
@@ -159,6 +169,7 @@ mod tests {
                 "HideMedia",
                 "MessageLogger",
                 "MutedServersActivityBadge",
+                "NoBlockedMessages",
                 "NoMaskedUrlPaste",
                 "NoTypingAnimation",
                 "PlatformIndicators",
@@ -166,6 +177,15 @@ mod tests {
                 "Translate",
             ]
         );
+    }
+
+    #[test]
+    fn plugins_credit_their_model() {
+        assert_eq!(
+            named("NoBlockedMessages").credit(),
+            "by Gemini Neon, maintained by Wavy"
+        );
+        assert_eq!(named("CoreUtils").credit(), CREDIT);
     }
 
     #[test]

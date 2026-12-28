@@ -25,7 +25,7 @@ fn run() -> io::Result<()> {
                     Some(_) => "works",
                     None => "still to come",
                 };
-                println!("{} ({state}), {}", plugin.name, plugins::CREDIT);
+                println!("{} ({state}), {}", plugin.name, plugin.credit());
                 println!("  {}", plugin.description);
             }
             Ok(())

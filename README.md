@@ -94,6 +94,7 @@ plugins that are not written yet.
 | HideMedia | Hides the media in messages | See [below](#hidemedia) |
 | MessageLogger | Keeps deleted messages and shows edits | See [below](#messagelogger) |
 | MutedServersActivityBadge | Keeps voice, stream and video badges on muted servers | |
+| NoBlockedMessages | Hides blocked and ignored messages from chat completely | Can also ignore incoming ones in its settings |
 | NoMaskedUrlPaste | A link pasted over selected text replaces it | No masked link is made |
 | NoTypingAnimation | Stops the typing dots from moving | Saves constant redrawing |
 | PlatformIndicators | Shows which platform someone is online from | See [below](#platformindicators) |

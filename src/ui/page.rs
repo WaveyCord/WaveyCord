@@ -13,7 +13,7 @@ use crate::{
     api::{App, messages, modal},
     engine::find::ui::Ui as Symbols,
     plugins::{
-        CREDIT, PLUGINS, Plugin,
+        PLUGINS, Plugin,
         status::{self, Status},
     },
     style::{ALIGN_CENTER, Style},
@@ -55,14 +55,15 @@ pub(super) fn plugin_card(symbols: &Symbols, style: &Style, plugin: &Plugin) -> 
     }
     let title = styled(style, column(symbols), |pen| pen.share());
     // How much there is to write tells how big a plugin is.
+    let credit = plugin.credit();
     let about = match (plugin.start, plugin.lines) {
         _ if off.is_some() => keep(&format!(
             "Off, as it is broken on this version of Discord: {}",
             off.unwrap_or_default()
         )),
-        (Some(_), _) => CREDIT,
-        (None, Some(lines)) => keep(&format!("{CREDIT}. {lines} lines in Vencord")),
-        (None, None) => keep(&format!("{CREDIT}. Size not known")),
+        (Some(_), _) => credit,
+        (None, Some(lines)) => keep(&format!("{credit}. {lines} lines in Vencord")),
+        (None, None) => keep(&format!("{credit}. Size not known")),
     };
     let title = push(symbols, title, text(symbols, plugin.name, about));
     // The gear's button is larger than its icon, which leaves 16 pixels between that
@@ -216,7 +217,7 @@ pub unsafe fn render(
         root = catalog(symbols, style, root, window, app);
     } else {
         for plugin in PLUGINS.iter() {
-            root = push(symbols, root, text(symbols, plugin.name, CREDIT));
+            root = push(symbols, root, text(symbols, plugin.name, plugin.credit()));
         }
     }
     root = push(

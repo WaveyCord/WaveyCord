@@ -88,6 +88,20 @@ pub fn any(mut div: Div) -> Option<AnyElement> {
     Some(out)
 }
 
+/// An empty, unpainted GPUI element that takes no space.
+pub fn nothing() -> Option<AnyElement> {
+    let symbols = SYMBOLS.get()?;
+    let mut div = Div([0; layout::DIV]);
+    // SAFETY: Discord's own `div()` builder, given room for one.
+    unsafe {
+        std::mem::transmute::<usize, NewFn>(symbols.div_new)(
+            &mut div,
+            symbols.caller as *const c_void,
+        );
+    }
+    any(div)
+}
+
 /// Changes the style of a `div` of Discord's.
 ///
 /// # Safety

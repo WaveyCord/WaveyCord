@@ -308,11 +308,6 @@ pub const PLANNED: &[(&str, &str, Option<usize>)] = &[
         Some(152),
     ),
     (
-        "NoBlockedMessages",
-        "Hides all blocked/ignored messages from chat completely",
-        Some(111),
-    ),
-    (
         "NoDevtoolsWarning",
         "Disables the 'HOLD UP' banner in the console. As a side effect, also prevents Discord from hiding your token, which prevents random logouts.",
         Some(34),
