@@ -10,11 +10,13 @@ use crate::{
 };
 use std::sync::OnceLock;
 
-/// The last nine are on the stack, of which older versions of Discord take five or eight.
+/// The last eleven are on the stack, of which older versions of Discord take five, eight or nine.
 type PageFn = unsafe extern "C" fn(
     usize,
     usize,
     Node,
+    usize,
+    usize,
     usize,
     usize,
     usize,
@@ -55,6 +57,8 @@ unsafe extern "C" fn page_detour(
     j: usize,
     k: usize,
     l: usize,
+    m: usize,
+    n: usize,
 ) -> Node {
     let above = std::panic::catch_unwind(|| {
         if !guard::allowed(guard::Part::Experiments) {
@@ -69,7 +73,11 @@ unsafe extern "C" fn page_detour(
         Some((page, card)) => unsafe { views::child(views::child(page, card), content) },
         None => content,
     };
-    unsafe { PAGE.wait()(name, length, content, a, b, c, d, e, f, g, h, i, j, k, l) }
+    unsafe {
+        PAGE.wait()(
+            name, length, content, a, b, c, d, e, f, g, h, i, j, k, l, m, n,
+        )
+    }
 }
 
 /// An empty node for the page, and the card.

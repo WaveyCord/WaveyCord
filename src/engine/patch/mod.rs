@@ -19,14 +19,13 @@ mod install;
 mod tests;
 mod version;
 
-use super::{find::arguments, hook, index::Index};
+use super::{Error, find::arguments, hook, index::Index};
 pub use discord::Discord;
-use function::Slot;
-pub use function::{Argument, Function};
-pub use install::{Fit, check, install, recall};
+pub use function::{Argument, Function, Symbol, fn_at};
+use function::{FunctionSlot, Slot};
+pub use install::{Fit, check, export, install, install_with, recall};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
-use std::sync::OnceLock;
 pub use version::Version;
 
 pub struct Patch<T: 'static> {
@@ -72,6 +71,7 @@ enum With<T> {
     OptionalFunction(fn(&T) -> Option<usize>, *const (), &'static dyn Slot),
     Call(*const (), &'static dyn Slot),
     Nothing(&'static dyn Slot),
+    OptionalNothing(fn(&T) -> Option<usize>, &'static dyn Slot),
     Byte(fn(&T) -> [u8; 2]),
 }
 
@@ -88,9 +88,9 @@ enum Change {
 unsafe impl<T> Sync for Replacement<T> {}
 
 /// Has every call of the function that `matches` run `replace`. The original is kept.
-pub const fn function<T, F: Function>(
+pub const fn function<T, F: Function, S: FunctionSlot<F>>(
     matches: fn(&T) -> usize,
-    original: &'static OnceLock<F>,
+    original: &'static S,
     replace: F,
 ) -> Replacement<T> {
     Replacement {
@@ -100,9 +100,9 @@ pub const fn function<T, F: Function>(
 }
 
 /// Like [`function`], when a target only exists on some builds.
-pub const fn optional_function<T, F: Function>(
+pub const fn optional_function<T, F: Function, S: FunctionSlot<F>>(
     matches: fn(&T) -> Option<usize>,
-    original: &'static OnceLock<F>,
+    original: &'static S,
     replace: F,
 ) -> Replacement<T> {
     Replacement {
@@ -112,9 +112,9 @@ pub const fn optional_function<T, F: Function>(
 }
 
 /// Has the one call that `matches` run `replace`. What it called is kept.
-pub const fn call<T, F: Function>(
+pub const fn call<T, F: Function, S: FunctionSlot<F>>(
     matches: fn(&T) -> usize,
-    original: &'static OnceLock<F>,
+    original: &'static S,
     replace: F,
 ) -> Replacement<T> {
     Replacement {
@@ -124,13 +124,24 @@ pub const fn call<T, F: Function>(
 }
 
 /// Changes nothing, and keeps the function that `matches`, to call it.
-pub const fn keep<T, F: Function>(
+pub const fn keep<T, F: Function, S: FunctionSlot<F>>(
     matches: fn(&T) -> usize,
-    original: &'static OnceLock<F>,
+    original: &'static S,
 ) -> Replacement<T> {
     Replacement {
         matches,
         with: With::Nothing(original),
+    }
+}
+
+/// Like [`keep`], when a target or ABI variant only exists on some builds.
+pub const fn optional_keep<T, F: Function, S: FunctionSlot<F>>(
+    matches: fn(&T) -> Option<usize>,
+    original: &'static S,
+) -> Replacement<T> {
+    Replacement {
+        matches: |_| 0,
+        with: With::OptionalNothing(matches, original),
     }
 }
 
@@ -240,7 +251,12 @@ impl<T> Replacement<T> {
                 let called = called.ok_or("a call to replace calls nothing known")?;
                 passes(discord.index, called, slot)
             }
-            With::Nothing(_) | With::Byte(_) => Ok(()),
+            With::Nothing(slot) => passes(discord.index, at, slot),
+            With::OptionalNothing(pick, slot) => match pick(found) {
+                Some(at) => passes(discord.index, at, slot),
+                None => Ok(()),
+            },
+            With::Byte(_) => Ok(()),
         }
     }
 
@@ -254,19 +270,25 @@ impl<T> Replacement<T> {
             },
             With::Call(detour, slot) => Change::Call(at, detour as usize, slot),
             With::Nothing(slot) => Change::Nothing(at, slot),
+            With::OptionalNothing(pick, slot) => match pick(found) {
+                Some(at) => Change::Nothing(at, slot),
+                None => Change::Skip,
+            },
             With::Byte(replace) => Change::Byte(at, replace(found)),
         }
     }
 }
 
-/// Whether a detour gives the original all that Discord gives it. What it does not pass
-/// on, the original would read as whatever was there before.
+/// Whether a detour or kept call gives the target all stack arguments it reads.
 fn passes(index: &Index, function: usize, slot: &dyn Slot) -> Result<(), String> {
     let (takes, passed) = (arguments::on_stack(index, function), slot.on_stack());
     if takes > passed {
-        return Err(format!(
-            "would crash: {function:#x} takes {takes} arguments off the stack, not {passed}"
-        ));
+        return Err(Error::AbiMismatch {
+            what: format!("{function:#x}"),
+            expected: format!("{takes} stack argument(s)"),
+            actual: format!("{passed} stack argument(s)"),
+        }
+        .into());
     }
     Ok(())
 }

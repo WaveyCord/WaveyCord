@@ -1,12 +1,9 @@
-//! Translates the user's own messages before they leave.
+//! Translates the user's own messages before Discord creates the local message or sends them.
 use super::{
     service::{self, Translation},
     settings::settings,
 };
-use crate::{
-    api::http::{Action, Outgoing},
-    plugins::outgoing,
-};
+use crate::api::send;
 use std::sync::{
     Mutex, MutexGuard, PoisonError,
     atomic::{AtomicU64, Ordering},
@@ -40,41 +37,20 @@ pub(super) fn translate_sent(text: &str) -> Result<Translation, String> {
     })
 }
 
-/// Has a message of the user's wait for its translation before it leaves.
-pub(super) fn outgoing(request: &Outgoing<'_>) -> Action {
-    if request.method != "POST" || !request.path().is_some_and(outgoing::sends) {
-        return Action::Pass;
-    }
+/// Translates `message` in place before Discord builds its optimistic message or queues HTTP.
+pub(super) fn outgoing(message: &mut send::Message) {
     let on = {
         let settings = settings();
         settings.enabled && settings.automatic
     };
-    if !on {
-        return Action::Pass;
+    if !on || message.content.trim().is_empty() {
+        return;
     }
-    let Ok(mut body) = serde_json::from_slice::<serde_json::Value>(request.body) else {
-        return Action::Pass;
-    };
-    let Some(text) = body["content"].as_str().map(str::to_owned) else {
-        return Action::Pass;
-    };
-    if text.trim().is_empty() {
-        return Action::Pass;
-    }
-    Action::Wait(Box::new(move || {
-        match translate_sent(&text) {
-            Ok(translation) => {
-                body["content"] = translation.text.into();
-                Action::Change {
-                    path: None,
-                    body: Some(body.to_string().into_bytes()),
-                }
-            }
-            // It leaves as it was written.
-            Err(error) => {
-                eprintln!("[waveycord] A message was sent untranslated: {error}");
-                Action::Pass
-            }
+    match translate_sent(&message.content) {
+        Ok(translation) => message.content = translation.text,
+        // It leaves as it was written.
+        Err(error) => {
+            crate::log::line(format_args!("A message was sent untranslated: {error}"));
         }
-    }))
+    }
 }

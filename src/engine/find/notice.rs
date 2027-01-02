@@ -26,11 +26,7 @@ pub fn find(index: &Index) -> Result<Notices, String> {
         index.naming("shell-view/src/ui/frame_notices.rs"),
         "the notices over the window",
     )?;
-    let wrap = index.naming("app-api/src/ui/frame_notices.rs");
-    let wrap = wrap
-        .into_iter()
-        .max_by_key(|&function| index.callers(function).len());
-    let wrap = wrap.ok_or("what makes a notice of a banner not found")?;
+    let named = index.naming("app-api/src/ui/frame_notices.rs");
 
     // A simple one has a text, a button, and can be closed.
     let simple = one(
@@ -39,6 +35,19 @@ pub fn find(index: &Index) -> Result<Notices, String> {
     )?;
     let calls = index.calls(simple).into_iter().map(|call| call.1);
     let calls = calls.collect::<Vec<_>>();
+    // Newer builds outline the helper that names `frame_notices.rs` out of `wrap`.
+    let wrap = named
+        .iter()
+        .copied()
+        .chain(named.iter().flat_map(|&function| {
+            index
+                .callers(function)
+                .into_iter()
+                .filter_map(|site| index.function(site).map(|range| range.start))
+        }))
+        .filter(|candidate| calls.contains(candidate))
+        .max_by_key(|&function| index.callers(function).len())
+        .ok_or("what makes a notice of a banner not found")?;
     let at = calls.iter().position(|&callee| callee == wrap);
     let before = at.and_then(|at| calls.get(at.checked_sub(4)?..at));
     let Some(&[new, with_button, closed, _]) = before else {

@@ -127,8 +127,9 @@ pub(super) unsafe fn make_field(
     };
     // SAFETY: on the render thread with the live window and app.
     unsafe {
-        let new: unsafe extern "C" fn(*mut Entity, *mut c_void, *mut c_void) -> *mut Entity =
-            std::mem::transmute(found.new);
+        let new = crate::engine::patch::fn_at::<
+            unsafe extern "C" fn(*mut Entity, *mut c_void, *mut c_void) -> *mut Entity,
+        >(found.new);
         new(&mut field, app, window);
     }
     Some(field)
@@ -159,15 +160,24 @@ pub(super) unsafe fn fill(fields: &Field, field: &Entity, text: &str, app: *mut 
     };
     // SAFETY: leases the field and calls `set_value` before it returns.
     unsafe {
-        let update: unsafe extern "C" fn(
-            *mut c_void,
-            *const Entity,
-            *const u8,
-            usize,
-            *mut Fill<'_>,
-            *const [usize; 6],
-        ) = std::mem::transmute(fields.update);
-        update(app, field, NAME.as_ptr(), NAME.len(), &mut fill, vtable);
+        let update = crate::engine::patch::fn_at::<
+            unsafe extern "C" fn(
+                *mut c_void,
+                *const Entity,
+                *const u8,
+                usize,
+                *mut c_void,
+                *const [usize; 6],
+            ),
+        >(fields.update);
+        update(
+            app,
+            field,
+            NAME.as_ptr(),
+            NAME.len(),
+            (&raw mut fill).cast(),
+            vtable,
+        );
     }
 }
 
@@ -188,13 +198,16 @@ pub(super) unsafe extern "C" fn set_value(
                 rest: [0; 3],
             },
         };
-        let downgrade: unsafe extern "C" fn(*mut Entity, *const Entity) -> *mut Entity =
-            std::mem::transmute(fields.downgrade);
+        let downgrade = crate::engine::patch::fn_at::<
+            unsafe extern "C" fn(*mut Entity, *const Entity) -> *mut Entity,
+        >(fields.downgrade);
         downgrade(&mut cx.weak, fill.field);
-        let set: unsafe extern "C" fn(*mut c_void, *const RawString, *mut Context) =
-            std::mem::transmute(fields.set);
+        let set = crate::engine::patch::fn_at::<
+            unsafe extern "C" fn(*mut c_void, *const RawString, *mut Context),
+        >(fields.set);
         set(state, fill.text, &mut cx);
-        let drop_weak: unsafe extern "C" fn(*mut c_void) = std::mem::transmute(fields.drop_weak);
+        let drop_weak =
+            crate::engine::patch::fn_at::<unsafe extern "C" fn(*mut c_void)>(fields.drop_weak);
         drop_weak((&raw mut cx.weak).byte_add(size_of::<usize>()).cast());
     }
 }
@@ -207,14 +220,16 @@ pub(super) unsafe fn text(fields: &Field, field: Entity, app: *mut c_void) -> Op
     // SAFETY: the kept entity is in this app's map. A `SharedString` opens with
     // a tag: its inline length, static, or an `Arc<str>` we now own a count of.
     unsafe {
-        let get: unsafe extern "C" fn(*mut c_void, u32, u32) -> *mut c_void =
-            std::mem::transmute(fields.state);
+        let get = crate::engine::patch::fn_at::<
+            unsafe extern "C" fn(*mut c_void, u32, u32) -> *mut c_void,
+        >(fields.state);
         let state = get(app.byte_add(fields.entities), field.id.0, field.id.1);
         if state.is_null() {
             return None;
         }
-        let text_get: unsafe extern "C" fn(*mut [usize; 3], *const c_void, *mut c_void) =
-            std::mem::transmute(fields.get);
+        let text_get = crate::engine::patch::fn_at::<
+            unsafe extern "C" fn(*mut [usize; 3], *const c_void, *mut c_void),
+        >(fields.get);
         let mut string = [0_usize; 3];
         text_get(&mut string, state, app);
         let tag = string[0].to_le_bytes()[0];
@@ -230,7 +245,8 @@ pub(super) unsafe fn text(fields: &Field, field: Entity, app: *mut c_void) -> Op
         if tag == 0x19 && (*(string[1] as *const AtomicUsize)).fetch_sub(1, Ordering::Release) == 1
         {
             fence(Ordering::Acquire);
-            let drop_slow: unsafe extern "C" fn(*mut usize) = std::mem::transmute(fields.free_text);
+            let drop_slow =
+                crate::engine::patch::fn_at::<unsafe extern "C" fn(*mut usize)>(fields.free_text);
             drop_slow(&raw mut string[1]);
         }
         Some(text)

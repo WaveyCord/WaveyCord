@@ -7,34 +7,30 @@ mod settings;
 mod tests;
 
 use crate::{
-    api::{self, flux},
-    plugins::{Controls, Plugin},
-    ui::kit,
+    api::flux,
+    plugins::{CREDIT_NEON, Controls, Plugin},
 };
 use page::draw;
 use settings::SETTINGS;
 
-const NAME: &str = "NoBlockedMessages";
-
 pub const PLUGIN: Plugin = Plugin {
-    name: NAME,
+    name: "NoBlockedMessages",
     description: "Hides all blocked/ignored messages from chat completely",
-    required: false,
-    lines: None,
+    credit: CREDIT_NEON,
     patches: &[&patch::TOGGLE, &patch::HELD, &patch::INCOMING],
     needs: &[&flux::PATCH],
     start: Some(start),
     controls: Some(&Controls {
-        ready: patch::ready,
+        ready: Some(patch::ready),
         enabled: || SETTINGS.get().enabled,
         switch: || SETTINGS.change(|settings| settings.enabled = !settings.enabled),
-        settings: Some(|app| kit::open(NAME, app)),
+        ..Controls::BASE
     }),
     page: Some(draw),
+    ..Plugin::BASE
 };
 
 fn start() -> Result<(), String> {
-    api::install()?;
     flux::intercept(patch::observe);
     Ok(())
 }

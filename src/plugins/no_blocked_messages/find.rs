@@ -1,6 +1,11 @@
 //! Locates Discord's collapsed chat message views, its incoming message handler, and its
 //! relationship lookups.
-use crate::engine::{find::calling, index::Index, one};
+use crate::engine::{
+    find::calling,
+    index::Index,
+    one,
+    trace::{Value, trace},
+};
 use iced_x86::{FlowControl, Instruction, Mnemonic, OpKind, Register};
 use serde::{Deserialize, Serialize};
 
@@ -10,6 +15,14 @@ pub struct Toggle {
     pub render: usize,
     /// Where `props` holds the collapsed group kind.
     pub kind: usize,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Held {
+    /// The message-grouping call inside the collapsed held-item renderer.
+    pub collapsed: usize,
+    /// The message-grouping call inside the visual chat item props builder.
+    pub item: usize,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -41,21 +54,58 @@ pub fn toggle(index: &Index) -> Result<Toggle, String> {
     Ok(Toggle { render, kind })
 }
 
-/// The call to message grouping inside the virtualized chat item renderer.
-pub fn held(index: &Index) -> Result<usize, String> {
-    let calls = index
+/// The calls to message grouping inside both the collapsed held-item renderer and the
+/// visual chat item props builder.
+pub fn held(index: &Index) -> Result<Held, String> {
+    let matches = index
         .users(b"chat-held-collapsed")
         .into_iter()
-        .flat_map(|render| index.calls(render))
-        .filter(|&(_, callee)| {
+        .flat_map(|render| {
+            index
+                .calls(render)
+                .into_iter()
+                .map(move |(site, callee)| (render, site, callee))
+        })
+        .filter(|&(_, _, callee)| {
             index
                 .function(callee)
                 .is_some_and(|range| (0x100..0x300).contains(&(range.len() as u32)))
                 && is_group(&index.code(callee))
         })
-        .map(|(site, _)| site)
         .collect();
-    one(calls, "where held chat items group collapsed messages")
+    let (render, collapsed, group) =
+        one(matches, "where held chat items group collapsed messages")?;
+    let mut authors: Vec<usize> = index
+        .calls(render)
+        .into_iter()
+        .map(|(_, callee)| callee)
+        .filter(|&callee| {
+            index
+                .function(callee)
+                .is_some_and(|range| (0x60..0x180).contains(&(range.len() as u32)))
+                && is_group_authors(&index.code(callee))
+        })
+        .collect();
+    authors.sort_unstable();
+    authors.dedup();
+    let authors = one(authors, "the collapsed group authors helper")?;
+    let item_builder = one(
+        calling(index, authors)
+            .into_iter()
+            .filter(|&function| function != render)
+            .collect(),
+        "what builds chat item props for collapsed groups",
+    )?;
+    let item = one(
+        index
+            .calls(item_builder)
+            .into_iter()
+            .filter(|&(_, callee)| callee == group)
+            .map(|(site, _)| site)
+            .collect(),
+        "where chat item props group collapsed messages",
+    )?;
+    Ok(Held { collapsed, item })
 }
 
 /// The state-core `MESSAGE_CREATE` handler and its blocked/ignored relationship queries.
@@ -120,15 +170,9 @@ fn kind_offset(index: &Index, function: usize, label: usize) -> Result<usize, St
     one(offsets, "where collapsed toggle props hold the group kind")
 }
 
-/// Matches the message-grouping helper that writes `kind` at `[rdi + 0x18]`.
+/// Matches the message-grouping helper that writes `kind` at offset `0x18` of its
+/// out-pointer argument.
 fn is_group(code: &[Instruction]) -> bool {
-    let stores_kind = code.iter().any(|one| {
-        one.mnemonic() == Mnemonic::Mov
-            && one.op0_kind() == OpKind::Memory
-            && one.memory_base() == Register::RDI
-            && one.memory_displacement64() == 0x18
-            && one.op1_register() == Register::AL
-    });
     let checks_blocked = code.windows(5).any(|some| {
         some[0].mnemonic() == Mnemonic::Movzx
             && some[0].memory_size().size() == 1
@@ -142,7 +186,31 @@ fn is_group(code: &[Instruction]) -> bool {
             && some[4].op0_kind() == OpKind::Memory
             && some[4].try_immediate(1).ok() == Some(0)
     });
-    stores_kind && checks_blocked
+    if !checks_blocked {
+        return false;
+    }
+    let mut stores_kind = false;
+    trace(code, |one, held| {
+        stores_kind |= one.mnemonic() == Mnemonic::Mov
+            && one.op0_kind() == OpKind::Memory
+            && one.memory_displacement64() == 0x18
+            && one.op1_register() == Register::AL
+            && held.get(one.memory_base()) == Some(Value::Argument(0, 0));
+    });
+    stores_kind
+}
+
+/// Matches the helper that checks `group.kind == 4` at `[rsi + 0x18]` before collecting
+/// authors for a collapsed group.
+fn is_group_authors(code: &[Instruction]) -> bool {
+    code.iter().take(12).any(|one| {
+        one.mnemonic() == Mnemonic::Cmp
+            && one.op0_kind() == OpKind::Memory
+            && one.memory_base() == Register::RSI
+            && one.memory_displacement64() == 0x18
+            && one.memory_size().size() == 1
+            && one.try_immediate(1).ok() == Some(4)
+    })
 }
 
 /// Finds a `(&str, fn)` entry for `name` in the state-core event dispatch table.
@@ -193,7 +261,7 @@ fn state_is_ignored(index: &Index) -> Result<(usize, usize, u64), String> {
             let Some(range) = index.function(function) else {
                 continue;
             };
-            if !(0x100..0x180).contains(&(range.len() as u32)) {
+            if !(0x100..0x200).contains(&(range.len() as u32)) {
                 continue;
             }
             let code = index.code(function);
@@ -209,15 +277,34 @@ fn state_is_ignored(index: &Index) -> Result<(usize, usize, u64), String> {
 }
 
 /// Finds `StateCore::is_blocked(&self, user_id: u64) -> bool` using the same relationships
-/// map length offset inside `StateCore`.
+/// map length offset inside `StateCore`, either with the lookup inlined or as a thin
+/// wrapper around `StateCore::relationship_type(&self, user_id: u64) -> u8`.
 fn state_is_blocked(index: &Index, rel_ignored: usize, map_len: u64) -> Result<usize, String> {
-    let matches = index.search(0x100..0x180, |code| {
+    let mut matches = index.search(0x100..0x200, |code| {
         map_len_offset(code) == Some(map_len)
             && !code
                 .iter()
                 .any(|one| index.callee(one) == Some(rel_ignored))
             && checks_blocked_entry_returning_bool(code)
     });
+    let rel_types = index.search(0x100..0x200, |code| {
+        map_len_offset(code) == Some(map_len)
+            && !code
+                .iter()
+                .any(|one| index.callee(one) == Some(rel_ignored))
+            && returns_relationship_type(code)
+    });
+    for rel_type in rel_types {
+        for wrapper in calling(index, rel_type) {
+            if index
+                .function(wrapper)
+                .is_some_and(|range| range.len() < 0x30)
+                && checks_blocked_type_wrapper(index, &index.code(wrapper), rel_type)
+            {
+                matches.push(wrapper);
+            }
+        }
+    }
     one(matches, "what checks whether a user is blocked")
 }
 
@@ -265,5 +352,26 @@ fn checks_blocked_entry_returning_bool(code: &[Instruction]) -> bool {
             && pair[0].try_immediate(1).ok() == Some(2)
             && pair[1].mnemonic() == Mnemonic::Sete
             && pair[1].op0_register() == Register::AL
+    })
+}
+
+fn returns_relationship_type(code: &[Instruction]) -> bool {
+    code.iter().any(|one| {
+        one.mnemonic() == Mnemonic::Movzx
+            && one.op0_register() == Register::EAX
+            && one.op1_kind() == OpKind::Memory
+            && one.memory_size().size() == 1
+            && one.memory_displacement64() as i64 == -5
+    })
+}
+
+fn checks_blocked_type_wrapper(index: &Index, code: &[Instruction], rel_type: usize) -> bool {
+    code.windows(3).any(|triple| {
+        index.callee(&triple[0]) == Some(rel_type)
+            && triple[1].mnemonic() == Mnemonic::Cmp
+            && triple[1].op0_register() == Register::AL
+            && triple[1].try_immediate(1).ok() == Some(2)
+            && triple[2].mnemonic() == Mnemonic::Sete
+            && triple[2].op0_register() == Register::AL
     })
 }

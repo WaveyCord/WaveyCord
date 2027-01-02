@@ -63,6 +63,15 @@ struct State {
     view: Option<ViewId>,
 }
 
+/// Clears `DRAWING` when `panel_detour` leaves, so `page_detour` never sees a stale window.
+struct DrawingGuard;
+
+impl Drop for DrawingGuard {
+    fn drop(&mut self) {
+        DRAWING.set(None);
+    }
+}
+
 thread_local! {
     /// The window and the app the tools were last drawn with. The page is drawn after the
     /// rest of them, and again without it.
@@ -119,10 +128,11 @@ unsafe extern "C" fn panel_detour(
     window: *mut c_void,
     app: *mut c_void,
 ) -> *mut c_void {
-    if WINDOW.get().is_null() {
+    if WINDOW.get().is_null() && !unsafe { super::window::shown(app) } {
         WINDOW.set(window.cast());
     }
     DRAWING.set(Some([window, app]));
+    let _guard = DrawingGuard;
     if ASKED.get()
         && let Some(left) = LEFT.get()
         // SAFETY: the live app, and Discord's window, on its thread.
@@ -180,9 +190,15 @@ unsafe fn ask(known: bool) {
     let (Some(found), window) = (FOUND.get(), WINDOW.get()) else {
         return;
     };
+    if window.is_null() {
+        return;
+    }
     // SAFETY: the live window's flag, which it shares with what listens for readers.
     let reader = unsafe {
         let shared = window.add(found.reader).cast::<*const u8>().read();
+        if shared.is_null() {
+            return;
+        }
         &*shared.add(SHARED).cast::<AtomicBool>()
     };
     if reader.swap(known, Ordering::AcqRel) != known {
@@ -192,22 +208,34 @@ unsafe fn ask(known: bool) {
 
 /// Reads the elements anew, as of when Discord's window was last drawn.
 unsafe fn read(app: *mut c_void) {
-    let (Some(write), Some(heap)) = (WRITE.get(), HEAP.get()) else {
-        return;
-    };
-    // SAFETY: the live window. What is written is a `String`, or there is none.
-    let written = unsafe {
+    // SAFETY: the live window, on its thread.
+    unsafe {
         ask(true);
         // They are known once the window is drawn, which may not happen by itself.
         if STATE.with_borrow(|state| state.tree.count() == 0) {
             highlight::refresh(app);
         }
+        sync();
+    }
+}
+
+/// Reads the current element tree from Discord's window without scheduling a redraw.
+pub(super) unsafe fn sync() {
+    let (Some(write), Some(heap)) = (WRITE.get(), HEAP.get()) else {
+        return;
+    };
+    let window = WINDOW.get();
+    if window.is_null() {
+        return;
+    }
+    // SAFETY: the live window. What is written is a `String`, or there is none.
+    let written = unsafe {
         let mut out = Buffer {
             capacity: usize::MAX,
             start: ptr::null_mut(),
             length: 0,
         };
-        write(&mut out, WINDOW.get());
+        write(&mut out, window);
         if out.capacity > isize::MAX as usize {
             return;
         }
@@ -238,14 +266,16 @@ fn select(id: &str, app: &App) {
 
 /// Marks the selected element on the window, where it is by now.
 fn mark(app: &App) {
+    let all = unsafe { highlight::all(WINDOW.get()) };
     let chosen = STATE.with_borrow(|state| {
         let chosen = state.chosen.clone()?;
         let element = state.tree.text(&chosen)?;
-        Some((chosen, element))
+        let bounds = state.tree.clipped(&chosen, &all);
+        Some((element, bounds))
     });
-    if let Some((id, element)) = chosen {
+    if let Some((element, bounds)) = chosen {
         // SAFETY: the live app, for the length of a click.
-        let bounds = unsafe { highlight::mark(&id, &element, app.as_ptr()) };
+        unsafe { highlight::show(&element, bounds, app.as_ptr()) };
         STATE.with_borrow_mut(|state| state.bounds = bounds);
     }
 }

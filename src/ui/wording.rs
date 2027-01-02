@@ -5,7 +5,10 @@ use super::{
     strings::SharedString,
     symbols::SYMBOLS,
 };
-use crate::engine::find::ui::{self as layout, Ui as Symbols};
+use crate::engine::{
+    find::ui::{self as layout, Ui as Symbols},
+    patch::fn_at,
+};
 use std::ffi::c_void;
 
 /// A title right over what it is about.
@@ -25,14 +28,12 @@ pub(super) fn muted(symbols: &Symbols, line: &'static str) -> Div {
     let mut native = Button([0; layout::SCRATCH]);
     // SAFETY: Discord's own builders, into buffers larger than their types.
     unsafe {
-        std::mem::transmute::<
-            usize,
-            unsafe extern "C" fn(*mut Button, *const SharedString) -> *mut Button,
-        >(symbols.text_muted)(&mut native, &SharedString::new(line));
-        std::mem::transmute::<
-            usize,
-            unsafe extern "C" fn(*mut Div, *mut Div, *mut Button) -> *mut Div,
-        >(symbols.child_text)(&mut out, &mut parent, &mut native);
+        fn_at::<unsafe extern "C" fn(*mut Button, *const SharedString) -> *mut Button>(
+            symbols.text_muted,
+        )(&mut native, &SharedString::new(line));
+        fn_at::<unsafe extern "C" fn(*mut Div, *mut Div, *mut Button) -> *mut Div>(
+            symbols.child_text,
+        )(&mut out, &mut parent, &mut native);
     }
     out
 }
@@ -72,8 +73,7 @@ fn set(symbols: &Symbols, typography: Option<u32>, line: SharedString) -> Div {
     // SAFETY: Discord's own builders, into buffers larger than their types.
     unsafe {
         if let Some(typography) = typography {
-            std::mem::transmute::<
-                usize,
+            fn_at::<
                 unsafe extern "C" fn(
                     *mut Button,
                     u32,
@@ -87,15 +87,13 @@ fn set(symbols: &Symbols, typography: Option<u32>, line: SharedString) -> Div {
                 symbols.caller as *const c_void,
             );
         } else {
-            std::mem::transmute::<
-                usize,
-                unsafe extern "C" fn(*mut Button, *const SharedString) -> *mut Button,
-            >(symbols.text_muted)(&mut native, line);
+            fn_at::<unsafe extern "C" fn(*mut Button, *const SharedString) -> *mut Button>(
+                symbols.text_muted,
+            )(&mut native, line);
         }
-        std::mem::transmute::<
-            usize,
-            unsafe extern "C" fn(*mut Div, *mut Div, *mut Button) -> *mut Div,
-        >(symbols.child_text)(&mut out, &mut parent, &mut native);
+        fn_at::<unsafe extern "C" fn(*mut Div, *mut Div, *mut Button) -> *mut Div>(
+            symbols.child_text,
+        )(&mut out, &mut parent, &mut native);
     }
     out
 }

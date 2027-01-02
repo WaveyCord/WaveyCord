@@ -18,7 +18,7 @@ use crate::{
         user,
     },
     plugins::{Controls, Plugin},
-    ui::{TOOLTIPS, ZOOM, kit},
+    ui::{TOOLTIPS, ZOOM},
 };
 use icons::signs;
 use page::draw;
@@ -30,8 +30,6 @@ const NAME: &str = "PlatformIndicators";
 pub const PLUGIN: Plugin = Plugin {
     name: NAME,
     description: "Adds platform indicators (Desktop, Mobile, Web...) to users",
-    required: false,
-    lines: None,
     patches: &[&mobile::PATCH],
     needs: &[
         &badges::PATCH,
@@ -44,16 +42,17 @@ pub const PLUGIN: Plugin = Plugin {
     ],
     start: Some(start),
     controls: Some(&Controls {
-        ready: decorations::ready,
+        ready: Some(decorations::ready),
         enabled: || SETTINGS.get().enabled,
         switch: || {
             SETTINGS.change(|settings| settings.enabled = !settings.enabled);
             decorations::everywhere(shows());
             show_badges();
         },
-        settings: Some(|app| kit::open(NAME, app)),
+        ..Controls::BASE
     }),
     page: Some(draw),
+    ..Plugin::BASE
 };
 
 static BADGE: ProfileBadge = ProfileBadge {
@@ -77,7 +76,6 @@ fn show_badges() {
 }
 
 fn start() -> Result<(), String> {
-    crate::api::install()?;
     flux::intercept(|event| {
         hear(event);
         Action::Pass

@@ -145,7 +145,7 @@ pub(super) unsafe fn json(found: &Messages, message: *const u8) -> Option<Vec<u8
         // SAFETY: `message` is live, and the serializer is a `&mut Vec<u8>`
         // that only Discord's allocator has grown.
         unsafe {
-            let error = std::mem::transmute::<usize, SerializeFn>(found.serialize)(
+            let error = crate::engine::patch::fn_at::<SerializeFn>(found.serialize)(
                 message,
                 &raw mut serializer,
             );

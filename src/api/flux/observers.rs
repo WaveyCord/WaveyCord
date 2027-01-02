@@ -97,7 +97,7 @@ pub(super) unsafe fn wrap(observer: *const u8, table: *const usize) -> Option<*c
         let on_dispatch = original[ON_DISPATCH_SLOT / WORD];
         (
             original,
-            std::mem::transmute::<usize, OnDispatchFn>(on_dispatch),
+            crate::engine::patch::fn_at::<OnDispatchFn>(on_dispatch),
         )
     };
     // The value lies past the `Arc`'s two counts, at its alignment.

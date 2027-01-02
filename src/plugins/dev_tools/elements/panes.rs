@@ -1,10 +1,10 @@
 //! Small text and panes that scroll, as Discord's own tools have them.
 use crate::{
-    engine::patch::{Patch, keep},
+    engine::patch::{Patch, Symbol, keep, optional_keep},
     plugins::dev_tools::find::{Panes, panes},
     ui::{self, Div, SharedString},
 };
-use std::{ffi::c_void, sync::OnceLock};
+use std::ffi::c_void;
 
 /// Room for a box with more to it than most.
 #[repr(C, align(16))]
@@ -43,18 +43,29 @@ type ScrollFn = unsafe extern "C" fn(
     *mut c_void,
     *const Place,
 ) -> *mut Large;
+type ScrollFlagsFn = unsafe extern "C" fn(
+    *mut Large,
+    *mut Large,
+    bool,
+    bool,
+    bool,
+    *mut c_void,
+    *mut c_void,
+    *const Place,
+) -> *mut Large;
 type AddFn = unsafe extern "C" fn(*mut Large, *mut Large, *mut Div) -> *mut Large;
 type PutFn = unsafe extern "C" fn(*mut Div, *mut Div, *mut Large) -> *mut Div;
 
-static STYLE: OnceLock<StyleFn> = OnceLock::new();
-static TEXT: OnceLock<TextFn> = OnceLock::new();
-static NAMED: OnceLock<NamedFn> = OnceLock::new();
-static GROW: OnceLock<ChainFn> = OnceLock::new();
-static LEAST: OnceLock<ChainFn> = OnceLock::new();
-static SCROLL: OnceLock<ScrollFn> = OnceLock::new();
-static ADD: OnceLock<AddFn> = OnceLock::new();
-static FINISH: OnceLock<ChainFn> = OnceLock::new();
-static PUT: OnceLock<PutFn> = OnceLock::new();
+static STYLE: Symbol<StyleFn> = Symbol::new();
+static TEXT: Symbol<TextFn> = Symbol::new();
+static NAMED: Symbol<NamedFn> = Symbol::new();
+static GROW: Symbol<ChainFn> = Symbol::new();
+static LEAST: Symbol<ChainFn> = Symbol::new();
+static SCROLL: Symbol<ScrollFn> = Symbol::new();
+static SCROLL_FLAGS: Symbol<ScrollFlagsFn> = Symbol::new();
+static ADD: Symbol<AddFn> = Symbol::new();
+static FINISH: Symbol<ChainFn> = Symbol::new();
+static PUT: Symbol<PutFn> = Symbol::new();
 
 pub(crate) static PATCH: Patch<Panes> = Patch {
     name: "Panes that scroll",
@@ -65,7 +76,14 @@ pub(crate) static PATCH: Patch<Panes> = Patch {
         keep(|found| found.named, &NAMED),
         keep(|found| found.grow, &GROW),
         keep(|found| found.least, &LEAST),
-        keep(|found| found.scroll, &SCROLL),
+        optional_keep(
+            |found| (!found.scroll_flags).then_some(found.scroll),
+            &SCROLL,
+        ),
+        optional_keep(
+            |found| found.scroll_flags.then_some(found.scroll),
+            &SCROLL_FLAGS,
+        ),
         keep(|found| found.add, &ADD),
         keep(|found| found.finish, &FINISH),
         keep(|found| found.put, &PUT),
@@ -125,7 +143,20 @@ pub(super) unsafe fn scrolling(
         NAMED.get()?(&raw mut *one, &raw mut pane, &raw mut name);
         GROW.get()?(&raw mut *other, &raw mut *one);
         LEAST.get()?(&raw mut *one, &raw mut *other);
-        SCROLL.get()?(&raw mut *other, &raw mut *one, window, app, &PLACES[which]);
+        if let Some(scroll) = SCROLL_FLAGS.get() {
+            scroll(
+                &raw mut *other,
+                &raw mut *one,
+                false,
+                false,
+                true,
+                window,
+                app,
+                &PLACES[which],
+            );
+        } else {
+            SCROLL.get()?(&raw mut *other, &raw mut *one, window, app, &PLACES[which]);
+        }
         ADD.get()?(&raw mut *one, &raw mut *other, &raw mut inside);
         FINISH.get()?(&raw mut *other, &raw mut *one);
         PUT.get()?(&raw mut out, &raw mut parent, &raw mut *other);

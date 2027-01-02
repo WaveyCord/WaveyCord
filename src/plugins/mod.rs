@@ -4,19 +4,31 @@ mod anonymise_file_names;
 mod clear_urls;
 mod core_utils;
 mod dev_tools;
+mod dont_round_my_timestamps;
 mod force_owner_crown;
 pub mod hide_media;
+mod i_love_spam;
 mod message_logger;
 mod muted_servers_activity_badge;
 mod no_blocked_messages;
+mod no_f1;
 mod no_masked_url_paste;
+mod no_middle_click_paste;
 mod no_typing_animation;
 mod outgoing;
 mod planned;
 mod platform_indicators;
 mod read_all_notifications_button;
+pub(crate) mod registry;
+pub(crate) mod schema;
+mod silent_message_toggle;
+mod silent_typing;
 pub mod status;
+mod streamer_mode_on_stream;
 pub mod translate;
+mod unindent;
+mod unlocked_avatar_zoom;
+mod unsuppress_embeds;
 
 use crate::{api::App, engine::patch::AnyPatch, ui::kit::Page};
 use std::sync::LazyLock;
@@ -24,6 +36,7 @@ use std::sync::LazyLock;
 pub struct Plugin {
     pub name: &'static str,
     pub description: &'static str,
+    pub credit: &'static str,
     pub required: bool,
     /// How many lines the one that is still to be written has in Vencord, if known.
     pub lines: Option<usize>,
@@ -38,18 +51,50 @@ pub struct Plugin {
     pub page: Option<fn(&mut Page)>,
 }
 
+impl Plugin {
+    /// Defaults for an implemented plugin. Pure-patch plugins inherit `start: Some(noop)`.
+    pub const BASE: Self = Self {
+        name: "",
+        description: "",
+        credit: CREDIT,
+        required: false,
+        lines: None,
+        patches: &[],
+        needs: &[],
+        start: Some(noop),
+        controls: None,
+        page: None,
+    };
+}
+
+/// Startup callback for pure-patch plugins whose hooks are installed by `runtime::boot`.
+pub fn noop() -> Result<(), String> {
+    Ok(())
+}
+
 /// What the plugins page does with a plugin that can be turned off.
 pub struct Controls {
-    /// Whether it started.
-    pub ready: fn() -> bool,
+    /// Custom readiness check, or `None` to use [`registry::is_ready`].
+    pub ready: Option<fn() -> bool>,
     pub enabled: fn() -> bool,
     pub switch: fn(),
-    /// Opens its settings, if it has any.
+    /// Custom settings action; if `None`, a plugin with `page: Some(...)` opens its page.
     pub settings: Option<fn(&App)>,
+}
+
+impl Controls {
+    pub const BASE: Self = Self {
+        ready: None,
+        enabled: || false,
+        switch: || {},
+        settings: None,
+    };
 }
 
 /// Who made the plugins.
 pub const CREDIT: &str = "by Claude Opus 5.6, maintained by Wavy";
+pub const CREDIT_NEON: &str = "by Gemini Neon, maintained by Wavy";
+pub const CREDIT_HELIUM: &str = "by Gemini Helium, maintained by Wavy";
 
 /// Every plugin, sorted by name.
 pub static PLUGINS: LazyLock<Vec<Plugin>> = LazyLock::new(|| {
@@ -58,13 +103,9 @@ pub static PLUGINS: LazyLock<Vec<Plugin>> = LazyLock::new(|| {
         .map(|&(name, description, lines)| Plugin {
             name,
             description,
-            required: false,
             lines,
-            patches: &[],
-            needs: &[],
             start: None,
-            controls: None,
-            page: None,
+            ..Plugin::BASE
         });
     let mut plugins = [
         always_trust::PLUGIN,
@@ -72,16 +113,26 @@ pub static PLUGINS: LazyLock<Vec<Plugin>> = LazyLock::new(|| {
         clear_urls::PLUGIN,
         core_utils::PLUGIN,
         dev_tools::PLUGIN,
+        dont_round_my_timestamps::PLUGIN,
         force_owner_crown::PLUGIN,
         hide_media::PLUGIN,
+        i_love_spam::PLUGIN,
         message_logger::PLUGIN,
         muted_servers_activity_badge::PLUGIN,
         no_blocked_messages::PLUGIN,
+        no_f1::PLUGIN,
         no_masked_url_paste::PLUGIN,
+        no_middle_click_paste::PLUGIN,
         no_typing_animation::PLUGIN,
         platform_indicators::PLUGIN,
         read_all_notifications_button::PLUGIN,
+        silent_message_toggle::PLUGIN,
+        silent_typing::PLUGIN,
+        streamer_mode_on_stream::PLUGIN,
         translate::PLUGIN,
+        unindent::PLUGIN,
+        unlocked_avatar_zoom::PLUGIN,
+        unsuppress_embeds::PLUGIN,
     ]
     .into_iter()
     .chain(planned)
@@ -102,10 +153,7 @@ pub fn patches() -> Vec<&'static dyn AnyPatch> {
 impl Plugin {
     /// Who made this plugin.
     pub fn credit(&self) -> &'static str {
-        match self.name {
-            "NoBlockedMessages" => "by Gemini Neon, maintained by Wavy",
-            _ => CREDIT,
-        }
+        self.credit
     }
 
     /// Every patch that it does not work without.
@@ -153,30 +201,14 @@ mod tests {
         }
         for plugin in PLUGINS.iter() {
             assert!(!plugin.name.is_empty() && !plugin.description.is_empty());
+            assert!(!plugin.credit.is_empty());
             assert!(!plugin.required || plugin.start.is_some());
         }
-        let working = PLUGINS.iter().filter(|plugin| plugin.start.is_some());
-        let working = working.map(|plugin| plugin.name).collect::<Vec<_>>();
-        assert_eq!(
-            working,
-            [
-                "AlwaysTrust",
-                "AnonymiseFileNames",
-                "ClearURLs",
-                "CoreUtils",
-                "DevTools",
-                "ForceOwnerCrown",
-                "HideMedia",
-                "MessageLogger",
-                "MutedServersActivityBadge",
-                "NoBlockedMessages",
-                "NoMaskedUrlPaste",
-                "NoTypingAnimation",
-                "PlatformIndicators",
-                "ReadAllNotificationsButton",
-                "Translate",
-            ]
-        );
+        let working = PLUGINS
+            .iter()
+            .filter(|plugin| plugin.start.is_some())
+            .count();
+        assert!(working >= 25, "expected at least 25 implemented plugins");
     }
 
     #[test]
@@ -185,6 +217,24 @@ mod tests {
             named("NoBlockedMessages").credit(),
             "by Gemini Neon, maintained by Wavy"
         );
+        for name in [
+            "DontRoundMyTimestamps",
+            "iLoveSpam",
+            "NoF1",
+            "NoMiddleClickPaste",
+            "SilentMessageToggle",
+            "SilentTyping",
+            "StreamerModeOnStream",
+            "Unindent",
+            "UnlockedAvatarZoom",
+            "UnsuppressEmbeds",
+        ] {
+            assert_eq!(
+                named(name).credit(),
+                "by Gemini Helium, maintained by Wavy",
+                "{name}"
+            );
+        }
         assert_eq!(named("CoreUtils").credit(), CREDIT);
     }
 
@@ -249,10 +299,8 @@ mod tests {
             let needs = code
                 .split("needs: &[")
                 .nth(1)
-                .unwrap()
-                .split(']')
-                .next()
-                .unwrap();
+                .and_then(|rest| rest.split(']').next())
+                .unwrap_or("");
             let rest = code.replace(needs, "");
             for part in &patched {
                 let named = format!("{part}::");

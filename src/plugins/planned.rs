@@ -148,11 +148,6 @@ pub const PLANNED: &[(&str, &str, Option<usize>)] = &[
         Some(45),
     ),
     (
-        "DontRoundMyTimestamps",
-        "Always rounds relative timestamps down, so 7.6y becomes 7y instead of 8y",
-        Some(36),
-    ),
-    (
         "EditUsers",
         "Customize how users appear in your Discord client.",
         None,
@@ -226,11 +221,6 @@ pub const PLANNED: &[(&str, &str, Option<usize>)] = &[
         "IgnoreActivities",
         "Ignore activities from showing up on your status ONLY. You can configure which ones are specifically ignored from the Registered Games and Activities tabs, or use the general settings below",
         Some(319),
-    ),
-    (
-        "iLoveSpam",
-        "Do not hide messages from 'likely spammers'",
-        Some(36),
     ),
     (
         "ImageLink",
@@ -311,12 +301,6 @@ pub const PLANNED: &[(&str, &str, Option<usize>)] = &[
         "NoDevtoolsWarning",
         "Disables the 'HOLD UP' banner in the console. As a side effect, also prevents Discord from hiding your token, which prevents random logouts.",
         Some(34),
-    ),
-    ("NoF1", "Disables F1 help bind.", Some(36)),
-    (
-        "NoMiddleClickPaste",
-        "Disable Linux middle-click paste - Linux only",
-        Some(29),
     ),
     ("NoMosaic", "Removes Discord image mosaic", Some(53)),
     (
@@ -526,12 +510,6 @@ pub const PLANNED: &[(&str, &str, Option<usize>)] = &[
         Some(109),
     ),
     (
-        "SilentMessageToggle",
-        "Adds a button to the chat bar to toggle sending a silent message.",
-        Some(114),
-    ),
-    ("SilentTyping", "Hide that you are typing", Some(161)),
-    (
         "SortFriendRequests",
         "Sorts friend requests by date of receipt",
         Some(110),
@@ -562,11 +540,6 @@ pub const PLANNED: &[(&str, &str, Option<usize>)] = &[
         Some(25),
     ),
     (
-        "StreamerModeOnStream",
-        "Automatically enables streamer mode when you start streaming in Discord",
-        Some(46),
-    ),
-    (
         "SuperReactionTweaks",
         "Customize the limit of Super Reactions playing at once, and super react by default",
         Some(72),
@@ -590,21 +563,6 @@ pub const PLANNED: &[(&str, &str, Option<usize>)] = &[
         "TypingTweaks",
         "Show avatars and role colours in the typing indicator",
         Some(187),
-    ),
-    (
-        "Unindent",
-        "Trims leading indentation from codeblocks",
-        Some(66),
-    ),
-    (
-        "UnlockedAvatarZoom",
-        "Allows you to zoom in further in the image crop tool when changing your avatar",
-        Some(35),
-    ),
-    (
-        "UnsuppressEmbeds",
-        "Allows you to unsuppress embeds in messages",
-        Some(70),
     ),
     (
         "UserMessagesPronouns",

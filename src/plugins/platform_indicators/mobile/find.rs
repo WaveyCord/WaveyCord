@@ -31,7 +31,7 @@ pub fn find(index: &Index) -> Result<Mobile, String> {
         .map(|(_, callee)| callee)
         .filter(|&callee| dot(&index.code(callee)));
     let nodes = index
-        .search(0x1000..0x4000, |code| node(code).is_some())
+        .search(0x400..0x4000, |code| node(code).is_some())
         .into_iter()
         .filter_map(|at| node(&index.code(at)));
     Ok(Mobile {

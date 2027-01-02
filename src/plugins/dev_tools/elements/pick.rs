@@ -1,5 +1,5 @@
 //! Selects the element that is pointed at on Discord's window.
-use super::{STATE, WINDOW, again, highlight, mark, shows};
+use super::{STATE, WINDOW, again, ask, highlight, mark, shows, sync};
 use crate::{
     api::App,
     engine::patch::{Patch, function, keep},
@@ -57,8 +57,15 @@ pub(super) fn picking() -> Option<bool> {
 }
 
 pub(super) fn turn(app: &App) {
+    let next = if PICKING.get() { OFF } else { ON };
     // SAFETY: the live app, for the length of a click.
-    unsafe { set(if PICKING.get() { OFF } else { ON }, app.as_ptr()) };
+    unsafe {
+        if next == ON {
+            ask(true);
+            sync();
+        }
+        set(next, app.as_ptr());
+    }
 }
 
 /// # Safety
@@ -137,6 +144,13 @@ unsafe extern "C" fn pressed_detour(
 unsafe fn select(at: [f32; 2], app: *mut c_void) {
     // SAFETY: Discord's live window.
     let bounds = unsafe { highlight::all(WINDOW.get()) };
+    let stale = STATE.with_borrow(|state| {
+        state.tree.count() == 0 || bounds.keys().any(|&id| !state.tree.has(id))
+    });
+    if stale {
+        // SAFETY: Discord's live window, on its thread.
+        unsafe { sync() };
+    }
     let changed = STATE.with_borrow_mut(|state| {
         let found = state.tree.at(at, &bounds);
         let changed = found.is_some() && found != state.chosen;

@@ -1,26 +1,30 @@
 //! The plugin's settings page.
-use super::settings::SETTINGS;
-use crate::ui::kit::Page;
+use super::settings::{SETTINGS, Settings};
+use crate::{
+    api::App,
+    plugins::schema::{self, Setting},
+    ui::kit::Page,
+};
+
+const SCHEMA: &[Setting<Settings>] = &[
+    Setting::Toggle {
+        id: "ignore-messages",
+        title: "Ignore Messages",
+        about: "Completely ignores incoming messages from blocked and ignored (if enabled) users",
+        get: |s| s.ignore_messages,
+        set: |s, v| s.ignore_messages = v,
+        after: None,
+    },
+    Setting::Toggle {
+        id: "apply-to-ignored-users",
+        title: "Apply To Ignored Users",
+        about: "Additionally apply to 'ignored' users",
+        get: |s| s.apply_to_ignored_users,
+        set: |s, v| s.apply_to_ignored_users = v,
+        after: Some(App::redraw_messages),
+    },
+];
 
 pub(super) fn draw(page: &mut Page) {
-    let now = SETTINGS.get().clone();
-    page.toggle(
-        "ignore-messages",
-        "Ignore Messages",
-        "Completely ignores incoming messages from blocked and ignored (if enabled) users",
-        now.ignore_messages,
-        |_| SETTINGS.change(|settings| settings.ignore_messages = !settings.ignore_messages),
-    );
-    page.toggle(
-        "apply-to-ignored-users",
-        "Apply To Ignored Users",
-        "Additionally apply to 'ignored' users",
-        now.apply_to_ignored_users,
-        |app| {
-            SETTINGS.change(|settings| {
-                settings.apply_to_ignored_users = !settings.apply_to_ignored_users;
-            });
-            app.redraw_messages();
-        },
-    );
+    schema::draw(page, &SETTINGS, SCHEMA);
 }

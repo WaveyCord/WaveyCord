@@ -7,6 +7,7 @@ pub mod kit;
 mod page;
 mod rows;
 mod strings;
+pub(crate) mod style;
 mod symbols;
 #[cfg(test)]
 mod tests;

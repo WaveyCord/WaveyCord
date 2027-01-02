@@ -1,11 +1,11 @@
 //! What small text and panes that scroll are made with.
 use crate::engine::{
-    find::only_calling,
+    Query,
     index::Index,
     one,
     trace::{Value, trace},
 };
-use iced_x86::Mnemonic;
+use iced_x86::{Instruction, Mnemonic, OpKind, Register};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -20,8 +20,10 @@ pub struct Panes {
     /// however much is in it.
     pub grow: usize,
     pub least: usize,
-    /// `scroll(out, named, window, app, place) -> out`.
+    /// `scroll(out, named, window, app, place) -> out`, or with three leading flags
+    /// `(out, named, false, false, true, window, app, place) -> out` when `scroll_flags` is set.
     pub scroll: usize,
+    pub scroll_flags: bool,
     /// `add(out, scrolling, div) -> out`.
     pub add: usize,
     /// `finish(out, scrolling) -> out`, with the bar at its side.
@@ -31,25 +33,18 @@ pub struct Panes {
 }
 
 pub fn panes(index: &Index) -> Result<Panes, String> {
-    let page = one(
-        index.users(b"devtools-requests-bodies"),
-        "the page of requests",
-    )?;
-    let panel = one(
-        index.users(b"devtools-requests-detail-close"),
+    let query = Query::new(index);
+    let page = query.unique_user(b"devtools-requests-bodies", "the page of requests")?;
+    let panel = query.unique_user(
+        b"devtools-requests-detail-close",
         "the details of a request",
     )?;
     // The details scroll below their tabs, in a pane that is named after them: it is made,
     // then what goes in it, a box with some room around it.
-    let places = index.text(b"devtools-requests-detailPress");
-    let code = index.code(panel);
-    let named = code.iter().find(|one| {
-        one.is_ip_rel_memory_operand() && places.contains(&(one.ip_rel_memory_address() as usize))
-    });
-    let named = named.ok_or("the pane of details not found")?.ip() as usize;
-    let calls = index.calls(panel);
-    let calls = calls.iter().filter(|call| call.0 > named);
-    let calls = calls.map(|call| call.1).collect::<Vec<_>>();
+    let named = query
+        .string_ref_ip(panel, b"devtools-requests-detailPress")
+        .ok_or("the pane of details not found")?;
+    let calls = query.callees_after(panel, named);
     let [
         id,
         grow,
@@ -79,7 +74,7 @@ pub fn panes(index: &Index) -> Result<Panes, String> {
     // The names of columns are texts in a style, by a function of their own.
     const COLUMNS: usize = 10;
     let mut heads = of_page.iter().map(|call| call.1).collect::<Vec<_>>();
-    heads.retain(|&callee| count(callee) == COLUMNS && only_calling(index, callee, page));
+    heads.retain(|&callee| count(callee) == COLUMNS && query.only_calling(callee, page));
     heads.sort_unstable();
     heads.dedup();
     let head = one(heads, "the names of the columns")?;
@@ -105,10 +100,37 @@ pub fn panes(index: &Index) -> Result<Panes, String> {
         grow,
         least,
         scroll,
+        scroll_flags: reads_r9(&index.code(scroll)),
         add,
         finish,
         put,
     })
+}
+
+/// Whether `code` reads `r9` as an input argument before overwriting it or calling out.
+fn reads_r9(code: &[Instruction]) -> bool {
+    for one in code {
+        match one.mnemonic() {
+            Mnemonic::Call | Mnemonic::Jmp | Mnemonic::Ret => return false,
+            _ => {}
+        }
+        let reads = (one.op1_kind() == OpKind::Register && one.op1_register() == Register::R9)
+            || one.memory_base() == Register::R9
+            || one.memory_index() == Register::R9;
+        if reads {
+            return true;
+        }
+        if one.op0_kind() == OpKind::Register
+            && matches!(one.op0_register(), Register::R9 | Register::R9D)
+            && matches!(
+                one.mnemonic(),
+                Mnemonic::Mov | Mnemonic::Xor | Mnemonic::Lea
+            )
+        {
+            return false;
+        }
+    }
+    false
 }
 
 /// Mana's styles of text: 12 pixels, the same but bolder, and as code is.

@@ -3,7 +3,7 @@ use super::messages::{self, Message};
 use crate::{
     engine::{
         find::{
-            header::{self, Header, JUMPS},
+            header::{self, Header},
             message::COUNTED,
         },
         hook,
@@ -45,8 +45,8 @@ static DRAWN: AtomicBool = AtomicBool::new(false);
 static DRAW: OnceLock<DrawFn> = OnceLock::new();
 /// Where a line keeps its message.
 static MESSAGE: OnceLock<usize> = OnceLock::new();
-/// Where Discord skips the part that has the icons, and whether it still does.
-static SKIPS: Mutex<Option<(usize, bool)>> = Mutex::new(None);
+/// Where Discord skips the part that has the icons, its `[skip, never]` bytes, and whether it still does.
+static SKIPS: Mutex<Option<(usize, [u8; 2], bool)>> = Mutex::new(None);
 
 pub fn ready() -> bool {
     DRAW.get().is_some()
@@ -63,10 +63,10 @@ pub fn add(decorate: Decorate) {
 /// called while Discord starts, or on its render thread.
 pub fn everywhere(on: bool) {
     let mut skips = SKIPS.lock().unwrap_or_else(PoisonError::into_inner);
-    let Some((at, now)) = skips.as_mut().filter(|(_, skips)| *skips == on) else {
+    let Some((at, patch, now)) = skips.as_mut().filter(|(_, _, skips)| *skips == on) else {
         return;
     };
-    let [skip, never] = JUMPS;
+    let [skip, never] = *patch;
     let (from, to) = if on { (skip, never) } else { (never, skip) };
     // SAFETY: the located jump, which is run where rows are built: on this thread. Either
     // way leads to what Discord does for an author with some of the parts.
@@ -87,7 +87,8 @@ pub(crate) static PATCH: Patch<Header> = Patch {
     replacement: &[function(|found| found.draw, &DRAW, draw_detour)],
     ready: |found| {
         let _ = MESSAGE.set(found.message);
-        *SKIPS.lock().unwrap_or_else(PoisonError::into_inner) = Some((found.any, true));
+        *SKIPS.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some((found.any, found.patch, true));
         Ok(())
     },
     ..Patch::BASE

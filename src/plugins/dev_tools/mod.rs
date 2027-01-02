@@ -15,19 +15,14 @@ mod tabs;
 mod window;
 
 use crate::{
-    api::{self, http},
+    api::http,
     plugins::{Controls, Plugin},
-    ui::kit,
 };
 use settings::SETTINGS;
 
-const NAME: &str = "DevTools";
-
 pub const PLUGIN: Plugin = Plugin {
-    name: NAME,
+    name: "DevTools",
     description: "Opens Discord's developer tools",
-    required: false,
-    lines: None,
     patches: &[
         &patch::PATCH,
         &patch::RECORDER,
@@ -47,19 +42,18 @@ pub const PLUGIN: Plugin = Plugin {
         &tabs::PATCH,
         &window::PATCH,
     ],
-    needs: &[],
     start: Some(start),
     controls: Some(&Controls {
-        ready: patch::ready,
+        ready: Some(patch::ready),
         enabled: || SETTINGS.get().enabled,
         switch: || SETTINGS.change(|settings| settings.enabled = !settings.enabled),
-        settings: Some(|app| kit::open(NAME, app)),
+        ..Controls::BASE
     }),
     page: Some(page::draw),
+    ..Plugin::BASE
 };
 
 fn start() -> Result<(), String> {
-    api::install()?;
     http::intercept(overrides::answer);
     Ok(())
 }

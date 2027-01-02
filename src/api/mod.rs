@@ -11,6 +11,7 @@
 //! - [`modal`] asks for text in Discord's own modal.
 //! - [`http`] sends REST requests through Discord's own client, and intercepts
 //!   the client's.
+//! - [`send`] modifies outgoing messages before optimistic creation or HTTP.
 //! - [`flux`] intercepts and dispatches gateway events.
 //!
 //! A plugin calls [`install`] first, then registers what it needs. What only one plugin
@@ -26,6 +27,7 @@ pub mod messages;
 pub mod modal;
 mod notice;
 pub mod rail;
+pub mod send;
 pub mod texts;
 pub mod theme;
 pub mod user;
@@ -33,7 +35,7 @@ pub mod views;
 
 use crate::{
     engine::{self, patch::AnyPatch},
-    plugins, ui,
+    ui,
 };
 use std::{ffi::c_void, sync::OnceLock};
 
@@ -90,22 +92,22 @@ pub static PATCHES: &[&dyn AnyPatch] = &[
     &modal::PATCH,
     &modal::ESCAPE,
     &http::PATCH,
+    &send::PATCH,
     &theme::PATCH,
     &texts::PATCH,
     &flux::PATCH,
     &notice::PATCH,
 ];
 
-/// Puts every patch in, once. Only those that plugins cannot do without fail it; another
-/// one that does not fit is logged and left out.
-pub fn install() -> Result<(), String> {
-    static INSTALLED: OnceLock<Result<(), String>> = OnceLock::new();
+static INSTALLED: OnceLock<Result<(), String>> = OnceLock::new();
+
+/// Installs all shared API patches together with caller-supplied plugin patches, once.
+/// Called by the runtime boot pipeline before any plugin starts.
+pub(crate) fn install_with(extra: &[&'static dyn AnyPatch]) -> Result<(), String> {
     INSTALLED
         .get_or_init(|| {
-            if cfg!(not(all(target_os = "linux", target_arch = "x86_64"))) {
-                return Err(crate::engine::UNSUPPORTED.into());
-            }
-            let patches = [PATCHES, &plugins::patches()].concat();
+            engine::arch::require_supported()?;
+            let patches = [PATCHES, extra].concat();
             let installed = engine::put(&patches, |discord| match ui::elements() {
                 Some(elements) => discord.with_ui(elements),
                 None => discord,
@@ -115,4 +117,12 @@ pub fn install() -> Result<(), String> {
             installed
         })
         .clone()
+}
+
+/// Returns whether the shared API patches installed cleanly during boot.
+pub fn ready() -> Result<(), String> {
+    INSTALLED
+        .get()
+        .cloned()
+        .unwrap_or_else(|| Err("shared API patches were not initialized".into()))
 }

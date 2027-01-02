@@ -2,14 +2,17 @@
 
 ## Where changes belong
 
-- `src/native.rs`: preload entry, target check, plugin startup, failure reporting.
-- `src/platform.rs`: operating-system launch and library selection.
-- `src/updates.rs`: downloaded-build discovery and background compatibility checks.
-- `src/host.rs`: embedded library/version evidence and actual executable exports.
-- `src/plugins/`: Vencord-inspired, typed plugin definitions.
-- `src/patches/`: native discovery, ABI validation, hooks, and original fallbacks.
-- `src/ui/`: native GPUI bindings, the plugin catalog, and what plugins' settings are made of.
+- `src/runtime/`: preload entrypoint (`native.rs`), logging, storage, HTTP helper, and crash/compatibility reporting.
+- `src/cli/`: CLI commands, operating-system launch/library selection, shortcuts, and background update checks.
+- `src/binary/`: static ELF parsing (`elf.rs`) and embedded host library/export evidence (`host.rs`).
+- `src/api/`: shared plugin APIs (HTTP, Flux, messages, menus, views, badges, theme, send).
+- `src/engine/`: binary indexing, locators (`find/`), hook engine (`hook/`), and patch installer (`patch/`).
+- `src/guard/`: crash attribution and frame-stall protection.
+- `src/patches/`: native settings adapter.
+- `src/plugins/`: typed plugin definitions (one folder per plugin).
+- `src/ui/`: native GPUI bindings, styling (`style.rs`), plugin catalog, and settings kit.
 - `scripts/macos-launch.sh`: disposable macOS bundle preparation and signing.
+- `harness/`: offline sandboxed test harness (`start.sh`, `src/`, `test/`).
 
 ## Change Discord
 
@@ -43,10 +46,10 @@ Discord gives the original. `waveycord-mod check` tries all of them against a ve
 
 ## Try it without your account
 
-`harness/run.sh DISCORD OUT [STEPS]` runs an unpacked `phoenix-…` folder with Waveycord in
-a box: offline, with an empty home, on a screen that nobody sees. `harness/server.js` answers
+`harness/start.sh DISCORD OUT [STEPS]` runs an unpacked `phoenix-…` folder with Waveycord in
+a box: offline, with an empty home, on a screen that nobody sees. `harness/src/index.js` answers
 in place of Discord's servers and signs in a made-up account, whose server, people and
-messages are in `harness/world.js`. `OUT` gets the logs and pictures. It needs `bwrap`,
+messages are in `harness/src/mock/world.js`. `OUT` gets the logs and pictures. It needs `bwrap`,
 `kwin_wayland`, `Xwayland`, `import`, `xdotool`, `curl`, `openssl` and `node`, and
 `waveycord-mod prepare` first.
 

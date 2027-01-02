@@ -1,6 +1,6 @@
 //! Hides blocked/ignored collapsed message rows and drops incoming messages when enabled.
 use super::{
-    find::{self, Incoming, Toggle},
+    find::{self, Held, Incoming, Toggle},
     settings::{SETTINGS, Settings},
 };
 use crate::{
@@ -26,11 +26,12 @@ const DISPATCH_OK: u64 = -2_i64 as u64;
 
 /// Collapsed group description returned by Discord's message grouping helper.
 #[repr(C)]
-struct Group {
-    first_index: usize,
-    group_id: u64,
-    count: usize,
-    kind: u8,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Group {
+    pub(super) first_index: usize,
+    pub(super) group_id: u64,
+    pub(super) count: usize,
+    pub(super) kind: u8,
 }
 
 /// Raw gateway event passed into state-core domain handlers.
@@ -50,7 +51,8 @@ type ToggleFn = unsafe extern "C" fn(
     u32,
     *const c_void,
 ) -> *mut AnyElement;
-type GroupFn = unsafe extern "C" fn(*mut Group, *const c_void, usize, usize) -> *mut Group;
+type GroupFn =
+    unsafe extern "C" fn(*mut Group, *const c_void, usize, usize, *const u64, usize) -> *mut Group;
 type MessageCreateFn =
     unsafe extern "C" fn(*mut u64, *mut c_void, *const RawEvent, *mut c_void) -> *mut u64;
 type RelationshipFn = unsafe extern "C" fn(*const c_void, u64) -> bool;
@@ -115,10 +117,13 @@ pub(crate) static TOGGLE: Patch<Toggle> = Patch {
     ..Patch::BASE
 };
 
-pub(crate) static HELD: Patch<usize> = Patch {
+pub(crate) static HELD: Patch<Held> = Patch {
     name: "Blocked messages",
     find: |discord| find::held(discord.index),
-    replacement: &[call(|&site| site, &GROUP_FN, held_group_detour)],
+    replacement: &[
+        call(|found| found.collapsed, &GROUP_FN, held_group_detour),
+        call(|found| found.item, &GROUP_FN, held_group_detour),
+    ],
     ..Patch::BASE
 };
 
@@ -142,12 +147,25 @@ pub(super) fn should_hide_kind(settings: &Settings, kind: u8) -> bool {
         && (kind == KIND_BLOCKED || (settings.apply_to_ignored_users && kind == KIND_IGNORED))
 }
 
+/// Marks a collapsed group as neither first nor expandable when its kind should be hidden,
+/// keeping `kind` intact so both renderers skip the toggle and any unread/date divider.
+pub(super) fn hide_group(settings: &Settings, group: &mut Group) -> bool {
+    if !should_hide_kind(settings, group.kind) {
+        return false;
+    }
+    group.first_index = usize::MAX;
+    group.group_id = 0;
+    true
+}
+
 /// Last hidden collapsed-group span on the render thread, avoiding O(N^2) scans
 /// when a channel has many consecutive blocked/ignored messages.
 #[derive(Clone, Copy)]
 struct LastHidden {
     rows: usize,
     len: usize,
+    boundaries: usize,
+    boundaries_len: usize,
     first: usize,
     end: usize,
     kind: u8,
@@ -156,6 +174,21 @@ struct LastHidden {
 
 thread_local! {
     static LAST_HIDDEN: Cell<Option<LastHidden>> = const { Cell::new(None) };
+}
+
+fn hide(group: &mut Group) -> bool {
+    if group.kind != KIND_BLOCKED && group.kind != KIND_IGNORED {
+        return false;
+    }
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        hide_group(&SETTINGS.get(), group)
+    })) {
+        Ok(hidden) => hidden,
+        Err(_) => {
+            guard::panicked(Part::Blocked, "settings lookup");
+            false
+        }
+    }
 }
 
 fn hidden(kind: u8) -> bool {
@@ -203,9 +236,11 @@ unsafe extern "C" fn held_group_detour(
     rows: *const c_void,
     len: usize,
     index: usize,
+    boundaries: *const u64,
+    boundaries_len: usize,
 ) -> *mut Group {
     if !guard::allowed(Part::Blocked) || out.is_null() {
-        return unsafe { GROUP_FN.wait()(out, rows, len, index) };
+        return unsafe { GROUP_FN.wait()(out, rows, len, index, boundaries, boundaries_len) };
     }
     let started = Instant::now();
     if !rows.is_null()
@@ -213,6 +248,8 @@ unsafe extern "C" fn held_group_detour(
         && let Some(last) = LAST_HIDDEN.get()
         && last.rows == rows as usize
         && last.len == len
+        && last.boundaries == boundaries as usize
+        && last.boundaries_len == boundaries_len
         && index > last.first
         && index < last.end
         && unsafe { *rows.cast::<usize>().add(last.first) } == last.first_row
@@ -231,27 +268,27 @@ unsafe extern "C" fn held_group_detour(
         return out;
     }
     let pre = started.elapsed();
-    let result = unsafe { GROUP_FN.wait()(out, rows, len, index) };
+    let result = unsafe { GROUP_FN.wait()(out, rows, len, index, boundaries, boundaries_len) };
     let post = Instant::now();
     let group = unsafe { &mut *out };
-    if hidden(group.kind) {
+    let first = group.first_index;
+    let count = group.count;
+    if hide(group) {
         guard::acting(Part::Blocked);
-        if !rows.is_null() && group.first_index < len && group.count > 1 {
-            let first = group.first_index;
-            let end = first.saturating_add(group.count).min(len);
+        if !rows.is_null() && first < len && count > 1 {
+            let end = first.saturating_add(count).min(len);
             let first_row = unsafe { *rows.cast::<usize>().add(first) };
             LAST_HIDDEN.set(Some(LastHidden {
                 rows: rows as usize,
                 len,
+                boundaries: boundaries as usize,
+                boundaries_len,
                 first,
                 end,
                 kind: group.kind,
                 first_row,
             }));
         }
-        // Not the first row and never in expanded_groups, so the renderer returns None.
-        group.first_index = usize::MAX;
-        group.group_id = 0;
         guard::record_ui(Part::Blocked, pre + post.elapsed());
     }
     result

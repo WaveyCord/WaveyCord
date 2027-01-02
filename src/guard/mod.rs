@@ -37,9 +37,10 @@ pub enum Part {
     Groups,
     Rows,
     Blocked,
+    Send,
 }
 
-pub(crate) const PART_COUNT: usize = 16;
+pub(crate) const PART_COUNT: usize = 17;
 
 const PARTS: [Part; PART_COUNT] = [
     Part::Page,
@@ -58,6 +59,7 @@ const PARTS: [Part; PART_COUNT] = [
     Part::Groups,
     Part::Rows,
     Part::Blocked,
+    Part::Send,
 ];
 
 impl Part {

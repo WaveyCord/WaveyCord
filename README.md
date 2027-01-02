@@ -90,16 +90,26 @@ plugins that are not written yet.
 | ClearURLs | Removes tracking from links you send or edit | Downloads the ClearURLs rules from GitHub while on |
 | CoreUtils | Opens hidden settings pages | See [below](#coreutils) |
 | DevTools | Opens Discord's own developer tools in a window of their own with **Ctrl+Shift+I**, on its live list of requests, with the details of one next to it | **Elements** has the tree of all that is in Discord's window, in place of the page "Layers", next to what is known of the selected element. The one you select is marked on the window, with its size. **Pick an element** selects the next one you click there. In a request's details are all of its headers and its JSON to open and close, and it can be copied as cURL or fetch. Tokens and the like stay hidden there, and in what you copy, until you press **Show private values**: whoever gets yours can use your account. **Hide noise** leaves out what Discord sends all the time, like `/science`. Its settings have overrides: answers of yours for requests, which then never reach Discord. Exported recordings may have private codes and tokens in them |
+| DontRoundMyTimestamps | Always rounds relative timestamps down | e.g. 7.6y becomes 7y instead of 8y |
 | ForceOwnerCrown | Shows the server owner's crown in every server | |
 | HideMedia | Hides the media in messages | See [below](#hidemedia) |
+| iLoveSpam | Do not hide messages from likely spammers | Shows them inline instead of collapsing them |
 | MessageLogger | Keeps deleted messages and shows edits | See [below](#messagelogger) |
 | MutedServersActivityBadge | Keeps voice, stream and video badges on muted servers | |
 | NoBlockedMessages | Hides blocked and ignored messages from chat completely | Can also ignore incoming ones in its settings |
+| NoF1 | Disables the F1 help keybind | Takes effect after restarting Discord |
 | NoMaskedUrlPaste | A link pasted over selected text replaces it | No masked link is made |
+| NoMiddleClickPaste | Disables Linux middle-click paste | Linux only |
 | NoTypingAnimation | Stops the typing dots from moving | Saves constant redrawing |
 | PlatformIndicators | Shows which platform someone is online from | See [below](#platformindicators) |
 | ReadAllNotificationsButton | Adds **Read All** to the server list | Marks every server as read, also on your other devices |
+| SilentMessageToggle | Adds a chat bar button to toggle silent messages | Can auto-disable after sending or stay on across messages |
+| SilentTyping | Hides your typing indicator from others | Chat bar toggle supported; `/silenttype` slash command and chatbox right-click menu are missing |
+| StreamerModeOnStream | Automatically turns streamer mode on while you stream | Turns it back off when your stream ends |
 | Translate | Translates messages | See [below](#translate) |
+| Unindent | Trims shared leading indentation from fenced codeblocks | Applies to outgoing messages and edits |
+| UnlockedAvatarZoom | Raises the max zoom in the avatar crop tool | Configurable from `2x` to `16x` (default `4x`) via dropdown in settings |
+| UnsuppressEmbeds | Adds **Suppress Embeds** / **Unsuppress Embeds** to message menus | Works on your own messages or where you can manage messages; client-side permission check is missing |
 
 ### CoreUtils
 

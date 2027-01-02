@@ -1,11 +1,31 @@
 //! Marks an element on Discord's window, the way Discord marks one for a debugger.
-use super::{WINDOW, ask, shows};
+use super::{STATE, WINDOW, ask, note, shows, sync};
 use crate::{
+    api::messages,
     engine::patch::{Patch, function, keep},
     plugins::dev_tools::find::{Highlight, NODE, highlight},
     ui::{Div, SharedString},
 };
-use std::{collections::HashMap, ffi::c_void, mem::MaybeUninit, slice, sync::OnceLock};
+use std::{
+    cell::Cell,
+    collections::HashMap,
+    ffi::c_void,
+    mem::MaybeUninit,
+    panic::{AssertUnwindSafe, catch_unwind},
+    slice,
+    sync::OnceLock,
+    time::{Duration, Instant},
+};
+
+/// Minimum interval between automatic Elements tree reloads while Discord is changing.
+const RELOAD_INTERVAL: Duration = Duration::from_millis(250);
+
+thread_local! {
+    /// Fingerprint of the live element bounds from the last auto-reload.
+    static LAST_FINGERPRINT: Cell<Option<u64>> = const { Cell::new(None) };
+    /// When the Elements tree last auto-reloaded.
+    static LAST_RELOAD: Cell<Option<Instant>> = const { Cell::new(None) };
+}
 
 /// `x`, `y`, and how wide and high.
 pub(super) type Bounds = [f32; 4];
@@ -57,21 +77,109 @@ fn nothing() -> MaybeUninit<Mark> {
 }
 
 /// Once the tools are closed or show another page, there is nothing to mark.
+/// While open, auto-reloads the Elements tree when Discord changes and follows the selected
+/// element's live clipped bounds across scrolls.
 unsafe extern "C" fn draw_detour(
     out: *mut Div,
     mark: *const c_void,
     window: *mut c_void,
     context: *const *mut c_void,
 ) -> *mut Div {
+    if !window.is_null() {
+        note(window.cast());
+    }
     let none = nothing();
+    let live;
     // SAFETY: the view's live context, which starts with the app.
-    let mark = if unsafe { shows(context.read()) } {
-        mark
+    let app = if context.is_null() {
+        std::ptr::null_mut()
     } else {
+        unsafe { context.read() }
+    };
+    let mark = if !app.is_null() && unsafe { shows(app) } {
+        let chosen = catch_unwind(AssertUnwindSafe(|| unsafe {
+            ask(true);
+            let live_bounds = all(window.cast());
+            auto_reload(&live_bounds, app);
+            STATE.with(|cell| {
+                let state = cell.try_borrow().ok()?;
+                let id = state.chosen.as_ref()?;
+                let label = state.tree.text(id)?;
+                let bounds = state.tree.clipped(id, &live_bounds);
+                Some((label, bounds))
+            })
+        }))
+        .ok()
+        .flatten();
+        match chosen {
+            Some((label, Some(bounds))) => {
+                live = MaybeUninit::new(Mark {
+                    label: SharedString::new(crate::ui::keep(&label)),
+                    bounds,
+                });
+                live.as_ptr().cast()
+            }
+            Some((_, None)) => none.as_ptr().cast(),
+            None => mark,
+        }
+    } else {
+        LAST_FINGERPRINT.set(None);
+        LAST_RELOAD.set(None);
+        STATE.with(|cell| {
+            if let Ok(mut state) = cell.try_borrow_mut() {
+                state.view = None;
+            }
+        });
         unsafe { ask(false) };
         none.as_ptr().cast()
     };
     unsafe { DRAW.wait()(out, mark, window, context) }
+}
+
+/// Reloads the Elements tree and schedules a DevTools redraw when live elements change,
+/// throttled so animations and scrolling stay responsive.
+unsafe fn auto_reload(bounds: &HashMap<u64, Bounds>, app: *mut c_void) {
+    let fp = fingerprint(bounds);
+    if LAST_FINGERPRINT.get() == Some(fp) {
+        return;
+    }
+    let now = Instant::now();
+    if LAST_RELOAD
+        .get()
+        .is_some_and(|last| now.duration_since(last) < RELOAD_INTERVAL)
+    {
+        return;
+    }
+    LAST_FINGERPRINT.set(Some(fp));
+    LAST_RELOAD.set(Some(now));
+    // SAFETY: Discord's live main window, on the render thread.
+    unsafe { sync() };
+    let view = STATE.with(|cell| {
+        let mut state = cell.try_borrow_mut().ok()?;
+        if let Some(id) = state.chosen.as_deref() {
+            state.bounds = state.tree.clipped(id, bounds);
+        }
+        state.view
+    });
+    if let Some(view) = view {
+        // SAFETY: the live app of the current render.
+        unsafe { messages::redraw(Some(view), app) };
+    }
+}
+
+/// Order-independent hash of live element IDs and quantized bounds.
+fn fingerprint(bounds: &HashMap<u64, Bounds>) -> u64 {
+    let mut acc = (bounds.len() as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    for (&id, &[x, y, w, h]) in bounds {
+        let mut entry = id.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        for coord in [x, y, w, h] {
+            entry = entry
+                .rotate_left(13)
+                .wrapping_add((coord.round() as i32 as u32) as u64);
+        }
+        acc ^= entry.wrapping_mul(0x94D0_49BB_1331_11EB);
+    }
+    acc
 }
 
 /// Has all of Discord's window drawn anew, once nothing is being drawn.
@@ -86,18 +194,15 @@ pub(super) unsafe fn refresh(app: *mut c_void) {
     }
 }
 
-/// Marks the element `id` with `label`, or none if it is nowhere on the window, and tells
-/// where it is.
+/// Marks `bounds` with `label`, or clears the mark if `bounds` is `None`.
 ///
 /// # Safety
 /// `app` is the live app, on its thread, while nothing is drawn.
-pub(super) unsafe fn mark(id: &str, label: &str, app: *mut c_void) -> Option<Bounds> {
+pub(super) unsafe fn show(label: &str, bounds: Option<Bounds>, app: *mut c_void) {
     let window = WINDOW.get();
-    let set = SET.get().filter(|_| !window.is_null())?;
-    let bounds = id
-        .parse()
-        .ok()
-        .and_then(|id| unsafe { all(window) }.remove(&id));
+    let Some(set) = SET.get().filter(|_| !window.is_null()) else {
+        return;
+    };
     let mut mark = bounds.map_or_else(nothing, |bounds| {
         MaybeUninit::new(Mark {
             label: SharedString::new(crate::ui::keep(label)),
@@ -106,7 +211,6 @@ pub(super) unsafe fn mark(id: &str, label: &str, app: *mut c_void) -> Option<Bou
     });
     // SAFETY: Discord's live window. The mark is given away.
     unsafe { set(&raw mut mark, window.cast_mut().cast(), app) };
-    bounds
 }
 
 /// How high a window is, in its own units.

@@ -72,9 +72,7 @@ static PAGES: Patch<Settings> = Patch {
 pub static PATCHES: &[&dyn AnyPatch] = &[&ELEMENTS, &PAGES, &ui::LISTS];
 
 pub fn install() -> Result<(), String> {
-    if cfg!(not(all(target_os = "linux", target_arch = "x86_64"))) {
-        return Err(crate::engine::UNSUPPORTED.into());
-    }
+    engine::arch::require_supported()?;
     engine::put(PATCHES, |discord| discord)?;
     ACTIVE.store(true, Ordering::Release);
     eprintln!(

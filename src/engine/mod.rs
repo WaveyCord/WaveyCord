@@ -3,14 +3,21 @@
 //!
 //! Only Linux on x86-64 is supported. Elsewhere [`image::Image::loaded`] and
 //! the functions of [`hook`] report so.
+pub mod arch;
+pub mod error;
 pub mod find;
 pub mod hook;
 pub mod image;
 pub mod index;
 pub mod kept;
+pub mod offsets;
 pub mod patch;
+pub mod query;
+mod resolve;
 pub mod trace;
 
+pub use error::Error;
+pub use query::Query;
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// What this platform is told when it asks for something it has no engine for.
@@ -36,15 +43,8 @@ pub fn put(
     patches: &[&'static dyn patch::AnyPatch],
     with: impl for<'a> FnOnce(patch::Discord<'a>) -> patch::Discord<'a>,
 ) -> Result<(), String> {
-    let version = patch::Version::running();
-    let image = image::Image::loaded()?;
-    let known = kept::load(&image).and_then(|found| patch::recall(patches, version, found));
-    if let Some(installed) = known {
-        return installed;
-    }
-    let index = running()?;
-    let found = patch::install(patches, &with(patch::Discord::new(&index, version)))?;
-    kept::save(&image, found);
+    let source = resolve::put(patches, with).map_err(String::from)?;
+    crate::log::file_only(format_args!("offsets loaded from {}", source.label()));
     Ok(())
 }
 
@@ -58,8 +58,12 @@ pub fn one<T: Ord>(mut found: Vec<T>, what: &str) -> Result<T, String> {
     found.dedup();
     match found.len() {
         1 => Ok(found.remove(0)),
-        0 => Err(format!("{what} not found")),
-        count => Err(format!("{what} is ambiguous ({count} candidates)")),
+        0 => Err(Error::NotFound(what.to_owned()).into()),
+        count => Err(Error::Ambiguous {
+            what: what.to_owned(),
+            count,
+        }
+        .into()),
     }
 }
 

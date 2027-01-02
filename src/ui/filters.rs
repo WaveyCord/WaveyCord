@@ -14,7 +14,11 @@ use std::rc::Rc;
 
 /// How the page turns `plugin` on and off, once it can.
 pub(super) fn controls(plugin: &Plugin) -> Option<&'static plugins::Controls> {
-    plugin.controls.filter(|controls| (controls.ready)())
+    plugin.controls.filter(|controls| {
+        controls
+            .ready
+            .map_or_else(|| plugins::registry::is_ready(plugin.name), |ready| ready())
+    })
 }
 
 pub(super) fn enabled(plugin: &Plugin) -> bool {

@@ -53,11 +53,9 @@ pub fn select<V: AsRef<str>, L: AsRef<str>>(
     // that Discord frees it with, and holds as many options as it says.
     unsafe {
         let list = heap.room::<u64>(options.len() * found.option_size / size_of::<u64>());
-        let option: unsafe extern "C" fn(
-            *mut c_void,
-            *mut [usize; 3],
-            *mut SharedString,
-        ) -> *mut c_void = std::mem::transmute(found.option);
+        let option = crate::engine::patch::fn_at::<
+            unsafe extern "C" fn(*mut c_void, *mut [usize; 3], *mut SharedString) -> *mut c_void,
+        >(found.option);
         for (at, (value, label)) in options.iter().enumerate() {
             let place = list.byte_add(at * found.option_size);
             // A `String`, which it copies and then frees. One that owns no room is left
@@ -67,11 +65,12 @@ pub fn select<V: AsRef<str>, L: AsRef<str>>(
             let mut label = SharedString::new(keep(label.as_ref()));
             option(place.cast(), &mut value, &mut label);
         }
-        let new: unsafe extern "C" fn(*mut Scratch, *const u8, usize) -> *mut Scratch =
-            std::mem::transmute(found.new);
+        let new = crate::engine::patch::fn_at::<
+            unsafe extern "C" fn(*mut Scratch, *const u8, usize) -> *mut Scratch,
+        >(found.new);
         new(&mut first, id.as_ptr(), id.len());
         let mut options = [options.len(), list.expose_provenance(), options.len()];
-        std::mem::transmute::<usize, Step<[usize; 3]>>(found.options)(
+        crate::engine::patch::fn_at::<Step<[usize; 3]>>(found.options)(
             &mut second,
             &mut first,
             &mut options,
@@ -80,14 +79,15 @@ pub fn select<V: AsRef<str>, L: AsRef<str>>(
         if chosen.is_empty() {
             value.tag = NO_TEXT;
         }
-        std::mem::transmute::<usize, Step<SharedString>>(found.chosen)(
+        crate::engine::patch::fn_at::<Step<SharedString>>(found.chosen)(
             &mut first,
             &mut second,
             &mut value,
         );
         first.put(found.handler, handler.boxed());
-        let into_any: unsafe extern "C" fn(*mut AnyElement, *mut Scratch) -> *mut AnyElement =
-            std::mem::transmute(found.into_any);
+        let into_any = crate::engine::patch::fn_at::<
+            unsafe extern "C" fn(*mut AnyElement, *mut Scratch) -> *mut AnyElement,
+        >(found.into_any);
         into_any(&mut element, &mut first);
     }
     Some(element)

@@ -113,14 +113,20 @@ fn walk(value: &mut Value, each: &mut impl FnMut(&mut Value)) {
     }
 }
 
+/// Minimum address treated as a program address when inspecting an offline ELF loaded at zero.
+const OFFLINE_MIN_ADDR: usize = 0x10_000;
+
 /// The address that `value` is, if it is one in the program.
 fn address(value: &Value, image: &Image) -> Option<usize> {
     let at = usize::try_from(value.as_u64()?).ok()?;
-    (image.base > 0 && image.segment(at).is_some()).then_some(at)
+    if image.base == 0 && at < OFFLINE_MIN_ADDR {
+        return None;
+    }
+    image.segment(at).map(|_| at)
 }
 
 /// Has addresses in the program be relative to where it is, which changes with each start.
-fn relative(value: &mut Value, image: &Image) {
+pub fn relative(value: &mut Value, image: &Image) {
     walk(value, &mut |value| {
         if let Some(at) = address(value, image) {
             *value = format!("{RELATIVE}{:x}", at - image.base).into();
@@ -129,7 +135,7 @@ fn relative(value: &mut Value, image: &Image) {
 }
 
 /// The opposite of [`relative`], if all of them are in the program.
-fn placed(value: &mut Value, image: &Image) -> Option<()> {
+pub fn placed(value: &mut Value, image: &Image) -> Option<()> {
     let mut whole = true;
     walk(value, &mut |value| {
         let offset = value.as_str().and_then(|text| text.strip_prefix(RELATIVE));
@@ -144,11 +150,25 @@ fn placed(value: &mut Value, image: &Image) -> Option<()> {
     whole.then_some(())
 }
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
 
+    #[test]
+    fn offline_offsets_stay_integers_and_addresses_round_trip() {
+        let image = Image::test(0, 0, 0x130_000, Some("deadbeef"));
+        let found = json!({"function": 0x123456, "offset": 0x180, "names": ["a"], "none": null});
+        let mut kept = found.clone();
+        relative(&mut kept, &image);
+        assert_eq!(kept["function"], "@123456");
+        assert_eq!(kept["offset"], 0x180);
+        placed(&mut kept, &image).unwrap();
+        assert_eq!(kept, found);
+        assert!(placed(&mut json!("@ffffffffffff"), &image).is_none());
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     #[test]
     fn addresses_are_kept_relative_and_nothing_else_is_changed() {
         let image = Image::loaded().unwrap();

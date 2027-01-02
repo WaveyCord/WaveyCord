@@ -6,46 +6,55 @@ mod settings;
 mod tests;
 
 use crate::{
-    api::http::{self, Action, Outgoing},
+    api::{
+        http::{self, Action, Outgoing},
+        send,
+    },
     plugins::{Controls, Plugin, outgoing},
 };
 use links::clean;
 use rules::{PROVIDERS, load};
 use settings::SETTINGS;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const PLUGIN: Plugin = Plugin {
     name: "ClearURLs",
     description: "Automatically removes tracking elements from URLs you send",
-    required: false,
-    lines: None,
-    patches: &[],
-    needs: &[],
+    needs: &[&send::PATCH],
     start: Some(start),
     controls: Some(&Controls {
-        ready: || READY.load(Ordering::Acquire),
         enabled: || SETTINGS.get().enabled,
         switch: || {
             SETTINGS.change(|settings| settings.enabled = !settings.enabled);
             load();
         },
-        settings: None,
+        ..Controls::BASE
     }),
-    page: None,
+    ..Plugin::BASE
 };
 
-static READY: AtomicBool = AtomicBool::new(false);
-
 fn start() -> Result<(), String> {
-    crate::api::install()?;
-    http::intercept(outgoing);
+    send::intercept(outgoing_send);
+    http::intercept(outgoing_edit);
     load();
-    READY.store(true, Ordering::Release);
     Ok(())
 }
 
-fn outgoing(request: &Outgoing<'_>) -> Action {
+fn outgoing_send(message: &mut send::Message) {
     if !SETTINGS.get().enabled {
+        return;
+    }
+    let Some(providers) = PROVIDERS.get() else {
+        load();
+        return;
+    };
+    let cleaned = clean(providers, &message.content);
+    if cleaned != message.content {
+        message.content = cleaned;
+    }
+}
+
+fn outgoing_edit(request: &Outgoing<'_>) -> Action {
+    if request.method != "PATCH" || !SETTINGS.get().enabled {
         return Action::Pass;
     }
     let Some(mut body) = outgoing::message(request) else {

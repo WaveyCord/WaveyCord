@@ -128,23 +128,48 @@ fn immediate(one: &Instruction) -> usize {
     one.next_ip() as usize - 1
 }
 
-/// A new field is of the middle size, which is the lowest of four bytes that are written at
-/// once, the last of which are never as low.
+/// A new field is of the middle size, which is the lowest of four bytes written either as
+/// a 32-bit immediate or coalesced into an 8-byte `movabs` store, the last of which is 2.
 fn field_size(index: &Index, new: usize) -> Result<usize, String> {
     let code = index.code(new);
-    let sizes = code.iter().filter(|one| {
-        one.mnemonic() == Mnemonic::Mov
-            && one.op0_kind() == OpKind::Memory
-            && one.memory_base() != Register::RSP
-            && one.memory_size().size() == 4
+    let is_size_word = |word: u32| word as u8 == MIDDLE && word >> 24 == 2;
+    let mut found = Vec::new();
+    let mut loaded: Option<(Register, u64)> = None;
+    for one in &code {
+        if one.mnemonic() != Mnemonic::Mov {
+            continue;
+        }
+        if one.op0_kind() == OpKind::Register && one.op1_kind() == OpKind::Immediate64 {
+            loaded = Some((one.op0_register(), one.immediate64()));
+            continue;
+        }
+        if one.op0_kind() != OpKind::Memory || one.memory_base() == Register::RSP {
+            continue;
+        }
+        let base = one.memory_displacement64() as usize;
+        if one.memory_size().size() == 4
             && one.op1_kind() == OpKind::Immediate32
-            && one.immediate32() as u8 == MIDDLE
-            && one.immediate32() >> 24 == 2
-    });
-    one(
-        sizes
-            .map(|one| one.memory_displacement64() as usize)
-            .collect(),
-        "how large the search is",
-    )
+            && is_size_word(one.immediate32())
+        {
+            found.push(base);
+        } else if one.memory_size().size() == 8
+            && one.op1_kind() == OpKind::Register
+            && let Some((reg, value)) = loaded
+            && reg == one.op1_register()
+        {
+            let bytes = value.to_le_bytes();
+            for shift in 0..=4 {
+                let word = u32::from_le_bytes([
+                    bytes[shift],
+                    bytes[shift + 1],
+                    bytes[shift + 2],
+                    bytes[shift + 3],
+                ]);
+                if is_size_word(word) {
+                    found.push(base + shift);
+                }
+            }
+        }
+    }
+    one(found, "how large the search is")
 }

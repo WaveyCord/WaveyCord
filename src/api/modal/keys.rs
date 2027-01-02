@@ -78,8 +78,9 @@ impl Closer {
         // SAFETY: Discord's builder fills the config and copies the closure, which
         // ours never reads, into an `Rc`. Both buffers are larger than either.
         unsafe {
-            let build: unsafe extern "C" fn(*mut Scratch, *const u8, usize, u8, *const Scratch) =
-                std::mem::transmute(stack.entry);
+            let build = crate::engine::patch::fn_at::<
+                unsafe extern "C" fn(*mut Scratch, *const u8, usize, u8, *const Scratch),
+            >(stack.entry);
             let (name, length) = (self.name.as_ptr(), self.name.len());
             build(&mut config, name, length, stack.kind, &closure);
             let words = config.0.as_mut_ptr().cast::<usize>();
@@ -87,8 +88,9 @@ impl Closer {
             // Without the slot nothing registers, and Escape closes the settings.
             let Some(slot) = slot else { return };
             words.add(slot).write(methods.as_ptr().addr());
-            let register: unsafe extern "C" fn(*mut Scratch, *mut c_void, *mut c_void) =
-                std::mem::transmute(stack.join);
+            let register = crate::engine::patch::fn_at::<
+                unsafe extern "C" fn(*mut Scratch, *mut c_void, *mut c_void),
+            >(stack.join);
             register(&mut config, window, app);
         }
     }

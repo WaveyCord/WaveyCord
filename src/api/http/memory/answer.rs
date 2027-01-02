@@ -25,7 +25,7 @@ impl Drop for Future {
         unsafe {
             let [drop, size, align] = methods.cast::<[usize; 3]>().read();
             if drop != 0 {
-                std::mem::transmute::<usize, unsafe extern "C" fn(*mut c_void)>(drop)(data);
+                crate::engine::patch::fn_at::<unsafe extern "C" fn(*mut c_void)>(drop)(data);
             }
             if size != 0 {
                 (HEAP.wait().free)(data.cast(), size, align);

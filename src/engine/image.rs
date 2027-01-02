@@ -7,7 +7,6 @@ const DYNAMIC: u32 = 2;
 const EH_FRAME_HDR: u32 = 0x6474_e550;
 const EXECUTE: u32 = 1;
 const WRITE: u32 = 2;
-#[cfg(target_os = "linux")]
 const NOTE: u32 = 4;
 
 pub struct Segment {
@@ -32,6 +31,8 @@ pub struct Image {
     pub segments: Vec<Segment>,
     /// The `.eh_frame_hdr` section.
     pub unwind: Option<usize>,
+    /// The program's GNU build ID, if present.
+    pub build_id: Option<String>,
 }
 
 /// One program header, as far as it is used.
@@ -97,7 +98,6 @@ pub fn build_ids() -> Option<[String; 2]> {
 
 /// The build id among `notes`, each of which has the lengths of its name and of what it says,
 /// a kind, and then both of these, padded.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn build_id(mut notes: &[u8]) -> Option<String> {
     const KIND: u32 = 3;
     loop {
@@ -152,12 +152,14 @@ impl Image {
             base: 0,
             segments: Vec::new(),
             unwind: None,
+            build_id: None,
         };
         // SAFETY: `first` only uses `image` during this call.
         unsafe { libc::dl_iterate_phdr(Some(first), (&raw mut image).cast()) };
         if image.segments.is_empty() {
             return Err("the executable's segments were not found".into());
         }
+        image.build_id = build_ids().map(|[discord, _]| discord);
         Ok(image)
     }
 
@@ -235,6 +237,14 @@ impl Image {
                 }
             }
         }
+        let build_id = headers
+            .iter()
+            .filter(|header| header.kind == NOTE)
+            .find_map(|header| {
+                let end = header.offset.checked_add(header.file_size)?;
+                let notes = file.get(header.offset..end)?;
+                build_id(notes).filter(|id| !id.is_empty())
+            });
         Ok(Self {
             base: 0,
             segments: mapped
@@ -249,6 +259,7 @@ impl Image {
                 .iter()
                 .find(|header| header.kind == EH_FRAME_HDR)
                 .map(|header| header.addr),
+            build_id,
         })
     }
 
@@ -272,6 +283,20 @@ impl Image {
 
     pub fn is_code(&self, addr: usize) -> bool {
         self.segment(addr).is_some_and(Segment::executable)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test(base: usize, addr: usize, len: usize, build_id: Option<&str>) -> Self {
+        Self {
+            base,
+            segments: vec![Segment {
+                addr,
+                bytes: vec![0; len].leak(),
+                flags: EXECUTE,
+            }],
+            unwind: None,
+            build_id: build_id.map(str::to_owned),
+        }
     }
 }
 

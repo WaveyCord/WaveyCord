@@ -27,17 +27,14 @@ pub const BLOCKED: &[u8] = b"BLOCKED_MESSAGE_COUNT";
 pub fn find(index: &Index) -> Result<Groups, String> {
     let group = one(
         index.search(0x100..0x300, |code| {
-            kinds(code).len() >= 2 && code.iter().any(|one| stores(one, 0x18, Register::AL))
+            kinds(code).len() >= 2 && stores_kind(code)
         }),
         "what tells the group of a message",
     )?;
     let code = index.code(group);
     let kind = one(kinds(&code), "where a row has its kind of group")?;
     // A group is told apart by the id of its first message.
-    let given = code
-        .iter()
-        .position(|one| one.op1_kind() == OpKind::Register && stores(one, 8, one.op1_register()))
-        .ok_or("a group has no id")?;
+    let given = stores_id(&code).ok_or("a group has no id")?;
     let id = code[..given]
         .iter()
         .rev()
@@ -87,13 +84,36 @@ fn kinds(code: &[Instruction]) -> Vec<usize> {
         .collect()
 }
 
-/// Whether `one` stores `register` at this offset of the first argument.
-fn stores(one: &Instruction, at: u64, register: Register) -> bool {
-    one.mnemonic() == Mnemonic::Mov
-        && one.op0_kind() == OpKind::Memory
-        && one.memory_base() == Register::RDI
-        && one.memory_displacement64() == at
-        && one.op1_register() == register
+/// Whether `code` stores the group kind (`al`) at offset `0x18` of its first argument.
+fn stores_kind(code: &[Instruction]) -> bool {
+    let mut found = false;
+    trace(code, |one, held| {
+        found |= one.mnemonic() == Mnemonic::Mov
+            && one.op0_kind() == OpKind::Memory
+            && one.memory_displacement64() == 0x18
+            && one.op1_register() == Register::AL
+            && held.get(one.memory_base()) == Some(Value::Argument(0, 0));
+    });
+    found
+}
+
+/// Where `code` stores a register as the group's id at offset `8` of its first argument.
+fn stores_id(code: &[Instruction]) -> Option<usize> {
+    let mut found = None;
+    let mut at = 0;
+    trace(code, |one, held| {
+        if found.is_none()
+            && one.mnemonic() == Mnemonic::Mov
+            && one.op0_kind() == OpKind::Memory
+            && one.op1_kind() == OpKind::Register
+            && one.memory_displacement64() == 8
+            && held.get(one.memory_base()) == Some(Value::Argument(0, 0))
+        {
+            found = Some(at);
+        }
+        at += 1;
+    });
+    found
 }
 
 /// Whether `code` writes a whole register at this offset of its first argument.

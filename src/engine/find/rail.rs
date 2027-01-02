@@ -17,11 +17,17 @@ pub const ITEM: usize = 16;
 pub const HOME: u32 = 0;
 
 pub fn find(index: &Index, into_any: usize) -> Result<Rail, String> {
-    let draws = index.users(b"rail-home").into_iter().filter(|&draw| {
-        let calls = index.calls(draw);
-        calls.iter().any(|&(_, callee)| callee == into_any)
-    });
-    let draw = one(draws.collect(), "what draws the server list")?;
+    let all = index.users(b"rail-home");
+    let matching = all
+        .iter()
+        .copied()
+        .filter(|&draw| {
+            let calls = index.calls(draw);
+            calls.iter().any(|&(_, callee)| callee == into_any)
+        })
+        .collect::<Vec<_>>();
+    let candidates = if matching.is_empty() { all } else { matching };
+    let draw = one(candidates, "what draws the server list")?;
 
     // It compares the number with the count, then goes by the kind.
     let code = index.code(draw);

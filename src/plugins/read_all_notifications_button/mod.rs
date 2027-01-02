@@ -16,22 +16,19 @@ const NAME: &str = "ReadAllNotificationsButton";
 pub const PLUGIN: Plugin = Plugin {
     name: NAME,
     description: "Read all server notifications with a single button click!",
-    required: false,
-    lines: None,
     patches: &[&patch::PATCH],
     needs: &[&flux::PATCH, &rail::PATCH, &user::CLIENTS],
     start: Some(start),
     controls: Some(&Controls {
-        ready: || rail::ready() && patch::ready(),
+        ready: Some(|| rail::ready() && patch::ready()),
         enabled: || SETTINGS.get().enabled,
         switch: || SETTINGS.change(|settings| settings.enabled = !settings.enabled),
-        settings: None,
+        ..Controls::BASE
     }),
-    page: None,
+    ..Plugin::BASE
 };
 
 fn start() -> Result<(), String> {
-    crate::api::install()?;
     flux::intercept(|event| {
         if matches!(event.name, "GUILD_CREATE" | "GUILD_DELETE") {
             servers::changed();

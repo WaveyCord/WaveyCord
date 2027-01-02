@@ -15,14 +15,13 @@ mod time;
 
 use crate::{
     api::{
-        self, flux,
+        flux,
         menus::{self, Menu},
         messages::{self},
         texts, theme, user,
         views::{self, View},
     },
     plugins::{Controls, Plugin},
-    ui::kit,
 };
 use deleted::Keeper;
 use events::{learn, logged};
@@ -31,15 +30,10 @@ use look::{above, attachments, collapsed, embeds, highlighted, look, stickers};
 use menu::{channel_items, items};
 use page::draw;
 use settings::SETTINGS;
-use std::sync::atomic::{AtomicBool, Ordering};
-
-const NAME: &str = "MessageLogger";
 
 pub const PLUGIN: Plugin = Plugin {
-    name: NAME,
+    name: "MessageLogger",
     description: "Temporarily logs deleted and edited messages.",
-    required: false,
-    lines: None,
     patches: &[&deleted::PATCH, &groups::PATCH],
     needs: &[
         &flux::PATCH,
@@ -53,18 +47,15 @@ pub const PLUGIN: Plugin = Plugin {
     ],
     start: Some(start),
     controls: Some(&Controls {
-        ready: || READY.load(Ordering::Acquire),
         enabled: || SETTINGS.get().enabled,
         switch: || SETTINGS.change(|settings| settings.enabled = !settings.enabled),
-        settings: Some(|app| kit::open(NAME, app)),
+        ..Controls::BASE
     }),
     page: Some(draw),
+    ..Plugin::BASE
 };
 
-static READY: AtomicBool = AtomicBool::new(false);
-
 fn start() -> Result<(), String> {
-    api::install()?;
     if !deleted::ready() {
         return Err("deleted messages cannot be kept on this build".into());
     }
@@ -89,7 +80,6 @@ fn start() -> Result<(), String> {
     for menu in [Menu::Channel, Menu::GroupDm, Menu::Dm] {
         menus::patch(menu, channel_items);
     }
-    READY.store(true, Ordering::Release);
     Ok(())
 }
 

@@ -96,7 +96,7 @@ pub(super) fn listen(
         let vtable = (&raw const *vtable).addr();
         let length = listeners.add(2).read();
         if length == listeners.read() {
-            std::mem::transmute::<usize, unsafe extern "C" fn(*mut usize)>(listen.grow)(listeners);
+            crate::engine::patch::fn_at::<unsafe extern "C" fn(*mut usize)>(listen.grow)(listeners);
         }
         let slots = listeners.add(1).cast::<*mut [usize; 2]>().read();
         slots.add(length).write([data, vtable]);
@@ -112,8 +112,7 @@ pub unsafe fn pressed(phase: u8, hitbox: *const c_void, window: *const c_void) -
             .get()
             .and_then(|symbols| symbols.listen.as_ref())
             .is_some_and(|listen| unsafe {
-                std::mem::transmute::<
-                    usize,
+                crate::engine::patch::fn_at::<
                     unsafe extern "C" fn(*const c_void, *const c_void) -> bool,
                 >(listen.hovered)(hitbox, window)
             })

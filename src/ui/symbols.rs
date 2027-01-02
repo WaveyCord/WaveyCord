@@ -10,7 +10,7 @@ use crate::engine::{
         tooltip::{self, Tooltip},
         ui::Ui as Symbols,
     },
-    patch::Patch,
+    patch::{Patch, fn_at},
 };
 use std::{ffi::c_void, sync::OnceLock};
 
@@ -75,7 +75,7 @@ pub unsafe fn zoom() -> f32 {
     // SAFETY: Discord's own reader, given the key that it gives it itself.
     let read = SCALE
         .get()
-        .map(|found| unsafe { std::mem::transmute::<usize, ReadFn>(found.read)(found.key) });
+        .map(|found| unsafe { fn_at::<ReadFn>(found.read)(found.key) });
     read.filter(|scale| (0.25..=8.0).contains(scale))
         .unwrap_or(1.0)
 }

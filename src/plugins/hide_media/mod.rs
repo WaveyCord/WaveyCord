@@ -10,18 +10,17 @@ mod tests;
 
 use crate::{
     api::{
-        self, App,
+        App,
         menus::{self, Item, Menu, Target},
         messages::{self, Accessory, Button, Look, Message, Place},
         views::{self, Draw, View},
     },
-    plugins::{Controls, Plugin},
+    plugins::{Controls, Plugin, registry},
 };
 pub use keywords::{edit_keywords, keywords};
 use media::with_media;
 use parts::Part;
 use state::{MAX_CHOICES, hidden, save, shown_on, state};
-use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The icons for showing media and for hiding it.
 const VISIBLE: &str = "waveycord-image-visible";
@@ -30,27 +29,22 @@ const INVISIBLE: &str = "waveycord-image-invisible";
 pub const PLUGIN: Plugin = Plugin {
     name: "HideMedia",
     description: "Hide attachments, embeds, stickers and emojis for individual messages via hover button",
-    required: false,
-    lines: None,
     patches: &[&parts::PATCH],
     needs: &[&menus::PATCH, &views::STICKERS],
     start: Some(start),
     controls: Some(&Controls {
-        ready,
         enabled,
         switch,
         settings: Some(edit_keywords),
+        ..Controls::BASE
     }),
-    page: None,
+    ..Plugin::BASE
 };
 
 /// What shows in place of hidden media.
 const NOTE: &str = "Media Hidden";
 
-static READY: AtomicBool = AtomicBool::new(false);
-
 fn start() -> Result<(), String> {
-    api::install()?;
     // The note takes the place of the media, once: that of the attachments, else
     // of the embeds, else below what has neither.
     views::patch(View::Attachments, |message| replace(message, true));
@@ -106,7 +100,6 @@ fn start() -> Result<(), String> {
         });
         item.into_iter().collect()
     });
-    READY.store(true, Ordering::Release);
     Ok(())
 }
 
@@ -144,7 +137,7 @@ fn label(hidden: bool) -> &'static str {
 }
 
 pub fn ready() -> bool {
-    READY.load(Ordering::Acquire)
+    registry::is_ready(PLUGIN.name)
 }
 
 fn toggle(id: u64, app: &App) {

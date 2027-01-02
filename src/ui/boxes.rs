@@ -4,7 +4,10 @@ use super::{
     symbols::{AnyFn, ChainFn, ChildFn, NewFn, SYMBOLS},
 };
 use crate::{
-    engine::find::ui::{self as layout, Ui as Symbols},
+    engine::{
+        find::ui::{self as layout, Ui as Symbols},
+        patch::fn_at,
+    },
     style::{ALIGN_CENTER, JUSTIFY_CENTER, Pen, Style},
 };
 use std::ffi::c_void;
@@ -21,30 +24,19 @@ impl Div {
 
 pub(super) fn chain(address: usize, mut div: Div) -> Div {
     let mut out = Div([0; layout::DIV]);
-    unsafe { std::mem::transmute::<usize, ChainFn>(address)(&mut out, &mut div) };
+    unsafe { fn_at::<ChainFn>(address)(&mut out, &mut div) };
     out
 }
 
 pub(super) fn push(symbols: &Symbols, mut parent: Div, mut child: Div) -> Div {
     let mut out = Div([0; layout::DIV]);
-    unsafe {
-        std::mem::transmute::<usize, ChildFn>(symbols.div_child_div)(
-            &mut out,
-            &mut parent,
-            &mut child,
-        )
-    };
+    unsafe { fn_at::<ChildFn>(symbols.div_child_div)(&mut out, &mut parent, &mut child) };
     out
 }
 
 pub(super) fn element(symbols: &Symbols) -> Div {
     let mut div = Div([0; layout::DIV]);
-    unsafe {
-        std::mem::transmute::<usize, NewFn>(symbols.div_new)(
-            &mut div,
-            symbols.caller as *const c_void,
-        )
-    };
+    unsafe { fn_at::<NewFn>(symbols.div_new)(&mut div, symbols.caller as *const c_void) };
     chain(symbols.div_flex, div)
 }
 
@@ -80,10 +72,7 @@ pub fn any(mut div: Div) -> Option<AnyElement> {
     let mut out = AnyElement::empty();
     // SAFETY: Discord's own function, with room for one and what it takes over.
     unsafe {
-        std::mem::transmute::<usize, AnyFn>(symbols.div_into_any)(
-            (&raw mut out).cast(),
-            &raw mut div,
-        );
+        fn_at::<AnyFn>(symbols.div_into_any)((&raw mut out).cast(), &raw mut div);
     }
     Some(out)
 }
@@ -94,10 +83,7 @@ pub fn nothing() -> Option<AnyElement> {
     let mut div = Div([0; layout::DIV]);
     // SAFETY: Discord's own `div()` builder, given room for one.
     unsafe {
-        std::mem::transmute::<usize, NewFn>(symbols.div_new)(
-            &mut div,
-            symbols.caller as *const c_void,
-        );
+        fn_at::<NewFn>(symbols.div_new)(&mut div, symbols.caller as *const c_void);
     }
     any(div)
 }
@@ -143,9 +129,7 @@ pub unsafe fn restyle_line(line: *mut c_void, write: impl FnOnce(&Pen)) {
 pub unsafe fn add(out: *mut Div, parent: *mut Div, mut child: Div) -> *mut Div {
     if let Some(symbols) = SYMBOLS.get() {
         // SAFETY: Discord's own builder. A `child` only comes from there being symbols.
-        unsafe {
-            std::mem::transmute::<usize, ChildFn>(symbols.div_child_div)(out, parent, &mut child)
-        };
+        unsafe { fn_at::<ChildFn>(symbols.div_child_div)(out, parent, &mut child) };
     }
     out
 }
@@ -169,9 +153,7 @@ pub unsafe fn place(out: *mut Div, mut div: Div) -> bool {
         return false;
     };
     // SAFETY: Discord's own builder, which writes as much as one of its own takes.
-    unsafe {
-        std::mem::transmute::<usize, ChildFn>(symbols.div_child_div)(out, &mut around, &mut div)
-    };
+    unsafe { fn_at::<ChildFn>(symbols.div_child_div)(out, &mut around, &mut div) };
     true
 }
 
@@ -215,15 +197,16 @@ pub unsafe fn cover(slot: *mut AnyElement, over: Div) {
         let mut below = slot.read();
         push_any(symbols, &mut root, &raw mut below);
         root = push(symbols, root, over);
-        std::mem::transmute::<usize, AnyFn>(symbols.div_into_any)(slot.cast(), &mut root);
+        fn_at::<AnyFn>(symbols.div_into_any)(slot.cast(), &mut root);
     }
 }
 
 pub(super) unsafe fn push_any(symbols: &Symbols, parent: &mut Div, child: *mut AnyElement) {
     unsafe {
-        std::mem::transmute::<usize, unsafe extern "C" fn(*mut c_void, *mut AnyElement)>(
-            symbols.push,
-        )(parent.0.as_mut_ptr().add(symbols.children).cast(), child);
+        fn_at::<unsafe extern "C" fn(*mut c_void, *mut AnyElement)>(symbols.push)(
+            parent.0.as_mut_ptr().add(symbols.children).cast(),
+            child,
+        );
     }
 }
 
@@ -233,9 +216,9 @@ pub(super) fn painted(painter: usize, mut div: Div, color: u32) -> Div {
     // SAFETY: Discord's own builder, which moves the box into a buffer that is
     // larger than it.
     unsafe {
-        std::mem::transmute::<usize, unsafe extern "C" fn(*mut Div, *mut Div, u32) -> *mut Div>(
-            painter,
-        )(&mut out, &mut div, color);
+        fn_at::<unsafe extern "C" fn(*mut Div, *mut Div, u32) -> *mut Div>(painter)(
+            &mut out, &mut div, color,
+        );
     }
     out
 }

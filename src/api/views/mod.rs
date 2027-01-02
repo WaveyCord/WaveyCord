@@ -106,11 +106,11 @@ pub(crate) static PATCH: patch::Patch<Nodes> = patch::Patch {
     required: true,
     find: |discord| discord.nodes().cloned(),
     ready: |found| {
-        let _ = EMPTY.set(unsafe { std::mem::transmute::<usize, EmptyFn>(found.empty) });
-        let _ = CHILD.set(unsafe { std::mem::transmute::<usize, ChildFn>(found.child) });
-        let _ = LIST.set(unsafe { std::mem::transmute::<usize, ListFn>(found.list) });
+        let _ = EMPTY.set(unsafe { patch::fn_at::<EmptyFn>(found.empty) });
+        let _ = CHILD.set(unsafe { patch::fn_at::<ChildFn>(found.child) });
+        let _ = LIST.set(unsafe { patch::fn_at::<ListFn>(found.list) });
         if let Some(display) = ui::display_offset() {
-            let style = unsafe { std::mem::transmute::<usize, StyleFn>(found.style) };
+            let style = unsafe { patch::fn_at::<StyleFn>(found.style) };
             let _ = LAYOUT.set((style, display));
         }
         if let Some((_, leans)) = ui::text_offsets() {
@@ -152,7 +152,7 @@ pub(crate) static GRAY: patch::Patch<usize> = patch::Patch {
     name: "Gray images",
     find: |discord| node::saturate(discord.index),
     ready: |found| {
-        let _ = SATURATE.set(unsafe { std::mem::transmute::<usize, SaturateFn>(found) });
+        let _ = SATURATE.set(unsafe { patch::fn_at::<SaturateFn>(found) });
         Ok(())
     },
     ..patch::Patch::BASE
@@ -178,8 +178,8 @@ fn take_over(view: node::View, one: OneFn, many: ManyFn, slot: &OnceLock<Origina
     // SAFETY: the locator found code at both entries of the mapped table.
     unsafe {
         let _ = slot.set(Original {
-            one: std::mem::transmute::<usize, OneFn>(entry(DRAW[0]).read()),
-            many: std::mem::transmute::<usize, ManyFn>(entry(DRAW[1]).read()),
+            one: patch::fn_at::<OneFn>(entry(DRAW[0]).read()),
+            many: patch::fn_at::<ManyFn>(entry(DRAW[1]).read()),
             message: view.message,
         });
         let writes = [

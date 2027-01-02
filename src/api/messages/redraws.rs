@@ -58,7 +58,7 @@ pub unsafe fn next_frame(window: *mut c_void, app: *mut c_void) {
     // is, which the second call sees to.
     unsafe {
         redraw(current_view(window.cast()), app);
-        std::mem::transmute::<usize, unsafe extern "C" fn(*mut c_void)>(found.animate)(window);
+        crate::engine::patch::fn_at::<unsafe extern "C" fn(*mut c_void)>(found.animate)(window);
     }
 }
 
@@ -117,7 +117,7 @@ pub(super) unsafe fn redraw_changed(window: *mut c_void, app: *mut c_void) {
     }
     // SAFETY: as in [`next_frame`].
     unsafe {
-        std::mem::transmute::<usize, unsafe extern "C" fn(*mut c_void)>(FOUND.wait().animate)(
+        crate::engine::patch::fn_at::<unsafe extern "C" fn(*mut c_void)>(FOUND.wait().animate)(
             window,
         );
     }
@@ -147,7 +147,7 @@ pub unsafe fn redraw(view: Option<ViewId>, app: *mut c_void) {
         && !app.is_null()
     {
         unsafe {
-            std::mem::transmute::<usize, NotifyFn>(found.notify)(app, generation, index);
+            crate::engine::patch::fn_at::<NotifyFn>(found.notify)(app, generation, index);
         }
     }
 }

@@ -11,43 +11,35 @@ mod tests;
 
 use crate::{
     api::{
-        self, composer, http,
+        composer,
         menus::{self, Item, Menu, Target},
         messages::{self, Button, Look},
+        send,
     },
     plugins::{Controls, Plugin},
-    ui::{self, kit},
+    ui,
 };
 use note::{begin, content, note};
 use sending::{outgoing, sending};
 use settings::{change, settings};
-use std::sync::atomic::{AtomicBool, Ordering};
-
-const NAME: &str = "Translate";
 
 const ICON: &str = "waveycord-translate";
 
 pub const PLUGIN: Plugin = Plugin {
-    name: NAME,
+    name: "Translate",
     description: "Translate messages with Google Translate, DeepL, Kagi, AI or a mix of providers.",
-    required: false,
-    lines: None,
-    patches: &[],
-    needs: &[&composer::PATCH, &menus::PATCH],
+    needs: &[&composer::PATCH, &menus::PATCH, &send::PATCH],
     start: Some(start),
     controls: Some(&Controls {
-        ready: || READY.load(Ordering::Acquire),
         enabled: || settings().enabled,
         switch: || change(|settings| settings.enabled = !settings.enabled),
-        settings: Some(|app| kit::open(NAME, app)),
+        ..Controls::BASE
     }),
     page: Some(page::draw),
+    ..Plugin::BASE
 };
 
-static READY: AtomicBool = AtomicBool::new(false);
-
 fn start() -> Result<(), String> {
-    api::install()?;
     messages::add_button(Button {
         id: "waveycord-translate",
         look: |message| {
@@ -87,7 +79,6 @@ fn start() -> Result<(), String> {
         },
         click: |_| change(|settings| settings.automatic = !settings.automatic),
     });
-    http::intercept(outgoing);
-    READY.store(true, Ordering::Release);
+    send::intercept(outgoing);
     Ok(())
 }

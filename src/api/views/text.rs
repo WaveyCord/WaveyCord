@@ -50,9 +50,9 @@ unsafe fn typeset(line: &SharedString, typography: u32, color: &str) -> Option<N
     // is copied.
     unsafe {
         let color = theme::color(color).unwrap_or(WHITE);
-        let node = std::mem::transmute::<usize, With<u32>>(text.typography)(empty()?, typography);
-        let node = std::mem::transmute::<usize, With<u32>>(text.color)(node, color);
-        let push = std::mem::transmute::<usize, With<*const SharedString>>(text.push);
+        let node = crate::engine::patch::fn_at::<With<u32>>(text.typography)(empty()?, typography);
+        let node = crate::engine::patch::fn_at::<With<u32>>(text.color)(node, color);
+        let push = crate::engine::patch::fn_at::<With<*const SharedString>>(text.push);
         Some(push(node, line))
     }
 }
@@ -72,15 +72,15 @@ pub(super) unsafe fn text_node(line: &'static str) -> Node {
         let Some(text) = TEXT.get() else {
             return node;
         };
-        let node = std::mem::transmute::<usize, With<u32>>(text.typography)(node, SMALL);
-        let node = std::mem::transmute::<usize, With<u32>>(text.color)(node, MUTED);
-        let style = std::mem::transmute::<usize, unsafe extern "C" fn(*const Node) -> *mut u8>(
+        let node = crate::engine::patch::fn_at::<With<u32>>(text.typography)(node, SMALL);
+        let node = crate::engine::patch::fn_at::<With<u32>>(text.color)(node, MUTED);
+        let style = crate::engine::patch::fn_at::<unsafe extern "C" fn(*const Node) -> *mut u8>(
             text.style,
         )(&raw const node);
         if !style.is_null() {
             style.add(text.leans).write(ITALIC);
         }
-        std::mem::transmute::<usize, With<*const SharedString>>(text.push)(
+        crate::engine::patch::fn_at::<With<*const SharedString>>(text.push)(
             node,
             &SharedString::new(line),
         )

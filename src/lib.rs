@@ -1,20 +1,18 @@
 pub mod api;
-mod broken;
-#[cfg(target_os = "linux")]
-mod crash;
-pub mod elf;
+pub mod binary;
 pub mod engine;
 pub mod guard;
-pub mod host;
-pub mod log;
-mod native;
 mod patches;
 pub mod plugins;
-pub mod report;
-mod storage;
-mod style;
+pub mod runtime;
 mod ui;
-mod web;
+
+pub use binary::{elf, host};
+#[cfg(target_os = "linux")]
+pub(crate) use runtime::crash;
+pub(crate) use runtime::{broken, native, storage, web};
+pub use runtime::{log, report};
+pub(crate) use ui::style;
 
 /// Every change to Discord, for trying them against a version of it.
 pub fn patches() -> Vec<&'static dyn engine::patch::AnyPatch> {

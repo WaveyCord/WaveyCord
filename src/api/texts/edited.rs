@@ -2,7 +2,7 @@
 use super::{Borrowed, LabelFn, Node};
 use crate::{
     api::{App, messages},
-    engine::find::edited::{COMMAND, Clicks},
+    engine::find::edited::{Clicks, MAX_COMMAND},
 };
 use std::{
     ffi::c_void,
@@ -13,7 +13,7 @@ use std::{
 pub type Pressed = fn(message: u64, app: &App);
 
 /// `click(node, &command) -> node`.
-type ClickFn = unsafe extern "C" fn(Node, *mut [u64; COMMAND / 8]) -> Node;
+type ClickFn = unsafe extern "C" fn(Node, *mut u8) -> Node;
 
 pub(super) static LABEL: OnceLock<LabelFn> = OnceLock::new();
 static CLICK: OnceLock<(ClickFn, [u64; 2])> = OnceLock::new();
@@ -38,9 +38,9 @@ pub(in crate::api) fn pressed(message: u64, app: &App) {
 pub(super) fn ready(clicks: Option<Clicks>) {
     if let Some(found) = clicks {
         // SAFETY: the function that was found, in the mapped program.
-        let click = unsafe { std::mem::transmute::<usize, ClickFn>(found.click) };
+        let click = unsafe { crate::engine::patch::fn_at::<ClickFn>(found.click) };
         let _ = CLICK.set((click, found.tags));
-        messages::commands(found.tags);
+        messages::commands(found.tags, found.tag_mask);
     }
 }
 
@@ -59,10 +59,10 @@ pub(super) unsafe extern "C" fn label_detour(
     };
     static SHOWN: Once = Once::new();
     SHOWN.call_once(|| eprintln!("[waveycord] \"(edited)\" takes clicks."));
-    let mut command = [0; COMMAND / 8];
+    let mut command = [0_u64; MAX_COMMAND / 8];
     [command[0], command[1]] = *tags;
     command[2] = messages::command_of(message.id, EDITED);
-    // SAFETY: a live node, which it takes over and gives back, and a command like those of
-    // the buttons over a message, which owns nothing.
-    unsafe { click(node, &raw mut command) }
+    // SAFETY: a live node, which it takes over and gives back, and a zero-filled buffer
+    // at least as large as Discord's command, which owns nothing.
+    unsafe { click(node, command.as_mut_ptr().cast()) }
 }

@@ -4,11 +4,14 @@ use crate::engine::{index::Index, one};
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
 use serde::{Deserialize, Serialize};
 
-/// `phase(id, &animation, window, cx) -> Option<f32>`, and
-/// `named(name, length, &animation, window, cx) -> Option<f32>`.
+/// `phase(id, &animation, window, cx) -> Option<f32>` (or six-argument form with `&animation`
+/// in `rcx` on newer builds), and `named(name, length, &animation, window, cx) -> Option<f32>`.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Typing {
-    pub phase: usize,
+    #[serde(default)]
+    pub phase: Option<usize>,
+    #[serde(default)]
+    pub phase_six: Option<usize>,
     pub named: usize,
 }
 
@@ -40,13 +43,47 @@ pub fn find(index: &Index) -> Result<Typing, String> {
         asked
             .iter()
             .copied()
-            .filter(|&function| takes(&index.code(function), argument))
+            .filter(|&function| takes_or_forwards(index, function, argument))
             .collect::<Vec<_>>()
     };
+    let (phase, phase_six) = match (
+        taking(Register::RSI).as_slice(),
+        taking(Register::RCX).as_slice(),
+    ) {
+        (&[at], &[]) => (Some(at), None),
+        (&[], &[at]) => (None, Some(at)),
+        (&[], &[]) => return Err("how far an animation is not found".into()),
+        _ => return Err("how far an animation is found more than once".into()),
+    };
     Ok(Typing {
-        phase: one(taking(Register::RSI), "how far an animation is")?,
+        phase,
+        phase_six,
         named: one(taking(Register::RDX), "how far a named animation is")?,
     })
+}
+
+/// Checks `function` directly, or a small thunk that forwards `argument` into another
+/// register before calling the real implementation.
+fn takes_or_forwards(index: &Index, function: usize, argument: Register) -> bool {
+    let code = index.code(function);
+    if takes(&code, argument) {
+        return true;
+    }
+    if code.len() > 16 {
+        return false;
+    }
+    let calls = index.calls(function);
+    let [(_, callee)] = calls.as_slice() else {
+        return false;
+    };
+    let forwarded = code.iter().find_map(|one| {
+        (one.mnemonic() == Mnemonic::Mov
+            && one.op0_kind() == OpKind::Register
+            && one.op1_kind() == OpKind::Register
+            && one.op1_register() == argument)
+            .then(|| one.op0_register())
+    });
+    takes(&index.code(*callee), forwarded.unwrap_or(argument))
 }
 
 /// Whether the animation is in `argument`: its time with less motion is read, and compared

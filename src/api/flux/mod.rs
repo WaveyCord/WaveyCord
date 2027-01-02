@@ -56,7 +56,7 @@ pub(crate) static PATCH: Patch<(Gateway, Vec<(usize, usize)>)> = Patch {
         // tables that were found have.
         unsafe {
             for ((stream, detour), slot) in found.streams.iter().zip(detours).zip(&POLLS) {
-                let _ = slot.set(std::mem::transmute::<usize, PollFn>(stream.poll_next));
+                let _ = slot.set(crate::engine::patch::fn_at::<PollFn>(stream.poll_next));
                 writes.extend(stream.slots.iter().map(|&at| (at, detour as usize)));
             }
             hook::words(&writes)

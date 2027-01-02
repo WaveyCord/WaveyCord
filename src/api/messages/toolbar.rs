@@ -59,8 +59,8 @@ pub(super) static RECORD: OnceLock<RecordFn> = OnceLock::new();
 
 pub(super) static RECEIVE: [OnceLock<ReceiveFn>; 3] = [const { OnceLock::new() }; 3];
 
-/// The tags of the command a toolbar button sends, read off our first one.
-pub(super) static COMMAND: OnceLock<[u64; 2]> = OnceLock::new();
+/// The tags of the command a toolbar button sends and a mask for the first tag word.
+pub(super) static COMMAND: OnceLock<([u64; 2], u64)> = OnceLock::new();
 
 /// Adds the plugins' buttons ahead of React.
 pub(super) unsafe extern "C" fn react_detour(node: Node, shown: usize, cx: Context) -> Node {
@@ -86,7 +86,7 @@ pub(super) unsafe extern "C" fn react_detour(node: Node, shown: usize, cx: Conte
         // SAFETY: Discord's own builder with its buttons' argument shapes,
         // which takes `label`, then `child_node` with two live nodes.
         unsafe {
-            let button = std::mem::transmute::<usize, ButtonFn>(found.toolbar.button)(
+            let button = crate::engine::patch::fn_at::<ButtonFn>(found.toolbar.button)(
                 *cx,
                 button.id.as_ptr(),
                 button.id.len(),
@@ -96,7 +96,7 @@ pub(super) unsafe extern "C" fn react_detour(node: Node, shown: usize, cx: Conte
                 0,
                 1,
             );
-            row = std::mem::transmute::<usize, ChildFn>(found.child)(row, button);
+            row = crate::engine::patch::fn_at::<ChildFn>(found.child)(row, button);
         }
         BUILDING.set(None);
     }
@@ -125,8 +125,8 @@ pub(in crate::api) fn command_of(message: u64, button: &'static str) -> u64 {
 }
 
 /// Tells how Discord's commands about one message open.
-pub(in crate::api) fn commands(tags: [u64; 2]) {
-    let _ = COMMAND.set(tags);
+pub(in crate::api) fn commands(tags: [u64; 2], tag_mask: u64) {
+    let _ = COMMAND.set((tags, tag_mask));
 }
 
 /// Runs the click of the button that `press` stands for.
@@ -153,7 +153,7 @@ pub(super) unsafe extern "C" fn attach_detour(
 ) -> *mut u8 {
     unsafe {
         if let Some(press) = BUILDING.get() {
-            COMMAND.get_or_init(|| command.cast::<[u64; 2]>().read_unaligned());
+            COMMAND.get_or_init(|| (command.cast::<[u64; 2]>().read_unaligned(), u64::MAX));
             command
                 .add(COMMAND_MESSAGE)
                 .cast::<u64>()
@@ -190,7 +190,7 @@ pub(super) unsafe extern "C" fn receive_detour<const SLOT: usize>(
 /// # Safety
 /// `click` is the data and vtable of a live `Rc<dyn Any>`.
 pub(super) unsafe fn pressed((rc, vtable): Click) -> Option<u64> {
-    let tags = COMMAND.get()?;
+    let (tags, mask) = COMMAND.get()?;
     // SAFETY: a vtable opens with its drop, size and alignment; the value lies
     // past the two counts, and only what `size` covers is read.
     let (found, id) = unsafe {
@@ -204,5 +204,6 @@ pub(super) unsafe fn pressed((rc, vtable): Click) -> Option<u64> {
             value.add(COMMAND_MESSAGE).cast::<u64>().read_unaligned(),
         )
     };
-    (found == *tags && id & OURS != 0).then_some(id & !OURS)
+    let matches = (found[0] & mask) == (tags[0] & mask) && found[1] == tags[1];
+    (matches && id & OURS != 0).then_some(id & !OURS)
 }

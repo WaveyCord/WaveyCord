@@ -73,28 +73,29 @@ unsafe fn modal(
     // SAFETY: Discord's own builders in the order it calls them, each moving
     // its arguments into buffers larger than its types.
     unsafe {
-        let new: unsafe extern "C" fn(*mut Scratch, *const SharedString) -> *mut Scratch =
-            std::mem::transmute(found.new);
+        let new = crate::engine::patch::fn_at::<
+            unsafe extern "C" fn(*mut Scratch, *const SharedString) -> *mut Scratch,
+        >(found.new);
         new(&mut empty, &SharedString::new(title));
         if !subtitle.is_empty() {
             empty.put(found.subtitle, SharedString::new(subtitle));
         }
         empty.put(found.on_close, CLOSE.boxed());
-        let child: unsafe extern "C" fn(*mut Scratch, *mut Scratch, *mut Div) -> *mut Scratch =
-            std::mem::transmute(found.child);
+        let child = crate::engine::patch::fn_at::<
+            unsafe extern "C" fn(*mut Scratch, *mut Scratch, *mut Div) -> *mut Scratch,
+        >(found.child);
         child(&mut modal, &mut empty, &mut body);
         if let Some(mut button) = button {
-            let footer: unsafe extern "C" fn(
-                *mut Scratch,
-                *mut Scratch,
-                *mut Button,
-            ) -> *mut Scratch = std::mem::transmute(found.footer);
+            let footer = crate::engine::patch::fn_at::<
+                unsafe extern "C" fn(*mut Scratch, *mut Scratch, *mut Button) -> *mut Scratch,
+            >(found.footer);
             let mut filled = modal;
             modal = Scratch::new();
             footer(&mut modal, &mut filled, &mut button);
         }
-        let into_any: unsafe extern "C" fn(*mut AnyElement, *mut Scratch) -> *mut AnyElement =
-            std::mem::transmute(found.into_any);
+        let into_any = crate::engine::patch::fn_at::<
+            unsafe extern "C" fn(*mut AnyElement, *mut Scratch) -> *mut AnyElement,
+        >(found.into_any);
         into_any(&mut element, &mut modal);
     }
     ui::backdrop(&mut element, &CARD, &SCRIM)
@@ -121,23 +122,23 @@ pub(super) unsafe fn show(found: &Field, field: &Entity, name: Option<&'static s
     let mut element = AnyElement::empty();
     // SAFETY: Discord's own builders, into buffers larger than their types.
     unsafe {
-        let new: unsafe extern "C" fn(*mut Scratch, *const Entity) -> *mut Scratch =
-            std::mem::transmute(found.input);
+        let new = crate::engine::patch::fn_at::<
+            unsafe extern "C" fn(*mut Scratch, *const Entity) -> *mut Scratch,
+        >(found.input);
         new(&mut input, field);
         let small = SMALL.get().filter(|small| small.new == found.input);
         if let (Some(small), Some(name)) = (small, name) {
             (&raw mut input).cast::<u8>().add(small.size).write(0);
             let mut text = SharedString::new(name);
-            let say: unsafe extern "C" fn(
-                *mut Scratch,
-                *mut Scratch,
-                *mut SharedString,
-            ) -> *mut Scratch = std::mem::transmute(small.named);
+            let say = crate::engine::patch::fn_at::<
+                unsafe extern "C" fn(*mut Scratch, *mut Scratch, *mut SharedString) -> *mut Scratch,
+            >(small.named);
             say(&mut named, &mut input, &mut text);
             std::mem::swap(&mut named, &mut input);
         }
-        let into_any: unsafe extern "C" fn(*mut AnyElement, *mut Scratch) -> *mut AnyElement =
-            std::mem::transmute(found.into_any);
+        let into_any = crate::engine::patch::fn_at::<
+            unsafe extern "C" fn(*mut AnyElement, *mut Scratch) -> *mut AnyElement,
+        >(found.into_any);
         into_any(&mut element, &mut input);
     }
     element

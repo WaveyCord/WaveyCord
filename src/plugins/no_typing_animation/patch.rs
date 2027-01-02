@@ -3,7 +3,7 @@ use super::{
     find::{TIMES, Typing, find},
     settings::SETTINGS,
 };
-use crate::engine::patch::{Patch, function};
+use crate::engine::patch::{Patch, function, optional_function};
 use std::sync::OnceLock;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -39,10 +39,14 @@ struct Phase(u64, f64);
 
 /// `phase(id, &animation, window, cx) -> Option<f32>`.
 type PhaseFn = unsafe extern "C" fn(usize, *const Animation, usize, usize) -> Phase;
+/// `phase(id, _, _, &animation, window, cx) -> Option<f32>`.
+type PhaseSixFn =
+    unsafe extern "C" fn(usize, usize, usize, *const Animation, usize, usize) -> Phase;
 /// `named(name, length, &animation, window, cx) -> Option<f32>`.
 type NamedFn = unsafe extern "C" fn(usize, usize, *const Animation, usize, usize) -> Phase;
 
 static PHASE: OnceLock<PhaseFn> = OnceLock::new();
+static PHASE_SIX: OnceLock<PhaseSixFn> = OnceLock::new();
 static NAMED: OnceLock<NamedFn> = OnceLock::new();
 
 pub fn ready() -> bool {
@@ -53,7 +57,8 @@ pub(crate) static PATCH: Patch<Typing> = Patch {
     name: "Typing dots",
     find: |discord| find(discord.index),
     replacement: &[
-        function(|found| found.phase, &PHASE, phase_detour),
+        optional_function(|found| found.phase, &PHASE, phase_detour),
+        optional_function(|found| found.phase_six, &PHASE_SIX, phase_six_detour),
         function(|found| found.named, &NAMED, named_detour),
     ],
     ..Patch::BASE
@@ -78,6 +83,17 @@ unsafe extern "C" fn phase_detour(
     cx: usize,
 ) -> Phase {
     unsafe { PHASE.wait()(id, instead(animation), window, cx) }
+}
+
+unsafe extern "C" fn phase_six_detour(
+    id: usize,
+    a: usize,
+    b: usize,
+    animation: *const Animation,
+    window: usize,
+    cx: usize,
+) -> Phase {
+    unsafe { PHASE_SIX.wait()(id, a, b, instead(animation), window, cx) }
 }
 
 unsafe extern "C" fn named_detour(

@@ -73,11 +73,21 @@ pub(super) fn plugin_card(symbols: &Symbols, style: &Style, plugin: &Plugin) -> 
         pen.align_items(ALIGN_CENTER);
     });
     header = push(symbols, header, title);
-    if let Some(open) = controls.and_then(|controls| controls.settings)
+    let open_settings: Option<kit::Run> = controls.and_then(|controls| {
+        if let Some(open) = controls.settings {
+            Some(Rc::new(open) as kit::Run)
+        } else if plugin.page.is_some() {
+            let name = plugin.name;
+            Some(Rc::new(move |app: &App| kit::open(name, app)) as kit::Run)
+        } else {
+            None
+        }
+    });
+    if let Some(open) = open_settings
         && modal::ready()
     {
         let id = keep(&format!("waveycord-settings-{}", plugin.name));
-        let handler = kit::handler(kit::action(id, Rc::new(open)));
+        let handler = kit::handler(kit::action(id, open));
         let gear = icon_button(id, "Settings", "Settings", handler)
             .and_then(|gear| {
                 let looks = symbols.controls.as_ref()?.looks.as_ref()?;
@@ -231,6 +241,6 @@ pub unsafe fn render(
     );
     unsafe {
         push_any(symbols, &mut root, native);
-        std::mem::transmute::<usize, AnyFn>(symbols.div_into_any)(out, &mut root);
+        crate::engine::patch::fn_at::<AnyFn>(symbols.div_into_any)(out, &mut root);
     }
 }

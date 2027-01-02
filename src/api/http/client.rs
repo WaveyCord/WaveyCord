@@ -61,11 +61,10 @@ impl Requests {
                 size: found.size,
                 options: found.options,
                 objects: Objects {
-                    new: std::mem::transmute::<usize, unsafe extern "C" fn(*mut Json) -> *mut Json>(
+                    new: crate::engine::patch::fn_at::<unsafe extern "C" fn(*mut Json) -> *mut Json>(
                         found.object,
                     ),
-                    insert: std::mem::transmute::<
-                        usize,
+                    insert: crate::engine::patch::fn_at::<
                         unsafe extern "C" fn(
                             *mut [usize; 10],
                             *mut Json,
@@ -74,9 +73,9 @@ impl Requests {
                         ) -> *mut c_void,
                     >(found.insert),
                 },
-                drop_value: std::mem::transmute::<usize, DropValueFn>(found.drop_value),
-                drop_response: std::mem::transmute::<usize, DropResponseFn>(found.drop_response),
-                explain: std::mem::transmute::<usize, ShowFn>(found.explain),
+                drop_value: crate::engine::patch::fn_at::<DropValueFn>(found.drop_value),
+                drop_response: crate::engine::patch::fn_at::<DropResponseFn>(found.drop_response),
+                explain: crate::engine::patch::fn_at::<ShowFn>(found.explain),
             }
         }
     }
@@ -227,7 +226,7 @@ unsafe fn advance(
     // SAFETY: a live future, polled on its own runtime. It fills what it is given.
     unsafe {
         let poll = future.methods.add(POLL).read();
-        std::mem::transmute::<usize, PollFn>(poll)(polled.as_mut_ptr(), future.data, context);
+        crate::engine::patch::fn_at::<PollFn>(poll)(polled.as_mut_ptr(), future.data, context);
         let polled = polled.assume_init_mut();
         match polled.state {
             WAITING => None,

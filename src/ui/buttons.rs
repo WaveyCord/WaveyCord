@@ -5,11 +5,13 @@ use super::{
     strings::SharedString,
     symbols::{ComponentFn, SYMBOLS, zoom},
 };
-use crate::engine::find::inline::EXACT;
 use crate::{
-    engine::find::{
-        inline,
-        ui::{self as layout, Looks, Ui as Symbols},
+    engine::{
+        find::{
+            inline::{self, EXACT},
+            ui::{self as layout, Looks, Ui as Symbols},
+        },
+        patch::fn_at,
     },
     style::Style,
 };
@@ -40,8 +42,7 @@ pub fn button(id: &'static str, label: &'static str, handler: &'static Handler) 
     // SAFETY: the builder fills a buffer larger than its button, whose handler
     // starts empty at the located offset.
     unsafe {
-        std::mem::transmute::<
-            usize,
+        fn_at::<
             unsafe extern "C" fn(*mut Button, *const u8, usize, *const SharedString) -> *mut Button,
         >(controls.button_new)(
             &mut button,
@@ -130,8 +131,7 @@ pub(super) fn icon_button(
     let mut button = Button([0; layout::SCRATCH]);
     // SAFETY: as for `button`, which this one starts out as.
     unsafe {
-        std::mem::transmute::<
-            usize,
+        fn_at::<
             unsafe extern "C" fn(
                 *mut Button,
                 *const u8,
@@ -187,11 +187,7 @@ pub(super) fn icon(symbols: &Symbols, name: &str, size: f32, color: u32) -> Opti
             .write_unaligned([1.0_f32, 0.0]);
         start.add(at::NAME).cast::<u16>().write_unaligned(name);
         start.add(at::MIRRORS).write(0);
-        std::mem::transmute::<usize, ComponentFn>(make)(
-            &mut out,
-            &mut icon,
-            symbols.caller as *const c_void,
-        );
+        fn_at::<ComponentFn>(make)(&mut out, &mut icon, symbols.caller as *const c_void);
     }
     Some(out)
 }
@@ -219,8 +215,7 @@ pub(super) fn text_button(
     // SAFETY: as for `button`: its handler starts empty at the located offset, and the
     // style is one that Discord's text has.
     unsafe {
-        std::mem::transmute::<
-            usize,
+        fn_at::<
             unsafe extern "C" fn(*mut Button, *const u8, usize, *const SharedString) -> *mut Button,
         >(inline.link_new)(
             &mut button,
@@ -240,7 +235,7 @@ pub(super) fn text_button(
         if let Label::Small(color) = look {
             start.cast::<[u32; 2]>().write_unaligned([EXACT, color]);
         }
-        std::mem::transmute::<usize, ComponentFn>(inline.link_into_any)(
+        fn_at::<ComponentFn>(inline.link_into_any)(
             &mut out,
             &mut button,
             symbols.caller as *const c_void,
@@ -256,10 +251,11 @@ pub(super) fn holding(symbols: &Symbols, style: &Style, mut button: Button) -> O
     let mut parent = styled(style, element(symbols), |pen| pen.no_shrink());
     // SAFETY: Discord's own builder, which moves both.
     unsafe {
-        std::mem::transmute::<
-            usize,
-            unsafe extern "C" fn(*mut Div, *mut Div, *mut Button) -> *mut Div,
-        >(controls.child)(&mut holder, &mut parent, &mut button);
+        fn_at::<unsafe extern "C" fn(*mut Div, *mut Div, *mut Button) -> *mut Div>(controls.child)(
+            &mut holder,
+            &mut parent,
+            &mut button,
+        );
     }
     Some(holder)
 }
@@ -289,12 +285,9 @@ pub(super) fn switch(
     let mut element = AnyElement::empty();
     // SAFETY: moves the switch into an element; the location is any static one.
     unsafe {
-        std::mem::transmute::<
-            usize,
-            unsafe extern "C" fn(*mut AnyElement, *mut Switch, *const c_void) -> *mut AnyElement,
-        >(controls.switch_into_any)(
-            &mut element, &mut switch, symbols.caller as *const c_void
-        );
+        fn_at::<unsafe extern "C" fn(*mut AnyElement, *mut Switch, *const c_void) -> *mut AnyElement>(
+            controls.switch_into_any,
+        )(&mut element, &mut switch, symbols.caller as *const c_void);
         push_any(symbols, &mut holder, &raw mut element);
     }
     holder

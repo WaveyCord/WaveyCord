@@ -8,39 +8,27 @@ mod tests;
 use crate::{
     api::http::{self, Action, Outgoing},
     plugins::{Controls, Plugin, outgoing},
-    ui::kit,
 };
 use names::rename;
 use page::draw;
 use serde_json::Value;
 use settings::SETTINGS;
-use std::sync::atomic::{AtomicBool, Ordering};
-
-const NAME: &str = "AnonymiseFileNames";
 
 pub const PLUGIN: Plugin = Plugin {
-    name: NAME,
+    name: "AnonymiseFileNames",
     description: "Anonymise uploaded file names",
-    required: false,
-    lines: None,
-    patches: &[],
-    needs: &[],
     start: Some(start),
     controls: Some(&Controls {
-        ready: || READY.load(Ordering::Acquire),
         enabled: || SETTINGS.get().enabled,
         switch: || SETTINGS.change(|settings| settings.enabled = !settings.enabled),
-        settings: Some(|app| kit::open(NAME, app)),
+        ..Controls::BASE
     }),
     page: Some(draw),
+    ..Plugin::BASE
 };
 
-static READY: AtomicBool = AtomicBool::new(false);
-
 fn start() -> Result<(), String> {
-    crate::api::install()?;
     http::intercept(outgoing);
-    READY.store(true, Ordering::Release);
     Ok(())
 }
 
